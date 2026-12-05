@@ -41,3 +41,10 @@ button{font:inherit;color:inherit;cursor:pointer;border-radius:10px}
 .viz[hidden]{display:none}
 .viz canvas{position:absolute;inset:0;width:100%;height:100%}
 .vizlabel{position:absolute;left:12px;top:10px;font-size:13px;color:var(--ink);background:rgba(13,11,19,.75);padding:3px 9px;border-radius:999px}
+.sections{margin-top:40px;padding-top:24px;border-top:1px solid var(--line)}
+.sections h2{margin:0 0 4px;font-size:22px}
+.module{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:16px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.module.on{border-color:var(--accent)}
+.modhead{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.modhead .where{flex:1}
+.module .viz{margin-bottom:0}

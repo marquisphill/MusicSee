@@ -16,14 +16,36 @@
   let history = [start];
   const cur = () => history[history.length - 1];
   // Lets the visuals read where the current loop is, on the audio clock.
+  let solo = null; // {id, src, t0, len}: a section module playing on its own
+  const posOf = (p) => {
+    const el = ctx.currentTime - p.t0;
+    return el < 0 ? null : { id: p.id, pos: el % p.len, len: p.len };
+  };
   window.MS = {
-    playback() {
-      if (!ctx || !current || routePlayer) return null;
-      const el = ctx.currentTime - current.t0;
-      if (el < 0) return null;
-      return { id: current.id, pos: el % current.len, len: current.len };
+    playback() { return ctx && current && !routePlayer ? posOf(current) : null; },
+    solo() { return ctx && solo ? posOf(solo) : null; },
+    // Play/stop one section on its own (the modules under the main player).
+    async soloToggle(id) {
+      ensureAudio();
+      ctx.resume();
+      const was = solo && solo.id;
+      soloStop();
+      if (was === id) { resumeMain(); return; }
+      stopRoute(); cancelPending(); stopCurrentNow();
+      const buf = await load(id);
+      if (!buf) return;
+      const at = ctx.currentTime + 0.02;
+      solo = { id, src: makeLoop(buf, at), t0: at, len: loopLen(buf) };
     },
   };
+  function soloStop() {
+    if (!solo) return;
+    try { solo.src.stop(); } catch (_) {}
+    solo = null;
+  }
+  function resumeMain() {
+    if (!$("game").hidden) changeTo(history.slice(), { immediate: true });
+  }
 
   // ---------- audio ----------
   function ensureAudio() {
@@ -70,6 +92,7 @@
   // ---------- moving between steps ----------
   // All navigation (choices, Back, jumping back, Restart) goes through here.
   async function changeTo(newHistory, { immediate = false } = {}) {
+    soloStop();
     stopRoute();
     cancelPending();
     const id = nodes[newHistory[newHistory.length - 1]].sound;
@@ -139,6 +162,7 @@
     document.querySelectorAll("#routeList li").forEach((li) => li.classList.remove("playing"));
   }
   async function playRoute() {
+    soloStop();
     if (routePlayer) { stopRoute(); changeTo(history.slice(), { immediate: true }); return; }
     cancelPending();
     stopCurrentNow();

@@ -17,6 +17,8 @@ Live page (GitHub Pages): https://marquisphill.github.io/MusicSee/
 
 S05_C00 (Scene 5 opening, bars 73–76) has an arp visual above the story card. Every dot is an arp note, placed at the moment it sounds and at its pitch. Bars 1–2 show one arp (amber); bars 3–4 show two arps (amber and blue) crossing each other. The note timings in `visuals_S05_C00.js` were found by analysing that sound file. Open straight at that step with `#S05-C00` on the end of the link.
 
+Below the main player, **Sections** shows each section that has a visual as its own module, labelled with its scene and bars, with a Play/Stop button that loops just that sound. Playing a module pauses the main player; stopping it brings the main player back.
+
 ### Files
 
 - `data.js`: every scene, decision and choice, and which sound each one plays.
