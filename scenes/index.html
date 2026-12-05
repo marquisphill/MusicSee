@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MusicSee · Scenes with Docum</title>
+<link rel="stylesheet" href="../game/style.css">
+</head>
+<body data-snd="../sounds/">
+<canvas id="cv" aria-hidden="true"></canvas>
+<div id="ui">
+  <div id="where"></div>
+  <div id="tools">
+    <button id="backBtn" aria-label="Back one beat">‹ Back</button>
+    <button id="restartBtn" aria-label="Restart from the beginning">↺</button>
+    <button id="muteBtn" aria-label="Mute">🔊</button>
+    <button id="fsBtn" aria-label="Toggle full screen">⛶</button>
+  </div>
+  <div id="caption"><div id="picked"></div><div id="prompt"></div></div>
+  <div id="nosound" hidden>(no sound for this beat yet)</div>
+  <div id="choices"></div>
+  <button id="songBtn" hidden>▶ Play your whole song</button>
+  <div id="pending"><div id="pendingText"></div><div class="track"><div id="fill"></div></div></div>
+  <div id="loading">Loading sound…</div>
+</div>
+<div id="intro">
+  <div class="t1">MusicSee</div>
+  <div class="t2">Born in Town · scene test</div>
+  <button id="startBtn">Tap to begin</button>
+  <div class="t3">Sound on · full screen · every choice changes the song</div>
+</div>
+<script src="../game/story.js"></script>
+<script src="../game/events.js"></script>
+<script src="../game/neon.js"></script>
+<script src="../game/so/so.js"></script>
+<script src="so_data.js"></script>
+<script src="scenes.js"></script>
+</body>
+</html>

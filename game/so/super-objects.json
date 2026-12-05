@@ -1,0 +1,1594 @@
+{
+  "schemaVersion": 1,
+  "palette": {
+    "cream": "#FDE8B9",
+    "peach": "#FEAC83",
+    "gold": "#FDC626",
+    "pink": "#FD80C3",
+    "magenta": "#F525C4",
+    "plum": "#BE14BB",
+    "violet": "#AC4FFB",
+    "indigo": "#6D3BF8",
+    "blueIndigo": "#4541D6",
+    "blue": "#47ACFE",
+    "deep": "#4A0E6D",
+    "background": "#100122",
+    "lift": "#22073F"
+  },
+  "coordinateSystem": "normalized local x/y; y down",
+  "objects": [
+    {
+      "id": "SO.docum",
+      "recipe": "C.docum \u00d7 EL15 + EL02 + EL01",
+      "recognisability": "Same adult protagonist as reference: tousled hair, right profile, long translucent coat, two legs and feet",
+      "parts": [
+        {
+          "id": "rear-leg",
+          "type": "custom path",
+          "d": "M .42 .62 L .55 .63 L .53 .92 L .43 .96 L .32 .95 L .42 .89 Z",
+          "colors": [
+            "blueIndigo",
+            "indigo",
+            "pink"
+          ],
+          "alpha": 0.9,
+          "layer": 1,
+          "prerender": false,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "front-leg",
+          "type": "custom path",
+          "d": "M .53 .62 L .67 .62 L .64 .91 L .75 .95 L .73 .98 L .55 .97 L .49 .92 Z",
+          "colors": [
+            "deep",
+            "violet",
+            "peach"
+          ],
+          "alpha": 0.95,
+          "layer": 2,
+          "prerender": false,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "coat",
+          "type": "custom path",
+          "d": "M .38 .27 Q .52 .22 .65 .31 Q .69 .43 .63 .60 Q .64 .73 .76 .83 Q .58 .88 .45 .78 Q .20 .94 .12 .78 Q .28 .58 .29 .44 Q .25 .33 .38 .27 Z",
+          "colors": [
+            "blueIndigo",
+            "violet",
+            "magenta",
+            "peach"
+          ],
+          "alpha": 0.9,
+          "layer": 3,
+          "prerender": false,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "neck",
+          "type": "custom path",
+          "d": "M .44 .18 L .58 .20 L .57 .30 L .43 .27 Z",
+          "colors": [
+            "peach",
+            "pink",
+            "deep"
+          ],
+          "alpha": 0.94,
+          "layer": 4,
+          "prerender": false,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "lapel",
+          "type": "custom path",
+          "d": "M .35 .27 Q .45 .23 .63 .29 L .52 .39 L .34 .32 Z",
+          "colors": [
+            "gold",
+            "pink",
+            "violet"
+          ],
+          "alpha": 0.95,
+          "layer": 5,
+          "prerender": false,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "face",
+          "type": "custom path",
+          "d": "M .42 .08 Q .50 .035 .61 .075 Q .65 .12 .65 .16 L .70 .19 L .64 .21 Q .62 .25 .56 .25 L .47 .22 Q .40 .18 .42 .08 Z",
+          "colors": [
+            "violet",
+            "pink",
+            "cream"
+          ],
+          "alpha": 0.95,
+          "layer": 5,
+          "prerender": false,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "hair",
+          "type": "custom path",
+          "d": "M .40 .17 Q .30 .10 .40 .05 Q .39 .00 .49 .035 Q .59 .00 .68 .07 Q .73 .12 .66 .17 Q .65 .09 .58 .12 Q .52 .21 .40 .17 Z",
+          "colors": [
+            "blueIndigo",
+            "violet",
+            "pink",
+            "gold"
+          ],
+          "alpha": 0.98,
+          "layer": 6,
+          "prerender": false,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "arm",
+          "type": "custom path",
+          "d": "M .60 .33 Q .72 .37 .69 .49 L .64 .57 Q .58 .56 .57 .50 L .60 .43 Z",
+          "colors": [
+            "indigo",
+            "magenta",
+            "peach"
+          ],
+          "alpha": 0.92,
+          "layer": 5,
+          "prerender": false,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "wake",
+          "type": "ribbon",
+          "top": [
+            [
+              0.37,
+              0.34
+            ],
+            [
+              0.4,
+              0.52
+            ],
+            [
+              0.23,
+              0.69
+            ],
+            [
+              0.08,
+              0.8
+            ]
+          ],
+          "bot": [
+            [
+              0.47,
+              0.36
+            ],
+            [
+              0.53,
+              0.56
+            ],
+            [
+              0.39,
+              0.79
+            ],
+            [
+              0.22,
+              0.89
+            ]
+          ],
+          "colors": [
+            "blue",
+            "violet",
+            "pink",
+            "peach"
+          ],
+          "alpha": 0.65,
+          "layer": 7,
+          "edge": 0.012,
+          "prerender": false
+        },
+        {
+          "id": "core",
+          "type": "custom path",
+          "d": "M .50 .40 A .025 .025 0 1 0 .55 .40 A .025 .025 0 1 0 .50 .40 Z",
+          "colors": [
+            "blue",
+            "cream"
+          ],
+          "alpha": 0.7,
+          "layer": 8,
+          "prerender": false,
+          "fillRule": "evenodd"
+        }
+      ],
+      "bindings": [
+        {
+          "part": "core",
+          "input": "kick",
+          "effect": "scale",
+          "range": [
+            1,
+            1.35
+          ]
+        },
+        {
+          "part": "wake",
+          "input": "pad",
+          "effect": "alpha",
+          "range": [
+            0.3,
+            0.7
+          ]
+        },
+        {
+          "part": "wake",
+          "input": "pitch",
+          "effect": "stretch",
+          "range": [
+            0.9,
+            1.15
+          ]
+        }
+      ],
+      "states": {
+        "idle": "feet anchored; subtle upper body breathing",
+        "hit": "core pulse",
+        "sustain": "wake drifts",
+        "silence": "hold silhouette",
+        "walking": "root translates; alternate leg rotations \u00b110\u00b0 about hips; wake trails velocity",
+        "drinking": "violet tint, dim core; preserve silhouette",
+        "sober": "restore baseline"
+      },
+      "cost": 10
+    },
+    {
+      "id": "SO.larry",
+      "recipe": "C.larry \u00d7 EL12 + EL05",
+      "recognisability": "Older man, angular coat, gold accents, knocking posture",
+      "parts": [
+        {
+          "id": "legs",
+          "type": "custom path",
+          "d": "M .34 .64 L .67 .64 L .65 .97 L .53 .97 L .49 .77 L .44 .97 L .31 .97 Z",
+          "colors": [
+            "deep",
+            "indigo",
+            "gold"
+          ],
+          "alpha": 0.8,
+          "layer": 1,
+          "prerender": false,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "coat",
+          "type": "custom path",
+          "d": "M .32 .29 L .64 .29 L .76 .68 L .26 .68 Z",
+          "colors": [
+            "deep",
+            "plum",
+            "gold"
+          ],
+          "alpha": 0.88,
+          "layer": 2,
+          "prerender": false,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "head",
+          "type": "custom path",
+          "d": "M .36 .07 Q .51 .02 .64 .09 L .65 .24 L .50 .30 L .36 .22 Z",
+          "colors": [
+            "peach",
+            "gold",
+            "cream"
+          ],
+          "alpha": 0.9,
+          "layer": 3,
+          "prerender": false,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "hair",
+          "type": "custom path",
+          "d": "M .35 .12 L .38 .05 L .61 .03 L .66 .12 L .48 .09 Z",
+          "colors": [
+            "cream",
+            "violet"
+          ],
+          "alpha": 0.85,
+          "layer": 4,
+          "prerender": false,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "arm",
+          "type": "custom path",
+          "d": "M .59 .32 L .82 .40 L .96 .27 L .99 .33 L .82 .49 L .60 .43 Z",
+          "colors": [
+            "gold",
+            "magenta",
+            "indigo"
+          ],
+          "alpha": 0.9,
+          "layer": 4,
+          "prerender": false,
+          "fillRule": "evenodd"
+        }
+      ],
+      "bindings": [
+        {
+          "part": "arm",
+          "input": "snare",
+          "effect": "rotation",
+          "range": [
+            -8,
+            10
+          ]
+        }
+      ],
+      "states": {
+        "idle": "outside",
+        "hit": "knock only during story cue",
+        "sustain": "hold pose",
+        "silence": "hold",
+        "inside": "move inside only after accepted choice",
+        "leaving": "move toward street"
+      },
+      "cost": 5
+    },
+    {
+      "id": "SO.door",
+      "recipe": "S01 \u00d7 W.town \u00d7 EL03 + EL05",
+      "recognisability": "Two glass panes and golden handle",
+      "parts": [
+        {
+          "id": "glass",
+          "type": "custom path",
+          "d": "M .06 .03 H .94 V .97 H .06 Z",
+          "colors": [
+            "blueIndigo",
+            "deep",
+            "blue"
+          ],
+          "alpha": 0.3,
+          "layer": 1,
+          "prerender": true,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "frame",
+          "type": "custom path",
+          "d": "M .02 .01 H .98 V .99 H .02 Z M .07 .055 V .945 H .93 V .055 Z",
+          "colors": [
+            "deep",
+            "blueIndigo"
+          ],
+          "alpha": 0.95,
+          "layer": 2,
+          "prerender": true,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "divider",
+          "type": "custom path",
+          "d": "M .49 .04 H .52 V .96 H .49 Z",
+          "colors": [
+            "indigo",
+            "deep"
+          ],
+          "alpha": 0.8,
+          "layer": 3,
+          "prerender": true,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "handle",
+          "type": "custom path",
+          "d": "M .57 .45 Q .64 .43 .64 .49 V .60 Q .64 .65 .57 .63 L .57 .60 Q .61 .62 .61 .59 V .49 Q .61 .46 .57 .48 Z",
+          "colors": [
+            "gold",
+            "cream",
+            "peach"
+          ],
+          "alpha": 0.95,
+          "layer": 4,
+          "prerender": false,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "reflection",
+          "type": "ribbon",
+          "top": [
+            [
+              0.08,
+              0.34
+            ],
+            [
+              0.45,
+              0.25
+            ],
+            [
+              0.92,
+              0.12
+            ]
+          ],
+          "bot": [
+            [
+              0.08,
+              0.39
+            ],
+            [
+              0.45,
+              0.3
+            ],
+            [
+              0.92,
+              0.15
+            ]
+          ],
+          "colors": [
+            "pink",
+            "blue",
+            "violet"
+          ],
+          "alpha": 0.25,
+          "layer": 3,
+          "edge": 0.012,
+          "prerender": false
+        }
+      ],
+      "bindings": [
+        {
+          "part": "reflection",
+          "input": "pad",
+          "effect": "alpha",
+          "range": [
+            0.15,
+            0.35
+          ]
+        }
+      ],
+      "states": {
+        "idle": "closed",
+        "hit": "snare impact at Larry hand anchor",
+        "sustain": "glass reflection breathes",
+        "silence": "remain visible",
+        "open": "separate movable right pane in adapter; commit at loop boundary"
+      },
+      "cost": 5
+    },
+    {
+      "id": "SO.shelf",
+      "recipe": "S01 \u00d7 W.town \u00d7 EL03",
+      "recognisability": "Shop shelving and unlabelled merchandise",
+      "parts": [
+        {
+          "id": "back",
+          "type": "custom path",
+          "d": "M .03 .03 H .97 V .97 H .03 Z",
+          "colors": [
+            "deep",
+            "blueIndigo"
+          ],
+          "alpha": 0.8,
+          "layer": 1,
+          "prerender": true,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "tier0",
+          "type": "custom path",
+          "d": "M .02 0.28 H .98 V 0.31500000000000006 H .02 Z",
+          "colors": [
+            "violet",
+            "peach",
+            "blue"
+          ],
+          "alpha": 0.8,
+          "layer": 3,
+          "prerender": true,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "tier1",
+          "type": "custom path",
+          "d": "M .02 0.56 H .98 V 0.5950000000000001 H .02 Z",
+          "colors": [
+            "violet",
+            "peach",
+            "blue"
+          ],
+          "alpha": 0.8,
+          "layer": 3,
+          "prerender": true,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "tier2",
+          "type": "custom path",
+          "d": "M .02 0.84 H .98 V 0.875 H .02 Z",
+          "colors": [
+            "violet",
+            "peach",
+            "blue"
+          ],
+          "alpha": 0.8,
+          "layer": 3,
+          "prerender": true,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "goods0",
+          "type": "custom path",
+          "d": "M .09 0.08000000000000002 L .23 0.060000000000000026 L .29 0.26 L .09 0.26 Z M .34 0.09000000000000002 H .51 L .53 0.26 H .34 Z M .60 0.05000000000000002 L .79 0.07000000000000003 L .82 0.26 H .60 Z",
+          "colors": [
+            "indigo",
+            "pink",
+            "peach"
+          ],
+          "alpha": 0.65,
+          "layer": 2,
+          "prerender": true,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "goods1",
+          "type": "custom path",
+          "d": "M .09 0.36000000000000004 L .23 0.3400000000000001 L .29 0.54 L .09 0.54 Z M .34 0.37000000000000005 H .51 L .53 0.54 H .34 Z M .60 0.33000000000000007 L .79 0.3500000000000001 L .82 0.54 H .60 Z",
+          "colors": [
+            "indigo",
+            "pink",
+            "peach"
+          ],
+          "alpha": 0.65,
+          "layer": 2,
+          "prerender": true,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "goods2",
+          "type": "custom path",
+          "d": "M .09 0.6399999999999999 L .23 0.62 L .29 0.82 L .09 0.82 Z M .34 0.6499999999999999 H .51 L .53 0.82 H .34 Z M .60 0.61 L .79 0.63 L .82 0.82 H .60 Z",
+          "colors": [
+            "indigo",
+            "pink",
+            "peach"
+          ],
+          "alpha": 0.65,
+          "layer": 2,
+          "prerender": true,
+          "fillRule": "evenodd"
+        }
+      ],
+      "bindings": [],
+      "states": {
+        "idle": "hold silhouette",
+        "hit": "bound accent responds",
+        "sustain": "smooth envelope",
+        "silence": "dim accents; retain silhouette"
+      },
+      "cost": 7
+    },
+    {
+      "id": "SO.checkout",
+      "recipe": "S01 \u00d7 EL03 + EL08",
+      "recognisability": "Rounded counter and register",
+      "parts": [
+        {
+          "id": "body",
+          "type": "custom path",
+          "d": "M .03 .32 Q .52 .24 .97 .32 V .88 Q .51 1 .03 .88 Z",
+          "colors": [
+            "deep",
+            "violet",
+            "magenta",
+            "blue"
+          ],
+          "alpha": 0.9,
+          "layer": 1,
+          "prerender": true,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "top",
+          "type": "custom path",
+          "d": "M .03 .32 Q .45 .20 .97 .32 L .97 .37 Q .47 .30 .03 .38 Z",
+          "colors": [
+            "cream",
+            "peach",
+            "pink"
+          ],
+          "alpha": 0.95,
+          "layer": 3,
+          "prerender": true,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "register",
+          "type": "custom path",
+          "d": "M .30 .07 L .57 .04 L .65 .23 L .44 .25 Z M .46 .24 H .57 L .61 .31 H .40 Z",
+          "colors": [
+            "pink",
+            "violet",
+            "peach"
+          ],
+          "alpha": 0.85,
+          "layer": 4,
+          "prerender": true,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "front-light",
+          "type": "ribbon",
+          "top": [
+            [
+              0.04,
+              0.4
+            ],
+            [
+              0.32,
+              0.61
+            ],
+            [
+              0.64,
+              0.78
+            ],
+            [
+              0.97,
+              0.45
+            ]
+          ],
+          "bot": [
+            [
+              0.04,
+              0.44
+            ],
+            [
+              0.32,
+              0.67
+            ],
+            [
+              0.64,
+              0.83
+            ],
+            [
+              0.97,
+              0.5
+            ]
+          ],
+          "colors": [
+            "gold",
+            "pink",
+            "blue"
+          ],
+          "alpha": 0.65,
+          "layer": 2,
+          "edge": 0.012,
+          "prerender": false
+        }
+      ],
+      "bindings": [
+        {
+          "part": "front-light",
+          "input": "pad",
+          "effect": "alpha",
+          "range": [
+            0.35,
+            0.75
+          ]
+        }
+      ],
+      "states": {
+        "idle": "hold silhouette",
+        "hit": "bound accent responds",
+        "sustain": "smooth envelope",
+        "silence": "dim accents; retain silhouette"
+      },
+      "cost": 4
+    },
+    {
+      "id": "SO.ceiling-light",
+      "recipe": "S01 \u00d7 EL03",
+      "recognisability": "Warm fluorescent fixture",
+      "parts": [
+        {
+          "id": "housing",
+          "type": "custom path",
+          "d": "M .02 .12 H .98 V .70 H .02 Z",
+          "colors": [
+            "deep",
+            "violet"
+          ],
+          "alpha": 0.8,
+          "layer": 1,
+          "prerender": true,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "light",
+          "type": "custom path",
+          "d": "M .04 .20 H .96 V .62 H .04 Z",
+          "colors": [
+            "pink",
+            "cream",
+            "peach"
+          ],
+          "alpha": 0.95,
+          "layer": 2,
+          "prerender": true,
+          "fillRule": "evenodd"
+        }
+      ],
+      "bindings": [],
+      "states": {
+        "idle": "hold silhouette",
+        "hit": "bound accent responds",
+        "sustain": "smooth envelope",
+        "silence": "dim accents; retain silhouette"
+      },
+      "cost": 2
+    },
+    {
+      "id": "SO.pendant",
+      "recipe": "S01 \u00d7 EL03",
+      "recognisability": "Hanging dome lamp",
+      "parts": [
+        {
+          "id": "cord",
+          "type": "custom path",
+          "d": "M .49 0 H .51 V .38 H .49 Z",
+          "colors": [
+            "deep",
+            "violet"
+          ],
+          "alpha": 0.8,
+          "layer": 1,
+          "prerender": true,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "shade",
+          "type": "custom path",
+          "d": "M .09 .80 Q .16 .34 .50 .32 Q .84 .34 .91 .80 Q .5 .94 .09 .80 Z",
+          "colors": [
+            "blueIndigo",
+            "violet",
+            "pink"
+          ],
+          "alpha": 0.72,
+          "layer": 2,
+          "prerender": true,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "rim",
+          "type": "custom path",
+          "d": "M .09 .80 Q .5 .70 .91 .80 Q .5 .96 .09 .80 Z",
+          "colors": [
+            "peach",
+            "gold",
+            "cream"
+          ],
+          "alpha": 0.9,
+          "layer": 3,
+          "prerender": false,
+          "fillRule": "evenodd"
+        }
+      ],
+      "bindings": [
+        {
+          "part": "rim",
+          "input": "pad",
+          "effect": "alpha",
+          "range": [
+            0.55,
+            0.9
+          ]
+        }
+      ],
+      "states": {
+        "idle": "hold silhouette",
+        "hit": "bound accent responds",
+        "sustain": "smooth envelope",
+        "silence": "dim accents; retain silhouette"
+      },
+      "cost": 3
+    },
+    {
+      "id": "SO.street",
+      "recipe": "W.town \u00d7 S01 \u00d7 EL03",
+      "recognisability": "Night street with distant warm bar frontage",
+      "parts": [
+        {
+          "id": "wall",
+          "type": "custom path",
+          "d": "M 0 0 H 1 V 1 H 0 Z",
+          "colors": [
+            "deep",
+            "blueIndigo"
+          ],
+          "alpha": 0.65,
+          "layer": 0,
+          "prerender": true,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "facades",
+          "type": "custom path",
+          "d": "M .05 .28 H .35 V .85 H .05 Z M .42 .21 H .95 V .85 H .42 Z",
+          "colors": [
+            "deep",
+            "indigo"
+          ],
+          "alpha": 0.75,
+          "layer": 1,
+          "prerender": true,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "windows",
+          "type": "custom path",
+          "d": "M .49 .45 H .65 V .78 H .49 Z M .70 .45 H .90 V .78 H .70 Z",
+          "colors": [
+            "pink",
+            "peach",
+            "gold"
+          ],
+          "alpha": 0.6,
+          "layer": 2,
+          "prerender": true,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "awning",
+          "type": "custom path",
+          "d": "M .40 .32 Q .67 .26 .96 .32 L .94 .43 H .42 Z",
+          "colors": [
+            "magenta",
+            "peach",
+            "gold"
+          ],
+          "alpha": 0.8,
+          "layer": 3,
+          "prerender": true,
+          "fillRule": "evenodd"
+        }
+      ],
+      "bindings": [],
+      "states": {
+        "idle": "hold silhouette",
+        "hit": "bound accent responds",
+        "sustain": "smooth envelope",
+        "silence": "dim accents; retain silhouette"
+      },
+      "cost": 4
+    },
+    {
+      "id": "SO.floor",
+      "recipe": "S01 \u00d7 W.town \u00d7 EL08",
+      "recognisability": "Reflective floor, no chart grid",
+      "parts": [
+        {
+          "id": "base",
+          "type": "custom path",
+          "d": "M 0 0 H 1 V 1 H 0 Z",
+          "colors": [
+            "deep",
+            "blueIndigo"
+          ],
+          "alpha": 0.85,
+          "layer": 0,
+          "prerender": true,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "reflections",
+          "type": "custom path",
+          "d": "M .15 0 L .28 0 L .50 1 L .12 1 Z M .61 0 L .68 0 L .93 1 L .65 1 Z",
+          "colors": [
+            "violet",
+            "pink",
+            "peach"
+          ],
+          "alpha": 0.25,
+          "layer": 1,
+          "prerender": true,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "flow",
+          "type": "ribbon",
+          "top": [
+            [
+              0,
+              0.76
+            ],
+            [
+              0.27,
+              0.52
+            ],
+            [
+              0.55,
+              0.65
+            ],
+            [
+              1,
+              0.31
+            ]
+          ],
+          "bot": [
+            [
+              0,
+              0.86
+            ],
+            [
+              0.27,
+              0.59
+            ],
+            [
+              0.55,
+              0.75
+            ],
+            [
+              1,
+              0.41
+            ]
+          ],
+          "colors": [
+            "blue",
+            "magenta",
+            "peach"
+          ],
+          "alpha": 0.45,
+          "layer": 2,
+          "edge": 0.012,
+          "prerender": false
+        }
+      ],
+      "bindings": [
+        {
+          "part": "flow",
+          "input": "sub",
+          "effect": "alpha",
+          "range": [
+            0.18,
+            0.58
+          ]
+        }
+      ],
+      "states": {
+        "idle": "hold silhouette",
+        "hit": "bound accent responds",
+        "sustain": "smooth envelope",
+        "silence": "dim accents; retain silhouette"
+      },
+      "cost": 3
+    },
+    {
+      "id": "SO.atmosphere",
+      "recipe": "EL01 + EL02 + EL03 \u00d7 S01",
+      "recognisability": "Free-flowing translucent ribbons",
+      "parts": [
+        {
+          "id": "veil",
+          "type": "ribbon",
+          "top": [
+            [
+              0,
+              0.12
+            ],
+            [
+              0.25,
+              0.22
+            ],
+            [
+              0.55,
+              0.08
+            ],
+            [
+              1,
+              0.2
+            ]
+          ],
+          "bot": [
+            [
+              0,
+              0.25
+            ],
+            [
+              0.25,
+              0.33
+            ],
+            [
+              0.55,
+              0.18
+            ],
+            [
+              1,
+              0.31
+            ]
+          ],
+          "colors": [
+            "blue",
+            "violet",
+            "pink",
+            "peach"
+          ],
+          "alpha": 0.48,
+          "layer": 1,
+          "edge": 0.012,
+          "prerender": false
+        },
+        {
+          "id": "thread",
+          "type": "ribbon",
+          "top": [
+            [
+              0,
+              0.85
+            ],
+            [
+              0.25,
+              0.55
+            ],
+            [
+              0.6,
+              0.68
+            ],
+            [
+              1,
+              0.43
+            ]
+          ],
+          "bot": [
+            [
+              0,
+              0.87
+            ],
+            [
+              0.25,
+              0.57
+            ],
+            [
+              0.6,
+              0.7
+            ],
+            [
+              1,
+              0.45
+            ]
+          ],
+          "colors": [
+            "blue",
+            "pink",
+            "gold"
+          ],
+          "alpha": 0.6,
+          "layer": 2,
+          "edge": 0.012,
+          "prerender": false
+        }
+      ],
+      "bindings": [
+        {
+          "part": "veil",
+          "input": "pad",
+          "effect": "alpha",
+          "range": [
+            0.15,
+            0.5
+          ]
+        }
+      ],
+      "states": {
+        "idle": "hold silhouette",
+        "hit": "bound accent responds",
+        "sustain": "smooth envelope",
+        "silence": "dim accents; retain silhouette"
+      },
+      "cost": 2
+    },
+    {
+      "id": "SO.flask",
+      "recipe": "F.drink \u00d7 EL09",
+      "recognisability": "Small flask with cap",
+      "parts": [
+        {
+          "id": "body",
+          "type": "custom path",
+          "d": "M .28 .23 Q .5 .17 .72 .23 L .78 .82 Q .5 .96 .22 .82 Z",
+          "colors": [
+            "indigo",
+            "plum",
+            "pink"
+          ],
+          "alpha": 0.9,
+          "layer": 1,
+          "prerender": false,
+          "fillRule": "evenodd"
+        },
+        {
+          "id": "cap",
+          "type": "custom path",
+          "d": "M .37 .08 H .63 V .24 H .37 Z",
+          "colors": [
+            "cream",
+            "violet"
+          ],
+          "alpha": 0.9,
+          "layer": 2,
+          "prerender": false,
+          "fillRule": "evenodd"
+        }
+      ],
+      "bindings": [],
+      "states": {
+        "idle": "hold silhouette",
+        "hit": "bound accent responds",
+        "sustain": "smooth envelope",
+        "silence": "dim accents; retain silhouette"
+      },
+      "cost": 2
+    },
+    {
+      "id": "SO.decision-let-in",
+      "recipe": "S01 \u00d7 EL02",
+      "recognisability": "Abstract interactive choice signature",
+      "parts": [
+        {
+          "id": "form",
+          "type": "ribbon",
+          "top": [
+            [
+              0.12,
+              0.52
+            ],
+            [
+              0.33,
+              0.14
+            ],
+            [
+              0.68,
+              0.18
+            ],
+            [
+              0.88,
+              0.52
+            ]
+          ],
+          "bot": [
+            [
+              0.12,
+              0.62
+            ],
+            [
+              0.33,
+              0.42
+            ],
+            [
+              0.68,
+              0.44
+            ],
+            [
+              0.88,
+              0.62
+            ]
+          ],
+          "colors": [
+            "gold",
+            "peach",
+            "cream"
+          ],
+          "alpha": 0.85,
+          "layer": 1,
+          "edge": 0.012,
+          "prerender": false
+        },
+        {
+          "id": "echo",
+          "type": "ribbon",
+          "top": [
+            [
+              0.12,
+              0.55
+            ],
+            [
+              0.33,
+              0.86
+            ],
+            [
+              0.68,
+              0.82
+            ],
+            [
+              0.88,
+              0.55
+            ]
+          ],
+          "bot": [
+            [
+              0.12,
+              0.62
+            ],
+            [
+              0.33,
+              0.62
+            ],
+            [
+              0.68,
+              0.61
+            ],
+            [
+              0.88,
+              0.62
+            ]
+          ],
+          "colors": [
+            "gold",
+            "peach",
+            "cream"
+          ],
+          "alpha": 0.6,
+          "layer": 2,
+          "edge": 0.012,
+          "prerender": false
+        }
+      ],
+      "bindings": [],
+      "states": {
+        "idle": "fade in at scheduled choice",
+        "hit": "selected scales to 1.08",
+        "sustain": "breathe",
+        "silence": "available if choice scheduled",
+        "selected": "retain until loop boundary",
+        "unselected": "fade"
+      },
+      "cost": 2
+    },
+    {
+      "id": "SO.decision-closed",
+      "recipe": "S01 \u00d7 EL09",
+      "recognisability": "Abstract interactive choice signature",
+      "parts": [
+        {
+          "id": "form",
+          "type": "ribbon",
+          "top": [
+            [
+              0.12,
+              0.52
+            ],
+            [
+              0.33,
+              0.14
+            ],
+            [
+              0.68,
+              0.18
+            ],
+            [
+              0.88,
+              0.52
+            ]
+          ],
+          "bot": [
+            [
+              0.12,
+              0.62
+            ],
+            [
+              0.33,
+              0.42
+            ],
+            [
+              0.68,
+              0.44
+            ],
+            [
+              0.88,
+              0.62
+            ]
+          ],
+          "colors": [
+            "plum",
+            "magenta",
+            "violet"
+          ],
+          "alpha": 0.85,
+          "layer": 1,
+          "edge": 0.012,
+          "prerender": false
+        },
+        {
+          "id": "echo",
+          "type": "ribbon",
+          "top": [
+            [
+              0.12,
+              0.55
+            ],
+            [
+              0.33,
+              0.86
+            ],
+            [
+              0.68,
+              0.82
+            ],
+            [
+              0.88,
+              0.55
+            ]
+          ],
+          "bot": [
+            [
+              0.12,
+              0.62
+            ],
+            [
+              0.33,
+              0.62
+            ],
+            [
+              0.68,
+              0.61
+            ],
+            [
+              0.88,
+              0.62
+            ]
+          ],
+          "colors": [
+            "plum",
+            "magenta",
+            "violet"
+          ],
+          "alpha": 0.6,
+          "layer": 2,
+          "edge": 0.012,
+          "prerender": false
+        }
+      ],
+      "bindings": [],
+      "states": {
+        "idle": "fade in at scheduled choice",
+        "hit": "selected scales to 1.08",
+        "sustain": "breathe",
+        "silence": "available if choice scheduled",
+        "selected": "retain until loop boundary",
+        "unselected": "fade"
+      },
+      "cost": 2
+    },
+    {
+      "id": "SO.decision-honest",
+      "recipe": "F.honest \u00d7 EL15",
+      "recognisability": "Abstract interactive choice signature",
+      "parts": [
+        {
+          "id": "form",
+          "type": "ribbon",
+          "top": [
+            [
+              0.12,
+              0.52
+            ],
+            [
+              0.33,
+              0.14
+            ],
+            [
+              0.68,
+              0.18
+            ],
+            [
+              0.88,
+              0.52
+            ]
+          ],
+          "bot": [
+            [
+              0.12,
+              0.62
+            ],
+            [
+              0.33,
+              0.42
+            ],
+            [
+              0.68,
+              0.44
+            ],
+            [
+              0.88,
+              0.62
+            ]
+          ],
+          "colors": [
+            "cream",
+            "peach",
+            "gold"
+          ],
+          "alpha": 0.85,
+          "layer": 1,
+          "edge": 0.012,
+          "prerender": false
+        },
+        {
+          "id": "echo",
+          "type": "ribbon",
+          "top": [
+            [
+              0.12,
+              0.55
+            ],
+            [
+              0.33,
+              0.86
+            ],
+            [
+              0.68,
+              0.82
+            ],
+            [
+              0.88,
+              0.55
+            ]
+          ],
+          "bot": [
+            [
+              0.12,
+              0.62
+            ],
+            [
+              0.33,
+              0.62
+            ],
+            [
+              0.68,
+              0.61
+            ],
+            [
+              0.88,
+              0.62
+            ]
+          ],
+          "colors": [
+            "cream",
+            "peach",
+            "gold"
+          ],
+          "alpha": 0.6,
+          "layer": 2,
+          "edge": 0.012,
+          "prerender": false
+        }
+      ],
+      "bindings": [],
+      "states": {
+        "idle": "fade in at scheduled choice",
+        "hit": "selected scales to 1.08",
+        "sustain": "breathe",
+        "silence": "available if choice scheduled",
+        "selected": "retain until loop boundary",
+        "unselected": "fade"
+      },
+      "cost": 2
+    },
+    {
+      "id": "SO.decision-lie",
+      "recipe": "F.lie \u00d7 EL10",
+      "recognisability": "Abstract interactive choice signature",
+      "parts": [
+        {
+          "id": "form",
+          "type": "ribbon",
+          "top": [
+            [
+              0.12,
+              0.52
+            ],
+            [
+              0.33,
+              0.14
+            ],
+            [
+              0.68,
+              0.18
+            ],
+            [
+              0.88,
+              0.52
+            ]
+          ],
+          "bot": [
+            [
+              0.12,
+              0.62
+            ],
+            [
+              0.33,
+              0.42
+            ],
+            [
+              0.68,
+              0.44
+            ],
+            [
+              0.88,
+              0.62
+            ]
+          ],
+          "colors": [
+            "blueIndigo",
+            "violet",
+            "magenta"
+          ],
+          "alpha": 0.85,
+          "layer": 1,
+          "edge": 0.012,
+          "prerender": false
+        },
+        {
+          "id": "echo",
+          "type": "ribbon",
+          "top": [
+            [
+              0.12,
+              0.55
+            ],
+            [
+              0.33,
+              0.86
+            ],
+            [
+              0.68,
+              0.82
+            ],
+            [
+              0.88,
+              0.55
+            ]
+          ],
+          "bot": [
+            [
+              0.12,
+              0.62
+            ],
+            [
+              0.33,
+              0.62
+            ],
+            [
+              0.68,
+              0.61
+            ],
+            [
+              0.88,
+              0.62
+            ]
+          ],
+          "colors": [
+            "blueIndigo",
+            "violet",
+            "magenta"
+          ],
+          "alpha": 0.6,
+          "layer": 2,
+          "edge": 0.012,
+          "prerender": false
+        }
+      ],
+      "bindings": [],
+      "states": {
+        "idle": "fade in at scheduled choice",
+        "hit": "selected scales to 1.08",
+        "sustain": "breathe",
+        "silence": "available if choice scheduled",
+        "selected": "retain until loop boundary",
+        "unselected": "fade"
+      },
+      "cost": 2
+    }
+  ]
+}

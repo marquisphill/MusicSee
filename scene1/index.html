@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MusicSee · Scene 1 · The Pet Shop</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-snd="../sounds/">
+<canvas id="cv" aria-hidden="true"></canvas>
+
+<div id="ui">
+  <div id="where">Scene 1 · The Pet Shop <span>bars 1–4</span></div>
+  <button id="fsBtn" aria-label="Toggle full screen">⛶</button>
+  <div id="caption"><div id="picked"></div><div id="prompt"></div></div>
+  
+
+  <div id="choices">
+    <button class="choice" aria-label="Let Larry in after close"><span>Let Larry in after close</span></button>
+    <button class="choice" aria-label="Point at the CLOSED sign"><span>Point at the CLOSED sign</span></button>
+  </div>
+
+  <div id="pending"><div id="pendingText"></div><div class="track"><div id="fill"></div></div></div>
+
+  <div id="end">
+    <div>End of this beat</div>
+    <button id="replay">↺ Replay beat</button>
+  </div>
+  <div id="loading">Loading sound…</div>
+</div>
+
+<div id="intro">
+  <div class="t1">Born in Town</div>
+  <div class="t2">Scene 1 · The Pet Shop</div>
+  <button id="startBtn">Tap to begin</button>
+  <div class="t3">Sound on · full screen</div>
+</div>
+
+<script src="data.js"></script>
+<script src="neon.js"></script>
+<script src="s01.js"></script>
+</body>
+</html>

@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Born in Town · decision prototype</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app">
+  <section id="intro" class="card">
+    <h1>Born in Town</h1>
+    <p class="sub">Click-through prototype. Make Docum's decisions and hear each 4-bar slice of the song as you go.</p>
+    <button id="startBtn" class="primary">Start ▸</button>
+  </section>
+
+  <section id="game" hidden>
+    <header class="bar">
+      <button id="backBtn" class="ghost" title="Go back one step">◂ Back</button>
+      <div class="where">
+        <div id="sceneName" class="scene"></div>
+        <div id="meta" class="meta"></div>
+      </div>
+      <button id="muteBtn" class="ghost" title="Mute / unmute">🔊</button>
+    </header>
+
+    <div id="viz" class="viz" hidden>
+      <canvas id="vizCanvas"></canvas>
+      <div id="vizLabel" class="vizlabel"></div>
+    </div>
+
+    <div class="card">
+      <p id="picked" class="picked"></p>
+      <p id="prompt" class="prompt"></p>
+      <div id="choices" class="choices"></div>
+      <div id="pending" class="pending" hidden>
+        <div class="track"><div id="fill" class="fill"></div></div>
+        <p id="pendingText"></p>
+      </div>
+      <p id="nosound" class="nosound" hidden></p>
+    </div>
+
+    <div class="tools">
+      <button id="playRouteBtn" class="ghost">▶ Play my song so far</button>
+      <button id="restartBtn" class="ghost">↺ Restart</button>
+    </div>
+
+    <details class="route" open>
+      <summary>Your route (click a step to jump back to it)</summary>
+      <ol id="routeList"></ol>
+    </details>
+  </section>
+
+  <p style="text-align:center;margin:18px 0"><a href="game/" style="color:#e8a24a"><b>▶ Play the whole game (neon)</b></a> · <a href="scenes/" style="color:#e8a24a">▶ Scenes with super-object Docum</a> · <a href="scene1/" style="color:#e8a24a">▶ Scene 1 opening, neon style (S01_C00)</a> · <a href="beat/" style="color:#e8a24a">▶ Full-screen beat: Late for Sunday dinner (S05_C00)</a></p>
+  <section id="sections" class="sections">
+    <h2>Sections</h2>
+    <p class="sub">Each section on its own, with its sound and visual. Press play to loop it.</p>
+    <div id="sectionList"></div>
+  </section>
+</main>
+<script src="data.js"></script>
+<script src="visuals_S05_C00.js"></script>
+<script src="app.js"></script>
+<script src="viz.js"></script>
+</body>
+</html>
