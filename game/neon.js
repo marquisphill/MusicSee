@@ -126,5 +126,7 @@
   class Marcus { constructor() { this.x = 0; this.y = 0; this.u = 1; this.hit = -9; this.op = 1; this.s = 1; } jab(t) { this.hit = t; }
     draw(g, t) { if (this.op <= .01) return; const u = this.u * this.s; g.save(); g.globalAlpha = this.op * .6;
       for (let i = 0; i < 14; i++) { const a = i * 2.4 + t * .1, d = (20 + (i * 37) % 90) * u; diamond(g, this.x + Math.cos(a) * d, this.y + Math.sin(a) * d * .7, (4 + i % 4) * u, [P.blue2, P.violet, P.deep][i % 3], .6); } g.restore(); } }
-  window.NEON = { P, RM, rgba, lin, cr, wave, ribbon, loop, dot, ring, impact, segRing, diamond, smooth, Docum, Larry, Hogarth, Martha, Marcus };
+  function mixHex(a, b, w) { const A = parseInt(a.slice(1), 16), B = parseInt(b.slice(1), 16); const f = (s) => Math.round(((A >> s) & 255) * (1 - w) + ((B >> s) & 255) * w);
+    return '#' + [16, 8, 0].map(s => f(s).toString(16).padStart(2, '0')).join(''); }
+  window.NEON = { P, RM, rgba, lin, cr, wave, ribbon, loop, dot, ring, impact, segRing, diamond, smooth, Docum, Larry, Hogarth, Martha, Marcus, mixHex };
 })();
