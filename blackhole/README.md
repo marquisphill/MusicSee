@@ -39,3 +39,20 @@ With no song loaded, the game plays a placeholder beat on the same grid so every
 - `shared.js`: palette, decision types, the default setup (all the numbers you can tune per level), song storage.
 - `game.js`, `index.html`, `style.css`: the game.
 - `chop.js`, `chop.html`, `chop.css`: the chopper.
+
+## Built-in song: Buzz Town 2
+
+`buzz-town-2.mp3` with `track.json`. 175 BPM, bar 1 at 0.034 s, 96 bars = 24 chops of 4 bars (chop 0 = bars 1-4).
+
+| Slot | Chops | Bars | Why |
+|---|---|---|---|
+| Drop 1 | 6-7 | 25-32 | Heavy sub kicks in right after the dip in bar 24 |
+| Drop 2 | 18-19 | 73-80 | Lands after the long breakdown and build (bars 57-72) |
+| Level 1 waves | 0-1 | 1-8 | The quiet intro, for the empty screen with one dot |
+| Level 1 clean up | 8-9 | 33-40 | Full section that follows drop 1 in the song |
+| Level 2 waves | 16-17 | 65-72 | The build into drop 2, kick drops out at bars 71-72 |
+| Level 2 clean up | 20-21 | 81-88 | Loudest part of the song |
+| Level 3 waves | 14-15 | 57-64 | Breakdown, highs filtered out |
+| Level 3 clean up | 22-23 | 89-96 | The outro section |
+
+Level 3 reuses drop 2. The chopper opens this song and these picks when nothing else is saved in the browser.

@@ -1,0 +1,113 @@
+{
+  "title": "Buzz Town 2",
+  "audio": "buzz-town-2.mp3",
+  "bpm": 175,
+  "offset": 0.034,
+  "chopBars": 4,
+  "notes": "Chops are 4 bars from bar 1 (chop 0 = bars 1-4). Drop 1 = bar 25 (sub comes in after the bar 24 dip). Drop 2 = bar 73 (after the bars 57-72 breakdown and build).",
+  "drops": [
+    {
+      "chop": 6,
+      "len": 2
+    },
+    {
+      "chop": 18,
+      "len": 2
+    }
+  ],
+  "levels": [
+    {
+      "name": "Level 1",
+      "element": "dot",
+      "build": {
+        "chop": 0,
+        "len": 2
+      },
+      "drop": 0,
+      "clean": {
+        "chop": 8,
+        "len": 2
+      },
+      "wavesToDrop": 5,
+      "burst": 120,
+      "bonus": 30,
+      "timer": 120,
+      "zoom": 1,
+      "zoomTo": 0.6,
+      "decisions": [
+        {
+          "kind": "yesno",
+          "afterWave": 1,
+          "correct": "a"
+        },
+        {
+          "kind": "gostay",
+          "afterWave": 3,
+          "correct": "a"
+        }
+      ]
+    },
+    {
+      "name": "Level 2",
+      "element": "dot",
+      "build": {
+        "chop": 16,
+        "len": 2
+      },
+      "drop": 1,
+      "clean": {
+        "chop": 20,
+        "len": 2
+      },
+      "wavesToDrop": 5,
+      "burst": 200,
+      "bonus": 40,
+      "timer": 140,
+      "zoom": 0.6,
+      "zoomTo": 0.36,
+      "decisions": [
+        {
+          "kind": "lietruth",
+          "afterWave": 1,
+          "correct": "b"
+        },
+        {
+          "kind": "playwork",
+          "afterWave": 3,
+          "correct": "a"
+        }
+      ]
+    },
+    {
+      "name": "Level 3",
+      "element": "crystal",
+      "build": {
+        "chop": 14,
+        "len": 2
+      },
+      "drop": 1,
+      "clean": {
+        "chop": 22,
+        "len": 2
+      },
+      "wavesToDrop": 5,
+      "burst": 200,
+      "bonus": 40,
+      "timer": 150,
+      "zoom": 0.22,
+      "zoomTo": 0.14,
+      "decisions": [
+        {
+          "kind": "gostay",
+          "afterWave": 1,
+          "correct": "b"
+        },
+        {
+          "kind": "yesno",
+          "afterWave": 3,
+          "correct": "b"
+        }
+      ]
+    }
+  ]
+}

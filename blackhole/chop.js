@@ -135,11 +135,17 @@
 
   // ---------- save ----------
   $('playGame').onclick = async () => { stop(); saveLocalConfig(cfg); await saveSong(file, fileName); location.href = 'index.html'; };
-  $('download').onclick = () => { const out = Object.assign({ audio: fileName.replace(/\.[^.]+$/, '') + '.mp3', title: fileName.replace(/\.[^.]+$/, '') }, cfg);
+  $('download').onclick = () => { const base = fileName.replace(/\.[^.]+$/, ''); const out = Object.assign({}, cfg, { title: base, audio: base + '.mp3' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' })); a.download = 'track.json'; a.click(); };
   $('reset').onclick = async () => { stop(); await clearSong(); location.reload(); };
   addEventListener('resize', () => buffer && drawWave());
 
   // Reopen the last song if the game already has one saved.
-  loadSong().then((s) => { if (s && s.blob) useFile(s.blob, s.name, false); });
+  // Otherwise open the game's built-in song and setup (track.json), so the current picks show up ready to change.
+  loadSong().then(async (s) => {
+    if (s && s.blob) return useFile(s.blob, s.name, false);
+    try { const r = await fetch('track.json', { cache: 'no-store' }); if (!r.ok) return; const j = await r.json(); if (!j.audio) return;
+      const a = await fetch(j.audio); if (!a.ok) return; cfg = Object.assign(clone(DEFAULT), j); delete cfg.audio; delete cfg.notes;
+      await useFile(await a.blob(), j.audio, false); $('fileName').textContent += ' (built-in song)'; } catch (e) {}
+  });
 })();
