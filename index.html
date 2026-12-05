@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Born in Town · decision prototype</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app">
+  <section id="intro" class="card">
+    <h1>Born in Town</h1>
+    <p class="sub">Click-through prototype. Make Docum's decisions and hear each 4-bar slice of the song as you go.</p>
+    <button id="startBtn" class="primary">Start ▸</button>
+  </section>
+
+  <section id="game" hidden>
+    <header class="bar">
+      <button id="backBtn" class="ghost" title="Go back one step">◂ Back</button>
+      <div class="where">
+        <div id="sceneName" class="scene"></div>
+        <div id="meta" class="meta"></div>
+      </div>
+      <button id="muteBtn" class="ghost" title="Mute / unmute">🔊</button>
+    </header>
+
+    <div class="card">
+      <p id="picked" class="picked"></p>
+      <p id="prompt" class="prompt"></p>
+      <div id="choices" class="choices"></div>
+      <p id="nosound" class="nosound" hidden></p>
+    </div>
+
+    <div class="tools">
+      <button id="playRouteBtn" class="ghost">▶ Play my song so far</button>
+      <button id="restartBtn" class="ghost">↺ Restart</button>
+    </div>
+
+    <details class="route" open>
+      <summary>Your route (click a step to jump back to it)</summary>
+      <ol id="routeList"></ol>
+    </details>
+  </section>
+</main>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
