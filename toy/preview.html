@@ -22,7 +22,7 @@
   [['Phone portrait 390×844', 390, 844, .62], ['Phone landscape 844×390', 844, 390, .62], ['Small phone 320×568', 320, 568, .62]].forEach(([name, w, h, s]) => {
     const f = document.createElement('figure'); f.innerHTML = '<figcaption></figcaption><div class="box"><iframe allow="autoplay; fullscreen"></iframe></div>';
     f.querySelector('figcaption').textContent = name; const fr = f.querySelector('iframe'), box = f.querySelector('.box');
-    fr.width = w; fr.height = h; fr.style.transform = `scale(${s})`; box.style.width = w * s + 'px'; box.style.height = h * s + 'px'; fr.src = './' + q; fr.title = name;
+    fr.width = w; fr.height = h; fr.style.transform = `scale(${s})`; box.style.width = w * s + 'px'; box.style.height = h * s + 'px'; fr.src = './' + (q ? q + '&' : '?') + 'v=3'; fr.title = name;
     document.getElementById('row').appendChild(f);
   });
 </script>
