@@ -1,0 +1,41 @@
+# Black Hole Dots
+
+An offshoot of the Born in Town album game, in the same neon look. It lives only in this folder and doesn't touch the album game.
+
+Play: `blackhole/index.html` · Chop a song: `blackhole/chop.html`
+
+## How it plays
+
+- Full screen is the universe. One dot bounces off the walls. The black hole starts in the middle.
+- Hold the black hole and drag it. It stays wherever you lift your finger. Dots that get close are pulled in and swallowed.
+- Swallow every dot in a wave and the next wave appears: 1, 2, 4, 6, 8…
+- Between waves, two choices fade in (Yes / No, Go / Stay, Lie / Truth, Play / Work). The right answer puts a neon visual element on screen (a segmented ring, a ribbon, a crystal cluster or an orbit). Wrong answer or no answer: nothing happens.
+- After the last wave, the music moves into the drop at the next loop boundary. On the drop's first beat, hundreds of dots explode into existence, every earned visual element explodes into extra dots in its colours, and the camera zooms out so the universe is bigger.
+- Swallow them all before the timer runs out to finish the level.
+- Level 2 starts the same way from the zoomed-out view: one smaller dot, then 2, 4, 6, 8, then drop 2 and 200 dots.
+- Then the big shift: zoom out again, the old black hole is too small to see, the old dots are pixels in the background, and a new black hole with neon rainbow edges arrives. Level 3 repeats the pattern with neon crystals as the thing to catch.
+- After level 3 the full song plays.
+
+## The song
+
+The game plays sections of one full track on a bar grid (default 175 BPM, 4-bar chops):
+
+- a loop while you catch waves,
+- the drop (one of two), which is when the dots explode,
+- a loop while you clean up.
+
+Open `chop.html`, load the track, check the grid (BPM, where bar 1 starts, optional click track), and pick the chops for every slot. The two biggest jumps in loudness are marked as likely drops. "Save and play" keeps the song and choices in your browser. "Download track.json" saves the setup so it can become the built-in one: put `track.json` and the MP3 it names in this folder.
+
+With no song loaded, the game plays a placeholder beat on the same grid so everything still works.
+
+## Testing shortcuts
+
+- `index.html?level=2` or `?level=3` starts on that level.
+- `?fast=1` cuts each level to 3 waves before the drop.
+- Keys 1 / 2 (or left / right arrow) answer a decision.
+
+## Files
+
+- `shared.js`: palette, decision types, the default setup (all the numbers you can tune per level), song storage.
+- `game.js`, `index.html`, `style.css`: the game.
+- `chop.js`, `chop.html`, `chop.css`: the chopper.
