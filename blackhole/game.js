@@ -206,27 +206,40 @@
   function showPanel(title, body, small, btn) { $('panelTitle').textContent = title; $('panelBody').textContent = body; $('panelSmall').textContent = small; $('panelBtn').textContent = btn; $('panel').hidden = false; }
 
   // ---------- input: a small grip circle sits beside the hole, so your finger never covers the hole ----------
-  // The grip sits at 45 degrees from the hole, to the right (or left, for left-handed play; the hand button in the corner switches it).
-  // It sits below the hole, and moves above it when the hole is in the bottom half of the screen.
-  // It only flips while you're not holding it, so the hole never jumps under your finger.
+  // The grip swings around the hole like an arm, depending on where the hole is on screen:
+  //   hole near the top    -> grip 45 degrees down-right ("rip state")
+  //   hole at mid height   -> grip straight out to the right (90 degrees)
+  //   hole near the bottom -> grip 45 degrees up-right
+  // Near the right-hand corners it folds further (straight down at top-right, straight up at bottom-right) so the hole can reach the edge.
+  // Left-handed mode mirrors all of it. The hand button in the corner switches sides.
   const GRIP_R = 22;
   let hand = 'right'; try { hand = localStorage.getItem('bhd.hand') || 'right'; } catch (e) {}
   function setHand(h) { hand = h; try { localStorage.setItem('bhd.hand', h); } catch (e) {}
     $('handBtn').textContent = h === 'right' ? 'R' : 'L'; $('handBtn').title = h === 'right' ? 'Right hand (tap for left)' : 'Left hand (tap for right)'; }
-  function gripPos() { const h = S.hole, sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z;
-    if (!h.drag) h.gdir = sy > H * .55 ? -1 : sy < H * .45 ? 1 : (h.gdir || 1);
-    const d = (h.r * cam.z + GRIP_R + 34) * Math.SQRT1_2;
-    return [sx + (hand === 'left' ? -d : d), sy + h.gdir * d]; }
+  const smooth = (k) => { k = Math.max(0, Math.min(1, k)); return k * k * (3 - 2 * k); };
+  // Offset from the hole's screen position to the grip's, in screen pixels.
+  function gripOffset(sx, sy) {
+    const len = S.hole.r * cam.z + GRIP_R + 34, side = hand === 'left' ? -1 : 1;
+    let ang = (Math.PI / 4) * (1 - 2 * smooth((sy - H * .12) / (H * .76)));   // +45 at the top, 0 in the middle, -45 at the bottom
+    const room = side > 0 ? W - sx : sx;                                        // space between the hole and the edge on the grip's side
+    const fold = smooth(1 - (room - len * .35) / (len * 1.5));                  // 0 away from the edge, 1 right at it
+    ang *= 1 + fold;                                                            // corners: swing toward straight down / straight up
+    return [Math.cos(ang) * len * side, Math.sin(ang) * len];
+  }
+  function gripPos() { const h = S.hole, sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z, [ox, oy] = gripOffset(sx, sy); return [sx + ox, sy + oy]; }
   cv.addEventListener('pointerdown', (e) => {
     if (!['build', 'dropwait', 'drop', 'clean'].includes(S.phase)) return;
     const h = S.hole, [gx, gy] = gripPos();
     if (Math.hypot(e.clientX - gx, e.clientY - gy) > GRIP_R + 22) return;
-    const [wx, wy] = toWorld(e.clientX, e.clientY);
-    h.drag = { id: e.pointerId, dx: h.x - wx, dy: h.y - wy }; cv.setPointerCapture(e.pointerId); h.moved = true;
+    h.drag = { id: e.pointerId, gx: e.clientX - gx, gy: e.clientY - gy }; cv.setPointerCapture(e.pointerId); h.moved = true;
   });
+  // While dragging, the grip stays under the finger and the hole sits wherever the arm puts it.
+  // The arm's angle depends on the hole's position, so solve for it with a few quick refinement steps.
   cv.addEventListener('pointermove', (e) => { const h = S.hole; if (!h.drag || h.drag.id !== e.pointerId) return;
-    const [wx, wy] = toWorld(e.clientX, e.clientY), { hx, hy } = bounds();
-    h.x = Math.max(-hx, Math.min(hx, wx + h.drag.dx)); h.y = Math.max(-hy, Math.min(hy, wy + h.drag.dy)); });
+    const fx = e.clientX - h.drag.gx, fy = e.clientY - h.drag.gy; let sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z;
+    for (let i = 0; i < 8; i++) { const [ox, oy] = gripOffset(sx, sy); sx = sx + ((fx - ox) - sx) * .7; sy = sy + ((fy - oy) - sy) * .7; }
+    const [wx, wy] = toWorld(sx, sy), { hx, hy } = bounds();
+    h.x = Math.max(-hx, Math.min(hx, wx)); h.y = Math.max(-hy, Math.min(hy, wy)); });
   const up = (e) => { if (S.hole.drag && S.hole.drag.id === e.pointerId) S.hole.drag = null; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   $('optA').onclick = () => choose('a'); $('optB').onclick = () => choose('b');
