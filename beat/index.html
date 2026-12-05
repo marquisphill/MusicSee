@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MusicSee · Late for Sunday dinner</title>
+<link rel="stylesheet" href="beat.css">
+</head>
+<body data-snd="../sounds/">
+<div id="art" aria-hidden="true"></div>
+
+<div id="ui">
+  <div id="where">Scene 5 · Hogarth's Porch <span>bars 73–76</span></div>
+  <button id="fsBtn" aria-label="Toggle full screen">⛶</button>
+  <div id="caption"><div id="picked"></div><div id="prompt"></div></div>
+  <div id="buzz">📱 Hogarth: “Dinner's getting cold.”</div>
+
+  <div id="choices">
+    <button class="choice" aria-label="Run straight to Hogarth's"><span>Run straight to Hogarth's</span></button>
+    <button class="choice" aria-label="Stop for a bottle of wine (and a quick drink)"><span>Stop for a bottle of wine<br><em>(and a quick drink)</em></span></button>
+  </div>
+
+  <div id="pending"><div id="pendingText"></div><div class="track"><div id="fill"></div></div></div>
+
+  <div id="end">
+    <div>End of this beat</div>
+    <button id="replay">↺ Replay beat</button>
+  </div>
+  <div id="loading">Loading sound…</div>
+</div>
+
+<div id="intro">
+  <div class="t1">Born in Town</div>
+  <div class="t2">Late for Sunday dinner</div>
+  <button id="startBtn">Tap to begin</button>
+  <div class="t3">Sound on · full screen</div>
+</div>
+
+<script src="assets.js"></script>
+<script src="engine.js"></script>
+<script src="beat.js"></script>
+</body>
+</html>
