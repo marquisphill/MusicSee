@@ -60,7 +60,7 @@
   function placeCam(snap) {
     const target = .40 + (feet[0] - HOME[0]) * .55;
     camF = snap || RM ? target : camF + (target - camF) * .04;
-    const sx = portrait ? W * .5 : W * .64, Ww = 1600 * ws;
+    const sx = portrait ? W * .5 : W * .68, Ww = 1600 * ws;
     ox = sx - camF * Ww; ox = Math.min(ox, portrait ? 0 : W * .42); ox = Math.max(ox, W - Ww);
   }
   // Static scenery is drawn once per resize into a world-sized canvas, then panned by the camera.

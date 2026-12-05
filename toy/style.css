@@ -13,7 +13,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 button { font: inherit; color: inherit; cursor: pointer; }
 button:focus-visible, a:focus-visible { outline: 3px solid var(--cream); outline-offset: 3px; }
 [hidden] { display: none !important; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sr { position: fixed; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 #cv { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; display: block; }
 .shade { position: fixed; inset: 0; z-index: 1; pointer-events: none;
@@ -55,7 +55,7 @@ small { display: block; color: #e5cce8; margin-top: 14px; font-size: 12px; }
 .err p { font-size: 14px; margin: 0 0 8px; }
 
 /* ---------- story ---------- */
-.story { width: min(680px, 100%); margin: auto 0 0; padding: 18px 0 6px; }
+.story { width: min(640px, 48vw, 100%); margin: auto 0 0; padding: 18px 0 6px; }
 .chapter { display: flex; align-items: baseline; gap: 14px; }
 .chapter b { font-size: 28px; color: var(--pink); letter-spacing: .06em; }
 .chapter span { font-size: 12px; letter-spacing: .15em; font-weight: 700; color: var(--cream); text-transform: uppercase; }
@@ -72,8 +72,8 @@ small { display: block; color: #e5cce8; margin-top: 14px; font-size: 12px; }
 .choice:hover:not(:disabled) { border-color: var(--cream); box-shadow: 0 0 22px #ac4ffb44; }
 .choices.reveal .choice { animation: reveal var(--rv, 1.3s) ease both; }
 @keyframes reveal { from { opacity: .25; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-.choice.held { transform: translateY(-4px); border: 2px solid var(--cream); box-shadow: 0 0 26px #fde8b944; opacity: 1; animation: none; }
-.choice.dim { opacity: .38; animation: none; }
+.choices .choice.held { transform: translateY(-4px); border: 2px solid var(--cream); box-shadow: 0 0 26px #fde8b944; opacity: 1; animation: none !important; }
+.choices .choice.dim { opacity: .38; animation: none !important; }
 .choice:disabled { cursor: default; }
 .note { margin: 10px 0 0; font-size: 13px; color: var(--cream); }
 .note.warn { color: var(--pink); }
@@ -104,7 +104,7 @@ small { display: block; color: #e5cce8; margin-top: 14px; font-size: 12px; }
   .shade { background: linear-gradient(0deg, rgba(16,1,34,1) 0%, rgba(16,1,34,.96) 36%, rgba(16,1,34,.55) 50%, rgba(16,1,34,0) 62%),
                        linear-gradient(180deg, rgba(16,1,34,.6) 0%, rgba(16,1,34,0) 14%); }
   .status { display: none; }
-  .story { padding-top: 0; }
+  .story { padding-top: 0; width: 100%; }
   .title h1 { font-size: clamp(56px, 18vw, 96px); }
   .title { margin: auto 0 0; padding-bottom: 8px; }
   .story h2 { font-size: clamp(21px, 5.6vw, 28px); margin-bottom: 14px; }
@@ -123,7 +123,7 @@ small { display: block; color: #e5cce8; margin-top: 14px; font-size: 12px; }
 @media (min-aspect-ratio: 1/1) and (max-height: 520px) {
   #app { padding-top: max(10px, env(safe-area-inset-top)); padding-bottom: max(8px, env(safe-area-inset-bottom)); }
   header { min-height: 44px; }
-  .story { width: min(660px, 62vw); padding-top: 4px; }
+  .story { width: min(560px, 52vw); padding-top: 4px; }
   .chapter b { font-size: 18px; }
   .storycopy { padding-top: 4px; }
   .storycopy p { font-size: 13px; margin-bottom: 4px; }
