@@ -13,6 +13,10 @@ Live page (GitHub Pages): https://marquisphill.github.io/MusicSee/
 - Number keys 1 and 2 pick a choice.
 - After a choice, the current loop plays to its end and the next sound comes in right on the loop boundary. A bar fills up while you wait. Change your mind (pick again or press Back) before it fills and the loop just keeps going.
 
+### Visuals
+
+S05_C00 (Scene 5 opening, bars 73–76) has an arp visual above the story card. Every dot is an arp note, placed at the moment it sounds and at its pitch. Bars 1–2 show one arp (amber); bars 3–4 show two arps (amber and blue) crossing each other. The note timings in `visuals_S05_C00.js` were found by analysing that sound file. Open straight at that step with `#S05-C00` on the end of the link.
+
 ### Files
 
 - `data.js`: every scene, decision and choice, and which sound each one plays.

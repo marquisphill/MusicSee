@@ -15,6 +15,15 @@
   const buffers = {};
   let history = [start];
   const cur = () => history[history.length - 1];
+  // Lets the visuals read where the current loop is, on the audio clock.
+  window.MS = {
+    playback() {
+      if (!ctx || !current || routePlayer) return null;
+      const el = ctx.currentTime - current.t0;
+      if (el < 0) return null;
+      return { id: current.id, pos: el % current.len, len: current.len };
+    },
+  };
 
   // ---------- audio ----------
   function ensureAudio() {
@@ -228,7 +237,10 @@
     ctx.resume();
     $("intro").hidden = true;
     $("game").hidden = false;
-    changeTo([start], { immediate: true });
+    // Optional: open straight at a step with a link like #S05-C00
+    const m = location.hash.match(/^#(S\d\d)-(C\d\d)$/i);
+    const jump = m && `${m[1].toUpperCase()}_${m[2].toUpperCase()}`;
+    changeTo([nodes[jump] ? jump : start], { immediate: true });
   };
   $("backBtn").onclick = () => { if (history.length > 1) changeTo(history.slice(0, -1)); };
   $("restartBtn").onclick = () => changeTo([start], { immediate: true });
