@@ -7,7 +7,7 @@ Play: `blackhole/index.html` · Chop a song: `blackhole/chop.html`
 ## How it plays
 
 - Full screen is the universe. One dot bounces off the walls. The black hole starts in the middle.
-- Hold the small circle under the black hole (above it when the hole is low on the screen) and drag. Your finger never covers the hole, and the hole stays wherever you lift your finger. Dots that get close are pulled in and swallowed.
+- Hold the small circle at 45° below-right of the black hole (above-right when the hole is low on the screen; the small R/L button by the mute button switches it to the left for left-handed play) and drag. Your finger never covers the hole, and the hole stays wherever you lift your finger. Dots that get close are pulled in and swallowed.
 - Swallow every dot in a wave and the next wave appears: 1, 2, 4, 6, 8…
 - Between waves, two choices fade in (Yes / No, Go / Stay, Lie / Truth, Play / Work). The right answer puts a neon visual element on screen (a segmented ring, a ribbon, a crystal cluster or an orbit). Wrong answer or no answer: nothing happens.
 - After the last wave, the music moves into the drop at the next loop boundary. On the drop's first beat, hundreds of dots explode into existence, every earned visual element explodes into extra dots in its colours, and the camera zooms out so the universe is bigger.

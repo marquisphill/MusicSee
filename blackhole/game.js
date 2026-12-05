@@ -206,12 +206,17 @@
   function showPanel(title, body, small, btn) { $('panelTitle').textContent = title; $('panelBody').textContent = body; $('panelSmall').textContent = small; $('panelBtn').textContent = btn; $('panel').hidden = false; }
 
   // ---------- input: a small grip circle sits beside the hole, so your finger never covers the hole ----------
-  // The grip goes below the hole when the hole is in the top half of the screen and above it in the bottom half.
+  // The grip sits at 45 degrees from the hole, to the right (or left, for left-handed play; the hand button in the corner switches it).
+  // It sits below the hole, and moves above it when the hole is in the bottom half of the screen.
   // It only flips while you're not holding it, so the hole never jumps under your finger.
   const GRIP_R = 22;
+  let hand = 'right'; try { hand = localStorage.getItem('bhd.hand') || 'right'; } catch (e) {}
+  function setHand(h) { hand = h; try { localStorage.setItem('bhd.hand', h); } catch (e) {}
+    $('handBtn').textContent = h === 'right' ? 'R' : 'L'; $('handBtn').title = h === 'right' ? 'Right hand (tap for left)' : 'Left hand (tap for right)'; }
   function gripPos() { const h = S.hole, sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z;
     if (!h.drag) h.gdir = sy > H * .55 ? -1 : sy < H * .45 ? 1 : (h.gdir || 1);
-    return [sx, sy + h.gdir * (h.r * cam.z + GRIP_R + 34)]; }
+    const d = (h.r * cam.z + GRIP_R + 34) * Math.SQRT1_2;
+    return [sx + (hand === 'left' ? -d : d), sy + h.gdir * d]; }
   cv.addEventListener('pointerdown', (e) => {
     if (!['build', 'dropwait', 'drop', 'clean'].includes(S.phase)) return;
     const h = S.hole, [gx, gy] = gripPos();
@@ -311,10 +316,10 @@
   // The grip: a small neon circle tied to the hole by a thin line. Drawn in screen pixels so it stays finger-sized at every zoom.
   function drawGrip(now, pulse) {
     const h = S.hole; if (h.a <= .01 || !['build', 'dropwait', 'drop', 'clean'].includes(S.phase)) return;
-    const [gx, gy] = gripPos(), sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z, dir = Math.sign(gy - sy), held = !!h.drag;
+    const [gx, gy] = gripPos(), sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z, held = !!h.drag, ux = (gx - sx) / Math.hypot(gx - sx, gy - sy), uy = (gy - sy) / Math.hypot(gx - sx, gy - sy);
     g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'lighter';
     const c1 = h.neon ? P.gold : P.pink, c2 = h.neon ? P.blue : P.violet;
-    g.setLineDash([3, 5]); g.lineWidth = 1.5; g.strokeStyle = rgba(c1, .55 * h.a); g.beginPath(); g.moveTo(sx, sy + dir * h.r * cam.z * 1.15); g.lineTo(gx, gy - dir * GRIP_R); g.stroke(); g.setLineDash([]);
+    g.setLineDash([3, 5]); g.lineWidth = 1.5; g.strokeStyle = rgba(c1, .55 * h.a); g.beginPath(); g.moveTo(sx + ux * h.r * cam.z * 1.15, sy + uy * h.r * cam.z * 1.15); g.lineTo(gx - ux * GRIP_R, gy - uy * GRIP_R); g.stroke(); g.setLineDash([]);
     g.fillStyle = rgba(c2, (held ? .35 : .18) * h.a); g.beginPath(); g.arc(gx, gy, GRIP_R, 0, 7); g.fill();
     ring(gx, gy, GRIP_R * (held ? 1.12 : 1 + .05 * pulse), c1, (held ? 1 : .8) * h.a, 2);
     glow(gx, gy, 3, P.cream, .9 * h.a);
@@ -400,6 +405,7 @@
     if (S.phase === 'done') { music.stopAll(); S.totalReleased = 0; S.dust = []; S.hole.neon = false; S.hole.x = S.hole.y = 0; zoomTo(cfg.levels[0].zoom, 1.2); startLevel(0, { center: true }); music.start(ctx.currentTime + .08); return; }
     S.totalReleased -= S.released; zoomTo(S.lv.zoom, .8); startLevel(S.L, { sub: 'Try again' });
   };
+  setHand(hand); $('handBtn').onclick = () => setHand(hand === 'right' ? 'left' : 'right');
   $('muteBtn').onclick = () => { muted = !muted; if (master) master.gain.value = muted ? 0 : 1; $('muteBtn').setAttribute('aria-pressed', muted); };
 
   addEventListener('resize', resize); resize(); requestAnimationFrame(frame);

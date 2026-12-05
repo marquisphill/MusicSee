@@ -34,6 +34,7 @@ small { display: block; color: #e5cce8; margin: 14px 0; font-size: 13px; }
 #hTimeFill { height: 100%; width: 100%; transform-origin: left; background: linear-gradient(90deg, var(--blue), var(--violet), var(--pink)); box-shadow: 0 0 12px var(--violet); }
 #hTimeFill.low { background: linear-gradient(90deg, var(--mag), var(--gold)); }
 #hud .icon { pointer-events: auto; width: 40px; height: 40px; border-radius: 50%; border: 1px solid #ffffff3d; background: #160629b8; font-size: 18px; }
+#hud .icon.small { width: 32px; height: 32px; font-size: 12px; font-weight: 800; opacity: .7; }
 #hud .icon[aria-pressed="true"] { opacity: .5; text-decoration: line-through; }
 
 #decide { position: fixed; left: 0; right: 0; bottom: max(28px, env(safe-area-inset-bottom)); z-index: 4; display: flex; justify-content: center; gap: clamp(18px, 8vw, 90px);
