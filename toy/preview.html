@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MusicSee toy · device preview</title>
+<style>
+  body { margin: 0; background: #07010e; color: #fde8b9; font: 13px system-ui, sans-serif; padding: 12px; }
+  h1 { font-size: 15px; margin: 0 0 10px; } p { margin: 0 0 12px; opacity: .8; }
+  .row { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
+  figure { margin: 0; } figcaption { margin-bottom: 4px; font-weight: 700; letter-spacing: .08em; }
+  .box { overflow: hidden; border: 1px solid #ffffff33; border-radius: 10px; }
+  iframe { border: 0; transform-origin: 0 0; display: block; }
+</style>
+</head>
+<body>
+<h1>MusicSee toy at phone sizes</h1>
+<p>Each frame is the real toy at that screen size (scaled to fit). Tap inside a frame to start it; each has its own sound.</p>
+<div class="row" id="row"></div>
+<script>
+  const q = location.search.includes('debug') ? '?debug' : '';
+  [['Phone portrait 390×844', 390, 844, .62], ['Phone landscape 844×390', 844, 390, .62], ['Small phone 320×568', 320, 568, .62]].forEach(([name, w, h, s]) => {
+    const f = document.createElement('figure'); f.innerHTML = '<figcaption></figcaption><div class="box"><iframe allow="autoplay; fullscreen"></iframe></div>';
+    f.querySelector('figcaption').textContent = name; const fr = f.querySelector('iframe'), box = f.querySelector('.box');
+    fr.width = w; fr.height = h; fr.style.transform = `scale(${s})`; box.style.width = w * s + 'px'; box.style.height = h * s + 'px'; fr.src = './' + q; fr.title = name;
+    document.getElementById('row').appendChild(f);
+  });
+</script>
+</body>
+</html>

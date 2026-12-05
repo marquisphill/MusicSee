@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#100122">
+<title>MusicSee · Born in Town</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-snd="../sounds/">
+<canvas id="cv" aria-hidden="true"></canvas>
+<div class="shade" aria-hidden="true"></div>
+<div id="app">
+  <header>
+    <a class="wordmark" href="../" aria-label="MusicSee home">music<span>see</span><i aria-hidden="true">✦</i></a>
+    <div class="right">
+      <span id="where" class="status">BORN IN TOWN</span>
+      <button id="songPill" class="quiet pill" hidden aria-label="My song: open your night fragments">◈ My song <b id="songCount">1</b></button>
+      <button id="muteBtn" class="quiet icon" hidden aria-label="Mute sound" aria-pressed="false">♪</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="title" class="screen title">
+      <div class="eyebrow">An interactive musical story</div>
+      <h1>Born<br>in <em>Town.</em></h1>
+      <p>Every choice changes the song.</p>
+      <button id="beginBtn" class="primary">Begin the night <span aria-hidden="true">↗</span></button>
+      <small id="soundNote">Sound on. Each choice lands on the next four-bar beat.</small>
+      <div id="audioErr" class="err" hidden role="alert">
+        <p>The sound didn't start. The story waits until it does.</p>
+        <button id="retryBtn" class="quiet">Try sound again</button>
+      </div>
+    </section>
+
+    <section id="story" class="story" hidden>
+      <div class="chapter"><b id="chNum">01</b><span id="chName">THE PET SHOP</span></div>
+      <div class="storycopy" id="copy">
+        <p id="picked"></p>
+        <h2 id="prompt"></h2>
+      </div>
+      <div class="choices" id="choices" role="group" aria-label="What does Docum do?"></div>
+      <p id="note" class="note" hidden></p>
+      <div class="phrase" aria-hidden="true">
+        <div class="bar"><i id="fill"></i></div>
+        <div class="labels"><span>FOUR-BAR PHRASE</span><span id="barTxt">BAR 1 / 4</span></div>
+      </div>
+    </section>
+
+    <section id="track" class="panel" hidden aria-labelledby="trackH">
+      <div class="eyebrow">Your path in sound</div>
+      <h2 id="trackH">Night fragments<em>.</em></h2>
+      <p>One choice, one musical phrase. Your route is yours alone.</p>
+      <ol class="frags" id="trackFrags"></ol>
+      <p class="sum" id="trackSum"></p>
+      <div class="row">
+        <button id="trackPlay" class="primary">▶ Play my song so far</button>
+        <button id="trackBack" class="quiet">Back to the story <span aria-hidden="true">↗</span></button>
+      </div>
+    </section>
+
+    <section id="ending" class="panel" hidden aria-labelledby="endH">
+      <div class="eyebrow">End of Scene 1 · your performance</div>
+      <h2 id="endH" class="big">Your night.<br><em>Your song.</em></h2>
+      <p id="endSum"></p>
+      <ol class="frags" id="endFrags"></ol>
+      <div class="row">
+        <button id="endPlay" class="primary">▶ Play my whole song</button>
+        <button id="againBtn" class="quiet">Start again</button>
+        <a id="nextLink" class="quiet" href="../game/#S02_C00"></a>
+      </div>
+      <small>The next link opens the full game at Scene 2.</small>
+    </section>
+  </main>
+
+  <footer><span>175 BPM · G♯ MINOR</span><span id="foot">PROTOTYPE · SCENE 1</span></footer>
+</div>
+<div id="live" class="sr" aria-live="polite"></div>
+
+<script src="../game/story.js"></script>
+<script src="../game/events.js"></script>
+<script src="../game/neon.js"></script>
+<script src="../game/so/so.js"></script>
+<script src="../scenes/so_data.js"></script>
+<script src="toy.js"></script>
+</body>
+</html>
