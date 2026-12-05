@@ -119,7 +119,7 @@
     if (Math.abs(cam.z - lv.zoom) > .001) { if (opts.instant) cam.z = cam.from = cam.to = lv.zoom; else zoomTo(lv.zoom, 1); }
     const h = S.hole; h.r = holeRadius(lv); h.neon = lv.element === 'crystal';
     if (opts.center) { h.x = 0; h.y = 0; }
-    S.phase = 'build'; S.banner = { text: lv.name, sub: i === 0 ? 'Hold the black hole and drag it to swallow the dot' : (opts.sub || 'Starts with one again'), t0: clock() };
+    S.phase = 'build'; S.banner = { text: lv.name, sub: i === 0 ? 'Hold the little circle and drag to move the black hole' : (opts.sub || 'Starts with one again'), t0: clock() };
     spawnWave(); hud();
   }
   function waveCount(w) { return w === 0 ? 1 : w * 2; }
@@ -205,11 +205,18 @@
   }
   function showPanel(title, body, small, btn) { $('panelTitle').textContent = title; $('panelBody').textContent = body; $('panelSmall').textContent = small; $('panelBtn').textContent = btn; $('panel').hidden = false; }
 
-  // ---------- input: tap the hole, hold, drag; it stays where you lift ----------
+  // ---------- input: a small grip circle sits beside the hole, so your finger never covers the hole ----------
+  // The grip goes below the hole when the hole is in the top half of the screen and above it in the bottom half.
+  // It only flips while you're not holding it, so the hole never jumps under your finger.
+  const GRIP_R = 22;
+  function gripPos() { const h = S.hole, sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z;
+    if (!h.drag) h.gdir = sy > H * .55 ? -1 : sy < H * .45 ? 1 : (h.gdir || 1);
+    return [sx, sy + h.gdir * (h.r * cam.z + GRIP_R + 34)]; }
   cv.addEventListener('pointerdown', (e) => {
     if (!['build', 'dropwait', 'drop', 'clean'].includes(S.phase)) return;
-    const h = S.hole, [wx, wy] = toWorld(e.clientX, e.clientY), grab = Math.max(h.r * 1.5, 44 / cam.z);
-    if (Math.hypot(wx - h.x, wy - h.y) > grab) return;
+    const h = S.hole, [gx, gy] = gripPos();
+    if (Math.hypot(e.clientX - gx, e.clientY - gy) > GRIP_R + 22) return;
+    const [wx, wy] = toWorld(e.clientX, e.clientY);
     h.drag = { id: e.pointerId, dx: h.x - wx, dy: h.y - wy }; cv.setPointerCapture(e.pointerId); h.moved = true;
   });
   cv.addEventListener('pointermove', (e) => { const h = S.hole; if (!h.drag || h.drag.id !== e.pointerId) return;
@@ -285,6 +292,7 @@
     for (const f of S.fx) { const k = (now - f.t0) / f.life; if (k < 0) continue;
       for (let i = 0; i < 3; i++) { const kk = k - i * .16; if (kk <= 0) continue; ring(f.x, f.y, (6 + 60 * kk) * f.s, f.c, (1 - kk) * .8, (2.2 - i * .5) * px); } }
     g.globalCompositeOperation = 'source-over';
+    drawGrip(now, pulse);
     drawScreenUI(now, pulse);
   }
 
@@ -299,8 +307,19 @@
       const left = S.phase === 'drop' ? S.dropAt - now : music.cur.end - now, total = chopSec(cfg) * (S.lv.build.len || 1);
       const k = Math.max(0, Math.min(1, 1 - left / total)); arc(h.x, h.y, h.r * 1.9, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2, P.cream, .9, 3 * px);
     }
-    // first-time hint
-    if (!h.moved && S.L === 0) { const k = (now * .8) % 1; ring(h.x, h.y, h.r * (1.3 + k * 1.6), P.cream, (1 - k) * .7, 2 * px); }
+  }
+  // The grip: a small neon circle tied to the hole by a thin line. Drawn in screen pixels so it stays finger-sized at every zoom.
+  function drawGrip(now, pulse) {
+    const h = S.hole; if (h.a <= .01 || !['build', 'dropwait', 'drop', 'clean'].includes(S.phase)) return;
+    const [gx, gy] = gripPos(), sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z, dir = Math.sign(gy - sy), held = !!h.drag;
+    g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'lighter';
+    const c1 = h.neon ? P.gold : P.pink, c2 = h.neon ? P.blue : P.violet;
+    g.setLineDash([3, 5]); g.lineWidth = 1.5; g.strokeStyle = rgba(c1, .55 * h.a); g.beginPath(); g.moveTo(sx, sy + dir * h.r * cam.z * 1.15); g.lineTo(gx, gy - dir * GRIP_R); g.stroke(); g.setLineDash([]);
+    g.fillStyle = rgba(c2, (held ? .35 : .18) * h.a); g.beginPath(); g.arc(gx, gy, GRIP_R, 0, 7); g.fill();
+    ring(gx, gy, GRIP_R * (held ? 1.12 : 1 + .05 * pulse), c1, (held ? 1 : .8) * h.a, 2);
+    glow(gx, gy, 3, P.cream, .9 * h.a);
+    if (!h.moved && S.L === 0) { const k = (now * .8) % 1; ring(gx, gy, GRIP_R * (1.2 + k * 1.4), P.cream, (1 - k) * .7, 2); }
+    g.globalCompositeOperation = 'source-over';
   }
   function drawHoleBody(x, y, r, a, neon, now, pulse, px) {
     if (r <= 0 || a <= 0) return;
@@ -384,5 +403,5 @@
   $('muteBtn').onclick = () => { muted = !muted; if (master) master.gain.value = muted ? 0 : 1; $('muteBtn').setAttribute('aria-pressed', muted); };
 
   addEventListener('resize', resize); resize(); requestAnimationFrame(frame);
-  window.__bhd = { S, cam, cfg: () => cfg, explode, choose };
+  window.__bhd = { S, cam, cfg: () => cfg, explode, choose, gripPos };
 })();
