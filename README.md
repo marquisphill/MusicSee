@@ -11,6 +11,7 @@ Live page (GitHub Pages): https://marquisphill.github.io/MusicSee/
 - **Back** (or the left arrow key) steps back one decision. Click any step in "Your route" to jump back to it.
 - **Play my song so far** plays every slice on your route back to back.
 - Number keys 1 and 2 pick a choice.
+- After a choice, the current loop plays to its end and the next sound comes in right on the loop boundary. A bar fills up while you wait. Change your mind (pick again or press Back) before it fills and the loop just keeps going.
 
 ### Files
 

@@ -1,15 +1,20 @@
 // Born in Town click-through prototype.
 // Each step plays its sound file (sounds/<ID>.mp3), looped on a 4-bar grid at 175 BPM.
+// When you pick a choice, the current loop plays to its end and the next sound starts
+// exactly on the loop boundary, so the beat is never cut off.
 (() => {
   const BPM = 175;
   const BAR = (60 / BPM) * 4; // seconds per bar
   const { start, nodes } = window.STORY;
   const $ = (id) => document.getElementById(id);
 
-  let ctx = null, master = null, current = null, muted = false;
-  let routePlayer = null; // {sources, timer}
+  let ctx = null, master = null, muted = false;
+  let current = null;  // {src, id, t0, len}: the loop that is playing now
+  let pending = null;  // a change waiting for the loop boundary
+  let routePlayer = null;
   const buffers = {};
-  let history = [start]; // node ids visited, last = current
+  let history = [start];
+  const cur = () => history[history.length - 1];
 
   // ---------- audio ----------
   function ensureAudio() {
@@ -33,31 +38,89 @@
     const blocks = Math.max(1, Math.floor(buf.duration / (BAR * 4) + 0.08));
     return Math.min(buf.duration, blocks * 4 * BAR);
   }
-  function stopCurrent(fade = 0.08) {
-    if (!current) return;
-    const { src, gain } = current;
-    const t = ctx.currentTime;
-    gain.gain.setValueAtTime(gain.gain.value, t);
-    gain.gain.linearRampToValueAtTime(0, t + fade);
-    src.stop(t + fade + 0.02);
-    current = null;
-  }
-  async function playLoop(id) {
-    stopRoute();
-    stopCurrent();
-    if (!id) return;
-    const buf = await load(id);
-    if (!buf || nodes[cur()].sound !== id) return; // user moved on while loading
+  function makeLoop(buf, at, offset = 0) {
     const src = ctx.createBufferSource();
-    const gain = ctx.createGain();
     src.buffer = buf;
     src.loop = true;
     src.loopStart = 0;
     src.loopEnd = loopLen(buf);
-    src.connect(gain).connect(master);
-    src.start();
-    current = { src, gain, id };
+    src.connect(master);
+    src.start(at, offset);
+    return src;
   }
+  // When the current loop next reaches its end (back to its downbeat).
+  function nextBoundary() {
+    const now = ctx.currentTime + 0.03; // small safety margin for scheduling
+    const k = Math.ceil((now - current.t0) / current.len);
+    return current.t0 + Math.max(1, k) * current.len;
+  }
+  function stopCurrentNow() {
+    if (current) { try { current.src.stop(); } catch (_) {} current = null; }
+  }
+
+  // ---------- moving between steps ----------
+  // All navigation (choices, Back, jumping back, Restart) goes through here.
+  async function changeTo(newHistory, { immediate = false } = {}) {
+    stopRoute();
+    cancelPending();
+    const id = nodes[newHistory[newHistory.length - 1]].sound;
+    const buf = await load(id);
+
+    // Nothing playing (start, or a step with no sound yet): switch right away.
+    if (immediate || !current) {
+      stopCurrentNow();
+      history = newHistory;
+      render();
+      if (buf) {
+        const at = ctx.currentTime + 0.02;
+        current = { src: makeLoop(buf, at), id, t0: at, len: loopLen(buf) };
+      }
+      return;
+    }
+
+    // Let the current loop finish, then start the next sound right on the boundary.
+    const at = nextBoundary();
+    const p = { at, from: ctx.currentTime, src: null, timer: null, raf: null };
+    current.src.stop(at);
+    if (buf) p.src = makeLoop(buf, at);
+    pending = p;
+    showPending(newHistory);
+    const tick = () => {
+      if (pending !== p) return;
+      const f = Math.min(1, (ctx.currentTime - p.from) / (p.at - p.from));
+      $("fill").style.width = (f * 100).toFixed(1) + "%";
+      p.raf = requestAnimationFrame(tick);
+    };
+    tick();
+    p.timer = setTimeout(() => {
+      if (pending !== p) return;
+      cancelAnimationFrame(p.raf);
+      pending = null;
+      current = p.src ? { src: p.src, id, t0: at, len: loopLen(buf) } : null;
+      history = newHistory;
+      render();
+    }, Math.max(0, (at - ctx.currentTime) * 1000));
+  }
+  // Called when the player changes their mind before the boundary: keep the current loop going.
+  function cancelPending() {
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    cancelAnimationFrame(pending.raf);
+    if (pending.src) { try { pending.src.stop(); } catch (_) {} }
+    if (current) {
+      // The old loop was told to stop at the boundary; replace it at the same position.
+      const old = current;
+      const now = ctx.currentTime + 0.02;
+      const offset = ((now - old.t0) % old.len + old.len) % old.len;
+      try { old.src.stop(now); } catch (_) {}
+      current = { src: makeLoop(old.src.buffer, now, offset), id: old.id, t0: now - offset, len: old.len };
+    }
+    pending = null;
+    $("pending").hidden = true;
+    document.querySelectorAll(".choice").forEach((b) => b.classList.remove("chosen"));
+  }
+
+  // ---------- play the whole route ----------
   function stopRoute() {
     if (!routePlayer) return;
     routePlayer.sources.forEach((s) => { try { s.stop(); } catch (_) {} });
@@ -67,14 +130,13 @@
     document.querySelectorAll("#routeList li").forEach((li) => li.classList.remove("playing"));
   }
   async function playRoute() {
-    if (routePlayer) { stopRoute(); playLoop(nodes[cur()].sound); return; }
-    stopCurrent();
-    const ids = history.map((h) => nodes[h].sound);
-    const bufs = await Promise.all(ids.map(load));
+    if (routePlayer) { stopRoute(); changeTo(history.slice(), { immediate: true }); return; }
+    cancelPending();
+    stopCurrentNow();
+    const bufs = await Promise.all(history.map((h) => load(nodes[h].sound)));
     let t = ctx.currentTime + 0.1;
-    const t0 = t;
-    const sources = [], marks = [];
-    bufs.forEach((buf, i) => {
+    const t0 = t, sources = [], marks = [];
+    bufs.forEach((buf) => {
       const len = buf ? loopLen(buf) : 4 * BAR; // missing sound = 4 bars of silence
       if (buf) {
         const s = ctx.createBufferSource();
@@ -103,10 +165,20 @@
   }
 
   // ---------- UI ----------
-  const cur = () => history[history.length - 1];
+  function showPending(newHistory) {
+    const target = newHistory[newHistory.length - 1];
+    const back = newHistory.length <= history.length;
+    $("pendingText").textContent = back
+      ? `Going back to ${target} when this loop ends…`
+      : `${target} comes in when this loop ends…`;
+    $("fill").style.width = "0%";
+    $("pending").hidden = false;
+    document.querySelectorAll(".choice").forEach((b) => b.classList.toggle("chosen", b.dataset.to === target));
+  }
 
   function render() {
     const n = nodes[cur()];
+    $("pending").hidden = true;
     $("sceneName").textContent = n.scene;
     $("meta").textContent = `${n.id} · bars ${n.bars}`;
     $("picked").textContent = n.picked;
@@ -118,6 +190,7 @@
     n.choices.forEach((c) => {
       const b = document.createElement("button");
       b.className = "choice" + (n.kind !== "choice" ? " next" : "");
+      b.dataset.to = c.to;
       b.textContent = c.label;
       if (n.kind === "choice") {
         const tag = document.createElement("span");
@@ -137,27 +210,28 @@
     list.innerHTML = "";
     history.forEach((h, i) => {
       const li = document.createElement("li");
-      li.innerHTML = `<code>${h}</code> ${nodes[h].picked}`;
+      const code = document.createElement("code");
+      code.textContent = h;
+      li.append(code, " ", nodes[h].picked);
       if (i === history.length - 1) li.classList.add("cur");
-      li.onclick = () => { history = history.slice(0, i + 1); show(); };
+      li.onclick = () => { if (i < history.length - 1) changeTo(history.slice(0, i + 1)); };
       list.appendChild(li);
     });
 
-    // Preload the next sounds so clicks feel instant.
+    // Preload the next sounds so each one is ready on the boundary.
     n.choices.forEach((c) => load(nodes[c.to].sound));
   }
-  function show() { render(); playLoop(nodes[cur()].sound); }
-  function go(id) { history.push(id); show(); }
+  function go(id) { changeTo([...history, id]); }
 
   $("startBtn").onclick = () => {
     ensureAudio();
     ctx.resume();
     $("intro").hidden = true;
     $("game").hidden = false;
-    show();
+    changeTo([start], { immediate: true });
   };
-  $("backBtn").onclick = () => { if (history.length > 1) { history.pop(); show(); } };
-  $("restartBtn").onclick = () => { history = [start]; show(); };
+  $("backBtn").onclick = () => { if (history.length > 1) changeTo(history.slice(0, -1)); };
+  $("restartBtn").onclick = () => changeTo([start], { immediate: true });
   $("playRouteBtn").onclick = playRoute;
   $("muteBtn").onclick = () => {
     muted = !muted;
