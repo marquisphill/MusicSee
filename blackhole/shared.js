@@ -35,16 +35,20 @@
   const KEY = 'bhd.config.v1';
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function loadLocalConfig() { try { const s = localStorage.getItem(KEY); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
-  function saveLocalConfig(c) { localStorage.setItem(KEY, JSON.stringify(c)); }
+  function saveLocalConfig(c) { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch (e) {} }
 
   // The song file itself is kept in IndexedDB so the chopper can hand it to the game without uploading anywhere.
   function db() { return new Promise((res, rej) => { const r = indexedDB.open('bhd', 1);
     r.onupgradeneeded = () => r.result.createObjectStore('files'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
-  async function saveSong(blob, name) { const d = await db(); return new Promise((res, rej) => {
+  // Every storage call has a time limit: some viewers block IndexedDB and never answer.
+  const within = (ms, p) => Promise.race([p, new Promise((res) => setTimeout(() => res(null), ms))]);
+  async function saveSong(blob, name) { return within(3000, saveSongNow(blob, name)).catch(() => null); }
+  async function saveSongNow(blob, name) { const d = await db(); return new Promise((res, rej) => {
     const t = d.transaction('files', 'readwrite'); t.objectStore('files').put({ blob, name }, 'song'); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
-  async function loadSong() { try { const d = await db(); return await new Promise((res) => {
+  async function loadSong() { return within(1500, loadSongNow()).catch(() => null); }
+  async function loadSongNow() { try { const d = await db(); return await new Promise((res) => {
     const r = d.transaction('files').objectStore('files').get('song'); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); }); } catch (e) { return null; } }
-  async function clearSong() { const d = await db(); d.transaction('files', 'readwrite').objectStore('files').delete('song'); localStorage.removeItem(KEY); }
+  async function clearSong() { try { localStorage.removeItem(KEY); const d = await within(1500, db()); if (d) d.transaction('files', 'readwrite').objectStore('files').delete('song'); } catch (e) {} }
 
   function chopSec(c) { return c.chopBars * 240 / c.bpm; }
   function secTime(c, s) { const cs = chopSec(c); return { off: c.offset + s.chop * cs, dur: s.len * cs }; }

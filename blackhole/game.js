@@ -393,19 +393,27 @@
   }
 
   // ---------- start ----------
+  // Nothing here may hold up the Start button: some viewers block browser storage or answer slowly, so every step has a time limit.
+  const within = (ms, p) => Promise.race([p, new Promise((res) => setTimeout(() => res(null), ms))]);
   async function loadSetup() {
-    const local = loadLocalConfig(), song = await loadSong();
-    if (local && song) { cfg = Object.assign(clone(DEFAULT), local); songLabel = `Your chopped song: ${song.name}`; return song.blob.arrayBuffer(); }
-    try { const r = await fetch('track.json', { cache: 'no-store' }); if (r.ok) { const j = await r.json(); cfg = Object.assign(clone(DEFAULT), j);
-      if (j.audio) { const a = await fetch(j.audio); if (a.ok) { songLabel = `Song: ${j.title || j.audio}`; return a.arrayBuffer(); } } } } catch (e) {}
+    const local = loadLocalConfig(); let song = null;
+    try { song = await within(1500, loadSong()); } catch (e) {}
+    if (local && song && song.blob) { cfg = Object.assign(clone(DEFAULT), local); songLabel = `Your chopped song: ${song.name}`; return song.blob.arrayBuffer(); }
+    try { const r = await within(5000, fetch('track.json', { cache: 'no-store' })); if (r && r.ok) { const j = await r.json(); cfg = Object.assign(clone(DEFAULT), j);
+      if (j.audio) { $('songLabel').textContent = `Loading ${j.title || 'song'}…`; const a = await within(30000, fetch(j.audio)); if (a && a.ok) { songLabel = `Song: ${j.title || j.audio}`; return a.arrayBuffer(); } } } } catch (e) {}
     if (local) cfg = Object.assign(clone(DEFAULT), local);
+    songLabel = 'Song not found: placeholder beat';
     return null;
   }
-  let songBytes = null;
-  loadSetup().then((b) => { songBytes = b; $('songLabel').textContent = songLabel; $('startBtn').disabled = false; });
+  let songBytes = null, ready = false;
+  const loading = loadSetup().catch(() => null).then((b) => { songBytes = b; ready = true; $('songLabel').textContent = songLabel; return b; });
+  $('startBtn').disabled = false;
   $('startBtn').onclick = async () => {
     $('startBtn').disabled = true; $('startBtn').textContent = 'Loading…';
-    ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.connect(ctx.destination); await ctx.resume();
+    // Make the audio context inside the tap itself (phones only allow sound that starts from a tap), then wait for the song if it's still loading.
+    ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.connect(ctx.destination); const resumed = ctx.resume();
+    if (!ready) await within(30000, loading);
+    await within(2000, resumed);
     if (songBytes) { try { buffer = await ctx.decodeAudioData(songBytes.slice(0)); } catch (e) { buffer = null; songLabel = 'Could not read that song file: placeholder beat'; } }
     $('title').hidden = true; $('hud').hidden = false;
     const first = Math.max(0, Math.min(cfg.levels.length - 1, (parseInt(params.get('level'), 10) || 1) - 1));
