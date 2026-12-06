@@ -18,6 +18,12 @@ Play: `blackhole/index.html` · Chop a song: `blackhole/chop.html`
 - Then the big shift: zoom out again, the old black hole is too small to see, the old dots are pixels in the background, and a new black hole with neon rainbow edges arrives. Level 3 repeats the pattern with neon crystals as the thing to catch.
 - After level 3 the full song plays.
 
+- Each new target flashes big in the middle of the screen for about a second, and the dots of that type glow extra bright for 2 seconds so you can find them straight away.
+
+## Beat matching
+
+`track.json` has a beat map: a hit strength (0-9) for every 16th note of the song in three bands (low, mid = arps and leads, high = hats), measured from the MP3. The dots move in bursts on those hits and swell with them. On every arp note, target dots near the hole (or every lit dot when the hole is dead centre in the spotlight) shoot into the hole, each taking a 16th note and a half to land. Songs without a beat map get a steady 8th-note pattern instead.
+
 ## The song
 
 The game plays sections of one full track on a bar grid (default 175 BPM, 4-bar chops):
