@@ -401,3 +401,13 @@ body.mobile.hudHidden .lookbadge, body.painting .lookbadge { display: none !impo
 #stemSlots .grow { flex: 1; }
 #stemSlots .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 #stemSlots [data-load]:disabled { opacity: .45; cursor: default; }
+
+/* notes from a stem */
+.popwrap { display: none; }
+.popwrap.open { display: flex; position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.6); align-items: center; justify-content: center; padding: 12px; }
+.popbox { width: min(560px, 100%); max-height: 88vh; overflow-y: auto; background: #120e1e; color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.pophead { display: flex; align-items: center; }
+.pophead b { font-size: 17px; margin-right: auto; }
+.nfrow { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 10px; }
+.nfsens { display: flex; gap: 10px; align-items: center; }
+.nfsens input { flex: 1; }

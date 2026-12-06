@@ -1,9 +1,10 @@
-import { Analyzer, F_MIN, F_MAX, detectTempo } from './audio.js?v=16';
-import { GROUPS, PARAMS, PRESETS, defaults, isLookParam, addCopy, removeCopy, COPIES, COPYABLE, copyList, cloneId } from './params.js?v=16';
-import { Stage } from './scene.js?v=16';
-import { Timeline } from './timeline.js?v=16';
-import * as Exp from './export.js?v=16';
-import { parseMidi } from './midi.js?v=16';
+import { Analyzer, F_MIN, F_MAX, detectTempo } from './audio.js?v=17';
+import { GROUPS, PARAMS, PRESETS, defaults, isLookParam, addCopy, removeCopy, COPIES, COPYABLE, copyList, cloneId } from './params.js?v=17';
+import { Stage } from './scene.js?v=17';
+import { Timeline } from './timeline.js?v=17';
+import * as Exp from './export.js?v=17';
+import { parseMidi } from './midi.js?v=17';
+import { notesFromStem, looksLikeDrums } from './notefind.js?v=17';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -1211,7 +1212,8 @@ function buildMobile() {
   const stemList = mk('div'); stemList.id = 'stemList';
   const midiLab = mk('label', 'btn big1', '<input id="midiIn" type="file" accept=".mid,.midi,audio/midi,audio/x-midi" multiple class="vh">🎹 Add MIDI files');
   const midiList = mk('div'); midiList.id = 'midiList';
-  song.append(name, r1, restart, loop, timeRow, mk('div', 'colhint own', 'Stems'), stemLab, stemList, mk('div', 'colhint own', 'MIDI (Piano roll)'), midiLab, midiList,
+  const nfBtn = btn('btn big1', '🎵 Notes from a stem', () => { closeSheet(); openNoteFind(); }, 'Write a piano roll from one of your stems');
+  song.append(name, r1, restart, loop, timeRow, mk('div', 'colhint own', 'Stems'), stemLab, stemList, mk('div', 'colhint own', 'MIDI (Piano roll)'), midiLab, nfBtn, midiList,
     mk('p', 'hint', 'Projects keep every look and move for this song.'), projRow);
   park.appendChild(song);
   $('#stemIn').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; addStems(f); });
@@ -1810,9 +1812,10 @@ async function addMidi(files, persist = true) {
   const fresh = [];
   for (const f of files) {
     try {
-      const bytes = f instanceof Blob ? await f.arrayBuffer() : f.bytes;
+      // notes found in an audio stem arrive ready-made (f.data); MIDI files are read from their bytes
+      const bytes = f.data ? null : f instanceof Blob ? await f.arrayBuffer() : f.bytes;
       const name = f.midiName || (f.name || 'MIDI').replace(/\.(mid|midi)$/i, '').replace(/_+/g, ' ').trim().slice(0, 40);
-      const data = parseMidi(bytes.slice(0), name);
+      const data = f.data ? { ...f.data, name } : parseMidi(bytes.slice(0), name);
       state.midi = state.midi.filter((m) => m.name !== name);
       state.midi.push({ name, bytes, data });
       fresh.push(name); added++;
@@ -1822,7 +1825,8 @@ async function addMidi(files, persist = true) {
   refreshMidiOptions();
   if (persist) { saveMidi(); assignLanes(fresh); }
   refreshMidiOptions();
-  if (persist) toast(`${added} MIDI file${added > 1 ? 's' : ''} added${(state.base.category || 'default') === 'piano' ? '' : '. Switch to the Piano roll category (⚙ › Category) to see them'}.`);
+  if (persist && files.every((f) => f.data)) toast(`Notes added as a piano roll lane${(state.base.category || 'default') === 'piano' ? '' : '. Switch to the Piano roll category (⚙ › Category) to see it'}.`);
+  else if (persist) toast(`${added} MIDI file${added > 1 ? 's' : ''} added${(state.base.category || 'default') === 'piano' ? '' : '. Switch to the Piano roll category (⚙ › Category) to see them'}.`);
 }
 // every new MIDI file gets a lane: an empty lane first, otherwise a new copy of the piano roll
 function assignLanes(names) {
@@ -1851,7 +1855,7 @@ function removeMidi(name) {
 async function saveMidi() {
   try {
     const db = await idb();
-    db.transaction('stems', 'readwrite').objectStore('stems').put(state.midi.map((m) => ({ name: m.name, bytes: m.bytes })), midiKey());
+    db.transaction('stems', 'readwrite').objectStore('stems').put(state.midi.map((m) => (m.bytes ? { name: m.name, bytes: m.bytes } : { name: m.name, data: m.data })), midiKey());
   } catch {}
 }
 async function loadStoredMidi() {
@@ -1865,8 +1869,47 @@ async function loadStoredMidi() {
       r.onsuccess = () => res(r.result || []); r.onerror = () => res([]);
       setTimeout(() => res([]), 3000);
     });
-    if (list.length && midiKey() === key) await addMidi(list.map((x) => ({ midiName: x.name, bytes: x.bytes })), false);
+    if (list.length && midiKey() === key) await addMidi(list.map((x) => ({ midiName: x.name, bytes: x.bytes, data: x.data })), false);
   } catch {}
+}
+
+// ---------------- notes from an audio stem (when there is no MIDI) ----------------
+function openNoteFind() {
+  let pop = document.getElementById('noteFind');
+  if (!pop) {
+    pop = mk('div'); pop.id = 'noteFind'; pop.className = 'popwrap';
+    pop.innerHTML = `<div class="popbox"><div class="pophead"><b>🎵 Notes from a stem</b><button class="btn small ghost" data-x>✕</button></div>
+      <p class="hint">No MIDI for a part? Pick one of this song's stems and the app will listen to it and write its notes into a piano roll lane. Melody finds one note at a time (bass, lead, vocal, arp); Drums finds kick, snare and hat hits. Chords come out rough: use MIDI for those.</p>
+      <label class="nfsens"><span>Sensitivity</span><input type="range" min="0" max="1" step="0.01" value="0.5"></label>
+      <div class="nflist"></div><p class="hint nfstatus"></p></div>`;
+    document.body.appendChild(pop);
+    pop.addEventListener('click', (e) => { if (e.target === pop) pop.classList.remove('open'); });
+    pop.querySelector('[data-x]').addEventListener('click', () => pop.classList.remove('open'));
+  }
+  const list = pop.querySelector('.nflist');
+  list.replaceChildren();
+  if (!state.stems.length) list.appendChild(mk('p', 'hint', 'This song has no stems yet. Add them first (♪ › Add stems, or Add stems on desktop).'));
+  for (const st of state.stems) {
+    const row = mk('div', 'nfrow');
+    const mode = mk('select');
+    for (const [v, l] of [['melody', 'Melody / bass'], ['drums', 'Drums']]) mode.add(new Option(l, v));
+    mode.value = looksLikeDrums(st.name) ? 'drums' : 'melody';
+    const go = btn('btn small primary', 'Make notes', async () => {
+      const status = pop.querySelector('.nfstatus');
+      go.disabled = true;
+      try {
+        const sens = +pop.querySelector('.nfsens input').value;
+        const data = await notesFromStem(st.buffer, mode.value, (f) => { status.textContent = `Listening to ${st.name}… ${Math.round(f * 100)}%`; }, sens);
+        if (!data.notes.length) { status.textContent = `No notes found in ${st.name}. Try more sensitivity, or the other mode.`; return; }
+        await addMidi([{ midiName: `${st.name} notes`, data }]);
+        status.textContent = `${data.notes.length} notes found in ${st.name}. They're in their own piano roll lane.`;
+      } catch (e) { status.textContent = `Couldn't read ${st.name}: ${e.message}`; }
+      finally { go.disabled = false; }
+    }, 'Find the notes in this stem');
+    row.append(mk('b', '', escapeHtml(st.name)), mode, go);
+    list.appendChild(row);
+  }
+  pop.classList.add('open');
 }
 
 // ---------------- tempo tools: detect, tap, nudge ----------------
@@ -2297,6 +2340,7 @@ setHudColor(savedHud, false);
 buildControls();
 buildTempoTools();
 $('#stemSlotsBtn').addEventListener('click', () => openStemSlots());
+$('#noteFindBtn').addEventListener('click', () => openNoteFind());
 $('#midiInDesk').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; addMidi(f); });
 applyMobile();
 buildPresetSelect();
@@ -2306,5 +2350,5 @@ refreshAll();
 loadStoredMidi();
 { let asked = false; try { asked = !!localStorage.getItem(LS + 'catAsked'); } catch {} if (!hadProject && !asked) setTimeout(askCategory, 600); }
 requestAnimationFrame(frame);
-window.__viz = { openStemSlots, addMidi, state, stage, step, computeEff, loadSong, seek, play, pause, finalRender, setAspect, duplicateObject, deleteCopy, GROUPS, COPIES, saveNow };
+window.__viz = { openStemSlots, addMidi, openNoteFind, state, stage, step, computeEff, loadSong, seek, play, pause, finalRender, setAspect, duplicateObject, deleteCopy, GROUPS, COPIES, saveNow };
 void F_MIN; void F_MAX;

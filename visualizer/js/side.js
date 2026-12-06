@@ -1,7 +1,7 @@
 // Side scroller category: a 2D game map made from the song, and a player that runs over it.
 // Everything is drawn on a 2D canvas that sits right in front of the camera, so glow, trails and colour FX still apply.
 import * as THREE from 'three';
-import { firstNoteAt } from './midi.js?v=16';
+import { firstNoteAt } from './midi.js?v=17';
 
 const COL = 4; // map column width, in 720p pixels
 const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
