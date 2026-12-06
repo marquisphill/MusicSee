@@ -994,7 +994,7 @@ const COMMON = {
   bars: ['barsMX', 'barsMY', 'barsRadius', 'barsSpin', 'HZ', 'barsColA', 'barsColB', 'barsGlow', null],
   tunnel: ['tunMX', 'tunMY', 'tunRadius', 'tunSpin', 'HZ', 'tunColA', 'tunColB', 'tunGlow', null],
   particles: ['partMX', 'partMY', 'partSpread', 'partSwirl', 'HZ', 'partColA', 'partColB', 'partGlow', null],
-  terrain: ['terMX', 'terMY', 'terWidth', null, 'HZ', 'terColA', 'terColB', 'terGlow', null],
+  terrain: ['terMX', 'terMY', 'terWidth', 'terSpin', 'HZ', 'terColA', 'terColB', 'terGlow', null],
   scope: ['scopeMX', 'scopeMY', 'scopeRadius', 'scopeSpin', 'HZ', 'scopeCol', null, 'scopeGlow', null],
   image: ['imgMX', 'imgMY', 'imgSize', 'imgSpin', 'HZ', null, null, 'objGlow', 'imgOpacity'],
   title: ['titleMX', 'titleMY', 'titleSize', null, null, 'titleCol', null, null, 'titleOpacity'],

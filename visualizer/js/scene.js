@@ -520,10 +520,13 @@ class TerrainLayer {
     this.ca = new THREE.Color(); this.cb = new THREE.Color(); this.c = new THREE.Color();
     this.reset();
   }
-  reset() { this.acc = 0; for (const h of this.hist) h.fill(0); }
-  update(dt, a, p) {
+  reset() { this.acc = 0; this.spin = 0; for (const h of this.hist) h.fill(0); }
+  update(dt, a, p, beat, orbit = 0) {
     this.group.visible = p.terOn;
     if (!p.terOn) return;
+    // the camera orbit no longer drags the terrain round: it turns only with its own Spin
+    this.spin += dt * (p.terSpin || 0);
+    this.group.rotation.y = (p.terFollow === false ? 0 : orbit) + this.spin;
     const rows = Math.round(p.terRows);
     this.acc += dt * p.terRate;
     while (this.acc >= 1) {
@@ -1024,7 +1027,7 @@ export class Stage {
     this.core.update(dt, aCore, p, beat);
     this.bars.update(dt, hear('bars'), p, beat);
     this.particles.update(dt, hear('part'), p, beat);
-    this.terrain.update(dt, hear('ter'), p, beat);
+    this.terrain.update(dt, hear('ter'), p, beat, this.orbit);
     this.scope.update(dt, hear('scope'), p, beat);
 
     // camera
@@ -1174,6 +1177,7 @@ export class Stage {
       case 'tunnel': this.tunnel.spin = 0; this.tunnel.offset = 0; break;
       case 'particles': this.particles.phase = 0; this.particles.burst = 0; break;
       case 'scope': this.scope.spin = 0; break;
+      case 'terrain': this.terrain.spin = 0; break;
       case 'image': this.image.spin = 0; this.imageObj.spin = 0; this.imageObj.burst = 0; break;
       case 'camera': this.orbit = 0; break;
       case 'fx': this.hue = 0; this.hueKick = 0; break;
