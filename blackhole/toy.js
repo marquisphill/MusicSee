@@ -530,13 +530,61 @@
     const label = (s.qual === 'custom' ? 'custom' : NAMES[s.root] + ' ' + s.qual) + '  ' + DIR_ICON[s.dir] + ' ' + RATES.find((x) => x[0] === s.rate)[1] + (s.range > 1 ? ' ×' + s.range : '') + '  ' + soundName(s);
     g.fillText(label, r.x + r.w / 2, r.y - 6); g.textAlign = 'left';
   }
+  // ---------- laser sight: where a ball would go, with its bounces ----------
+  // Walls = screen edges, stack walls (toy boxes) or shape walls (game). Openings/doors are goals: the laser stops there and lights up.
+  function sightSegments() {
+    const walls = [[0, 0, W, 0], [0, 0, 0, H], [W, 0, W, H]], goals = [];
+    if (G.on) for (const st of G.stacks) {
+      for (const [P, Q] of st.segs) walls.push([st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]]);
+      const by = st.y + Math.max(...st.verts.map((p) => p[1])); goals.push({ seg: [st.x - G_DOOR / 2, by, st.x + G_DOOR / 2, by], s: st });
+    } else for (const st of T.stacks) {
+      const r = stackRect(st), side = doorSide(st), [d0, d1] = doorSpan(st, r), shut = full(st);
+      const edges = { top: [r.x, r.y, r.x + r.w, r.y], bottom: [r.x, r.y + r.h, r.x + r.w, r.y + r.h], left: [r.x, r.y, r.x, r.y + r.h], right: [r.x + r.w, r.y, r.x + r.w, r.y + r.h] };
+      for (const [w, e] of Object.entries(edges)) {
+        if (w !== side || shut) { walls.push(e); continue; }
+        if (e[1] === e[3]) { walls.push([e[0], e[1], d0, e[1]], [d1, e[1], e[2], e[3]]); goals.push({ seg: [d0, e[1], d1, e[1]], s: st }); }
+        else { walls.push([e[0], e[1], e[0], d0], [e[0], d1, e[2], e[3]]); goals.push({ seg: [e[0], d0, e[0], d1], s: st }); }
+      }
+    }
+    return { walls, goals };
+  }
+  function raySeg(px, py, dx, dy, [ax, ay, bx, by]) {
+    const ex = bx - ax, ey = by - ay, den = dx * ey - dy * ex; if (Math.abs(den) < 1e-9) return null;
+    const t = ((ax - px) * ey - (ay - py) * ex) / den, u = ((ax - px) * dy - (ay - py) * dx) / den;
+    return t > .5 && u >= 0 && u <= 1 ? { t, ex, ey } : null;
+  }
+  function sightPath() {
+    const c = cannon(), { walls, goals } = sightSegments(); let px = c.x + aim.x * 40, py = c.y + aim.y * 40, dx = aim.x, dy = aim.y, left = Math.hypot(W, H) * 2.2;
+    const pts = [[px, py]]; let goal = null;
+    for (let k = 0; k < 5 && left > 0; k++) {
+      let best = null, isGoal = null;
+      for (const w of walls) { const h = raySeg(px, py, dx, dy, w); if (h && (!best || h.t < best.t)) { best = h; isGoal = null; } }
+      for (const gl of goals) { const h = raySeg(px, py, dx, dy, gl.seg); if (h && (!best || h.t < best.t)) { best = h; isGoal = gl; } }
+      if (!best || best.t > left) { pts.push([px + dx * left, py + dy * left]); break; }
+      px += dx * best.t; py += dy * best.t; left -= best.t; pts.push([px, py]);
+      if (isGoal) { goal = isGoal; break; }
+      const L = Math.hypot(best.ex, best.ey), nx = -best.ey / L, ny = best.ex / L, dn = dx * nx + dy * ny; dx -= 2 * dn * nx; dy -= 2 * dn * ny;   // bounce
+    }
+    return { pts, goal };
+  }
+  function drawSight(t) {
+    if (G.over) return; const { pts, goal } = sightPath(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+    for (let i = 0; i < pts.length - 1; i++) {   // each bounce gets a little fainter
+      const a = Math.max(.12, .75 - i * .17), [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+      g.strokeStyle = rgba('#F525C4', a * .35); g.lineWidth = 6; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+      g.strokeStyle = rgba('#FFF4EA', a); g.lineWidth = 1.5; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+      if (i > 0) { g.fillStyle = rgba('#FDE8B9', a); g.beginPath(); g.arc(x1, y1, 3, 0, 7); g.fill(); }
+    }
+    if (goal) { const [x, y] = pts[pts.length - 1], pr = 10 + 3 * Math.sin(t * 10); g.strokeStyle = rgba(goal.s.col, .95); g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, pr, 0, 7); g.stroke(); }
+    g.lineCap = 'butt'; g.globalCompositeOperation = 'source-over';
+  }
   function drawStrip(t) {
     const y = H - stripH(), moving = [...pads.values()].some((p) => p.y >= y);
     const gr = g.createLinearGradient(0, y, 0, H); gr.addColorStop(0, rgba('#AC4FFB', moving ? .16 : .07)); gr.addColorStop(1, rgba('#AC4FFB', 0)); g.fillStyle = gr; g.fillRect(0, y, W, H - y);
     g.strokeStyle = rgba('#AC4FFB', moving ? .55 : .25); g.lineWidth = 1; g.setLineDash([2, 8]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
     g.fillStyle = rgba('#FDE8B9', moving ? .5 : .28); g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('◀ slide to move ▶', 12, y + 8);
-    if (firing && !firing.key) { const c = cannon(); g.strokeStyle = rgba('#FDE8B9', .25); g.setLineDash([3, 9]); g.beginPath(); g.moveTo(c.x, c.y); g.lineTo(firing.x, firing.y); g.stroke(); g.setLineDash([]);
-      g.strokeStyle = rgba('#FDE8B9', .5); g.beginPath(); g.arc(firing.x, firing.y, 18, 0, 7); g.stroke(); }
+    if (firing && !firing.key) { g.strokeStyle = rgba('#FDE8B9', .45); g.lineWidth = 1.5; g.beginPath(); g.arc(firing.x, firing.y, 18, 0, 7); g.stroke(); }
+    drawSight(t);
   }
   function drawCannon(t) {
     drawStrip(t);
@@ -555,5 +603,5 @@
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  window.__toy = { G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon };
+  window.__toy = { sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon };
 })();
