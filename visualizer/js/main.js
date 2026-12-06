@@ -211,8 +211,12 @@ function fmtVal(p, v) {
   const dec = p.step >= 1 ? 0 : p.step >= 0.1 ? 1 : p.step >= 0.01 ? 2 : p.step >= 0.001 ? 3 : 4;
   return Number(v).toFixed(dec);
 }
-const toSlider = (p, v) => (p.log ? (Math.log(v / p.min) / Math.log(p.max / p.min)) * 1000 : v);
+// spin-type sliders run 0 -> fast; the direction (sign) lives on its own button
+const spinDir = {};
+const dirOf = (p) => { const v = state.eff[p.id] ?? state.base[p.id] ?? p.def; if (v < 0) return -1; if (v > 0) return 1; return spinDir[p.id] || 1; };
+const toSlider = (p, v) => (p.signed ? Math.abs(v) : p.log ? (Math.log(v / p.min) / Math.log(p.max / p.min)) * 1000 : v);
 const fromSlider = (p, x) => {
+  if (p.signed) return Number(x) * dirOf(p) || 0;
   if (!p.log) return Number(x);
   return Math.round(p.min * Math.pow(p.max / p.min, x / 1000));
 };
@@ -252,8 +256,19 @@ function buildControl(p) {
     row.appendChild(out);
     input = document.createElement('input');
     input.type = 'range';
-    if (p.log) { input.min = 0; input.max = 1000; input.step = 1; } else { input.min = p.min; input.max = p.max; input.step = p.step; }
-    input.addEventListener('input', () => { const v = fromSlider(p, input.value); out.textContent = fmtVal(p, v); setParam(p.id, v); });
+    if (p.log) { input.min = 0; input.max = 1000; input.step = 1; } else if (p.signed) { input.min = 0; input.max = p.max; input.step = p.step; } else { input.min = p.min; input.max = p.max; input.step = p.step; }
+    if (p.signed) {
+      const d = document.createElement('button');
+      d.className = 'dir'; d.title = 'Flip the direction';
+      d.addEventListener('click', () => {
+        const cur = state.eff[p.id] ?? 0;
+        spinDir[p.id] = -dirOf(p);
+        if (cur !== 0) setParam(p.id, -cur);
+        syncControls(true);
+      });
+      lab.appendChild(d);
+    }
+    input.addEventListener('input', () => { const v = fromSlider(p, input.value); out.textContent = fmtVal(p, p.signed ? Math.abs(v) : v); setParam(p.id, v); });
     input.addEventListener('pointerdown', touchOn);
     input.addEventListener('pointerup', touchOff);
     input.addEventListener('pointercancel', touchOff);
@@ -350,7 +365,10 @@ function syncControls(force = false) {
     const v = state.eff[id];
     if (!force && c.last === v) continue;
     c.last = v;
-    if (p.type === 'range') { c.input.value = toSlider(p, v); c.out.textContent = fmtVal(p, v); }
+    if (p.type === 'range') {
+      c.input.value = toSlider(p, v); c.out.textContent = fmtVal(p, p.signed ? Math.abs(v) : v);
+      if (p.signed) { const d = c.row.querySelector('.dir'); if (d) d.textContent = dirOf(p) < 0 ? '◀ way' : 'way ▶'; }
+    }
     else if (p.type === 'toggle') c.input.checked = !!v;
     else c.input.value = v ?? '';
   }
