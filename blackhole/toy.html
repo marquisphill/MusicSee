@@ -35,7 +35,7 @@
 </header>
 
 <header id="gbar" hidden>
-  <span class="gstat">Stacks <b id="gScore">0</b></span><span class="gstat">Best <b id="gBest">0</b></span><span class="gstat">🔥 <b id="gRate">0.8</b>/s</span><span class="gstat">♪ <b id="gChord">Cmaj7</b></span>
+  <span class="gstat">Score <b id="gScore">0</b></span><span class="gstat">Best <b id="gBest">0</b></span><span class="gstat">🔥 <b id="gRate">1.5</b>/s<b id="gBoost" class="boost"></b></span><span class="gstat">♪ <b id="gChord">Cmaj7</b></span>
   <button id="gSoundBtn" class="icon" title="Ball sound">🔊</button>
   <button class="icon fsBtn fsToggle" title="Full screen">⛶</button>
   <button id="gExit" class="pill ghost">✕ Toy</button>
@@ -45,6 +45,8 @@
     <h2>Ball sound</h2>
     <small>One sound for every ball. The game waits while this is open.</small>
     <div id="gSounds" class="chips"></div>
+    <label class="susrow">Sustain <input id="gSus" type="range" min="0" max="1" step="0.01" value="0.3"> <b id="gSusVal">short</b></label>
+    <small>All the way down, each new hit on a shape cuts off the last one, so fast hits never ring into each other. Turn it up to let notes ring and overlap.</small>
     <button id="gSoundDone" class="primary">Back to the game</button>
   </div>
 </section>

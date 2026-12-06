@@ -129,3 +129,18 @@ One tap on ▶ Game switches the toy into a single level. Chord stacks become ne
 Shapes cascade down from the top without end. Any that touch the cannon end the game; the rest fall off the bottom. You only move (bottom strip) and aim (touch above): the cannon fires on its own, starting slow at 0.8 balls/s with a tight aim so every shot counts, and speeding up by 0.035/s for every ball landed (max 12). Every satisfied stack makes shapes fall 11% faster, and numbers grow (6-12 at first, up to 30). The game bar shows stacks satisfied, best (saved on the device) and fire rate. ✕ Toy goes back to the toy with your layout untouched. Tunables: `gFall`, `gFireRate`, `gMaxOnScreen`, `G_HOLD`, `G_DOOR` in toy.js.
 
 **Laser sight:** a laser runs from the barrel all the way out and shows its bounces off the screen edges and stack/shape walls (up to 5 bounces, each a little fainter). If it goes in through a door or opening it stops there and a ring lights up in that stack's colour, so you know the shot will land. It ignores the ball's size and the falling motion in game mode, so treat it as a guide.
+
+### Stack Fall update: score, boosts, sweet spots, sustain
+
+- **Score:** +5 for every shape cleared, and -1 per second for every shape sitting in the pitch-fall zone. The score can go negative. Best score is kept on the device (localStorage `bhd.toy.best2`).
+- **Early stacks** need only 3 to 5 balls. They grow after the first few clears (`gNeed`).
+- **Escaping:** balls can fall back out of a shape's opening and land somewhere else. A ball that pops straight back into the same shape doesn't count twice, and a ball stuck inside fizzles out after 7 s.
+- **Fire rate:** a steady 1.5 balls/s (`G_RATE`). Every 3rd clear gives a 10 s boost at 6/s, and clearing a sweet spot gives 10 s at 10/s. ⚡ in the game bar counts the boost down.
+- **Sweet spots (endless):** every so often a group of shapes falls in that was designed on the fly around one shot.
+  - The shot bounces off a sweet spot, either a side wall or a ◆ bumper, straight into the first shape's opening. When that shape is cleared, the same shot runs on to the next one.
+  - The rail shows a purple zone first. Move the cannon there (it snaps on and follows the zone as it drifts) and the sweet spot circle appears. Aim at it, and near the right angle the aim locks on and the laser turns gold.
+  - Clear every shape in the group for turbo fire.
+  - Groups grow from 1 to 3 shapes as you go. The shot is designed in the falling shapes' own frame and the aim leads for the fall, so balls really land.
+  - Code: `sweetDesign`, `sweetSpawn`, `sweetStep`, `sweetControls` in toy.js.
+- **Laser in game mode** now shows the path relative to the falling shapes, which is where balls actually land.
+- **Sustain** (🔊 pop-up): sets how long ball notes ring. At the lowest setting each new hit on a shape cuts off the last one, so there's no ringing over. Turn it up for overlapping, resonant notes (localStorage `bhd.toy.gsus`).

@@ -47,3 +47,10 @@
 #toast { max-width: 92vw; white-space: normal; text-align: center; }
 
 #fsStart { display: block; margin: 10px auto 0; }
+
+#gScore.neg { color: #FF5A7A; }
+#gbar .boost { color: #FDC626; margin-left: 4px; }
+#gsound .susrow { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 4px 0 6px; font-weight: 800; color: var(--cream); }
+#gsound .susrow input { width: min(220px, 50vw); accent-color: #FD80C3; }
+#gsound .susrow b { color: var(--pink); font-size: 13px; min-width: 70px; text-align: left; }
+#gsound small + .susrow, #gsound .susrow + small { margin-bottom: 14px; }
