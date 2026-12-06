@@ -1,8 +1,8 @@
-import { Analyzer, F_MIN, F_MAX, detectTempo } from './audio.js?v=13';
-import { GROUPS, PARAMS, PRESETS, defaults, isLookParam, addCopy, removeCopy, COPIES, COPYABLE, copyList, cloneId } from './params.js?v=13';
-import { Stage } from './scene.js?v=13';
-import { Timeline } from './timeline.js?v=13';
-import * as Exp from './export.js?v=13';
+import { Analyzer, F_MIN, F_MAX, detectTempo } from './audio.js?v=14';
+import { GROUPS, PARAMS, PRESETS, defaults, isLookParam, addCopy, removeCopy, COPIES, COPYABLE, copyList, cloneId } from './params.js?v=14';
+import { Stage } from './scene.js?v=14';
+import { Timeline } from './timeline.js?v=14';
+import * as Exp from './export.js?v=14';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];

@@ -150,7 +150,7 @@ export class SideLayer {
     // the line where sound turns solid
     g.shadowBlur = 10 * s * glow; g.shadowColor = p.mapWaveCol;
     g.strokeStyle = p.mapWaveCol; g.globalAlpha = 0.55; g.lineWidth = Math.max(1, 2 * s);
-    g.setLineDash([6 * s, 6 * s]); g.beginPath(); g.moveTo(nowX, 0); g.lineTo(nowX, H); g.stroke(); g.setLineDash([]);
+    if (p.mapSplit !== false) { g.setLineDash([6 * s, 6 * s]); g.beginPath(); g.moveTo(nowX, 0); g.lineTo(nowX, H); g.stroke(); g.setLineDash([]); }
     g.globalAlpha = 1;
     // live waveform on the right, squeezing down into the ground height at the line
     const wave = a.wave, top = n ? groundY - cols[n - 1].h * hillPx : groundY;
