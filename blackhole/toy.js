@@ -359,7 +359,7 @@
     return { v, segs };
   }
   const DIA = [[0, 'maj'], [2, 'min'], [4, 'min'], [5, 'maj'], [7, 'maj'], [9, 'min'], [0, 'maj7'], [5, 'add9'], [7, 'sus4'], [9, 'm7']];
-  const GSOUNDS = ['pluck', 'bell', 'marimba', 'keys', 'chip', 'lead'], GDIRS = ['up', 'down', 'updown', 'updown2'];
+  const GDIRS = ['up', 'down', 'updown', 'updown2'];
   let gCount = 0;
   function gSpawn(y) {
     const need = Math.min(30, Math.round(6 + Math.random() * 6 + G.cleared * 1.4)), R = Math.min(84, 50 + need * 1.1);
@@ -367,7 +367,7 @@
     for (let tries = 0; tries < 14 && !ok; tries++) { x = R + 10 + Math.random() * Math.max(1, W - 2 * R - 20); ok = G.stacks.every((o) => Math.hypot(o.x - x, o.y - y) > o.R + R + 24); }
     if (!ok) return false;
     const [shape, n] = SHAPES[gCount % SHAPES.length], [root, qual] = DIA[Math.floor(Math.random() * DIA.length)], geo = makeShape(n, R);
-    const st = makeStack({ root, qual, dir: GDIRS[gCount % GDIRS.length], rate: Math.random() < .3 ? 2 : 4, hold: G_HOLD, gate: .55, col: COLS[gCount % COLS.length], sound: GSOUNDS[gCount % GSOUNDS.length] });
+    const st = makeStack({ root, qual, dir: GDIRS[gCount % GDIRS.length], rate: Math.random() < .3 ? 2 : 4, hold: G_HOLD, gate: .55, col: COLS[gCount % COLS.length], sound: 'marimba' });   // Phill: one sound for every stack in the game, the marimba
     Object.assign(st, { gx: true, x, y, R, shape, n, verts: geo.v, segs: geo.segs, need, got: 0 }); gCount++;
     st.next = 0; G.stacks.push(st); return true;
   }
