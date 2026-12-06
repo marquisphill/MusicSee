@@ -338,3 +338,8 @@ body.mobile.hudHidden #scrub, body.painting #scrub { display: none !important; }
 body.mobile.hudHidden.scrubPinned.scrubOpen #scrub { display: block !important; top: calc(8px + env(safe-area-inset-top)); }
 .ctl .dir { background: rgba(0,0,0,.3); border: 1px solid rgba(255,255,255,.3); color: var(--text); border-radius: 12px; font: 600 11px inherit; font-family: inherit; padding: 2px 8px; cursor: pointer; }
 body.mobile .ctl .dir { min-height: 30px; min-width: 58px; font-size: 12px; }
+#ctlPill { display: none; }
+body.mobile #ctlPill:not([hidden]) { display: inline-flex; position: fixed; z-index: 6; left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom)); height: 46px; padding: 0 20px; font-size: 15px; }
+body.mobile.hudHidden #ctlPill, body.painting #ctlPill { display: none !important; }
+.chip.obj.open { background: rgba(0,229,255,.55); }
+body.mobile:not(.split) #toast { top: 196px; }

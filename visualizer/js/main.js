@@ -991,7 +991,7 @@ window.addEventListener('beforeunload', saveNow);
 // Shared controls (move, size, spin, reacts to, colours, glow, opacity) always sit in the same place on the left; the object's own controls go on the right.
 const mobileMQ = window.matchMedia('(max-width: 900px), (pointer: coarse)');
 const startedMobile = mobileMQ.matches;
-const ui = { sel: null, hidden: false, built: false, sheet: null, sig: '' };
+const ui = { sel: null, open: false, obj: null, hidden: false, built: false, sheet: null, sig: '' };
 
 const OBJECTS = GROUPS.filter((g) => g.move);
 const onIdOf = (g) => (g.params.find((p) => p.id.endsWith('On')) || {}).id;
@@ -1084,6 +1084,9 @@ function buildMobile() {
   park.appendChild(song);
   restart.addEventListener('click', () => closeSheet());
 
+  const pill = btn('chip ctlpill', '', () => { ui.open = true; updateTopBar(true); renderHud(); }, 'Show the controls');
+  pill.id = 'ctlPill'; pill.hidden = true;
+  document.body.appendChild(pill);
   ui.built = true;
   updateTopBar(true);
 }
@@ -1115,7 +1118,7 @@ function openSheet(kind) {
       t.addEventListener('click', () => {
         const on = !isVisible(g);
         setObjectVisible(g, on);
-        if (on) ui.sel = g.id;
+        if (on) { ui.sel = g.id; ui.obj = g.id; ui.open = false; }
         paint();
         renderHud();
       });
@@ -1148,14 +1151,29 @@ function setObjectVisible(g, on) {
   setParam(onIdOf(g), on);
   computeEff(now());
   syncControls(true);
-  if (!on && ui.sel === g.id) ui.sel = null;
+  if (!on && ui.sel === g.id) { ui.sel = null; ui.open = false; }
+  if (!on && ui.obj === g.id) ui.obj = null;
   updateTopBar(true);
 }
 
+// objects: 1st tap picks it (drag / pinch, controls stay out of the way), 2nd tap opens its controls, 3rd tap hides them again
+// tools (master sound, all objects, camera...): tap opens, tap again closes and goes back to the picked object
 function select(id) {
-  ui.sel = ui.sel === id ? null : id;
-  const g = OBJECTS.find((x) => x.id === ui.sel);
-  if (g) toast(`${g.short}: drag on the visual to move it, pinch to resize.`);
+  const isObj = OBJECTS.some((x) => x.id === id);
+  if (isObj) {
+    if (ui.sel === id) ui.open = !ui.open;
+    else { ui.sel = id; ui.open = false; }
+    ui.obj = id;
+    const g = OBJECTS.find((x) => x.id === id);
+    if (!ui.open) toast(`${g.short}: drag to move, pinch to resize. Tap ${g.short} again for its controls.`);
+  } else if (ui.sel === id) { ui.sel = ui.obj || null; ui.open = false; }
+  else { ui.sel = id; ui.open = true; }
+  updateTopBar(true);
+  renderHud();
+}
+function closeControls() {
+  if (OBJECTS.some((x) => x.id === ui.sel)) ui.open = false;
+  else { ui.sel = ui.obj || null; ui.open = false; }
   updateTopBar(true);
   renderHud();
 }
@@ -1163,13 +1181,13 @@ function select(id) {
 function updateTopBar(force) {
   if (!ui.built) return;
   const vis = OBJECTS.filter(isVisible);
-  const sig = vis.map((g) => g.id).join(',') + '|' + ui.sel;
+  const sig = vis.map((g) => g.id).join(',') + '|' + ui.sel + '|' + ui.open;
   if (!force && sig === ui.sig) return;
   ui.sig = sig;
   const box = $('#objChips');
   box.replaceChildren();
   for (const g of vis) {
-    const c = btn('chip obj' + (ui.sel === g.id ? ' on' : ''), `<span>${g.short}</span>`, () => select(g.id), `Show ${g.short} controls`);
+    const c = btn('chip obj' + (ui.obj === g.id ? ' on' : '') + (ui.sel === g.id && ui.open ? ' open' : ''), `<span>${g.short}</span>`, () => select(g.id), `Pick ${g.short}; tap again for its controls`);
     box.appendChild(c);
   }
   if (!vis.length) box.appendChild(mk('span', 'nochips', 'Nothing on screen. Tap ＋ Add.'));
@@ -1419,7 +1437,7 @@ function head(title, sub, buttons) {
   for (const b of buttons) h.appendChild(b);
   return h;
 }
-const closeBtn = () => btn('btn small ghost close', '✕', () => select(ui.sel), 'Close these controls');
+const closeBtn = () => btn('btn small ghost close', '✕', () => closeControls(), 'Hide these controls');
 const rowOf = (id) => (ctlEls[id] ? ctlEls[id].row : null);
 
 function renderHud() {
@@ -1435,9 +1453,13 @@ function renderHud() {
   park.querySelectorAll('.ghostslot').forEach((e) => e.remove());
   L.replaceChildren(); R.replaceChildren();
   const sel = ui.sel;
-  document.body.classList.toggle('hasSel', !!sel);
+  document.body.classList.toggle('hasSel', !!sel && !!ui.open);
+  const pill = $('#ctlPill');
+  const selObj = OBJECTS.find((x) => x.id === sel);
+  pill.hidden = !(selObj && !ui.open);
+  if (selObj) pill.innerHTML = `▴ ${selObj.short} controls`;
   document.body.classList.remove('soloL');
-  if (!sel) { updateTopBar(true); return; }
+  if (!sel || !ui.open) { updateTopBar(true); return; }
 
   const g = OBJECTS.find((x) => x.id === sel);
   if (g) {
@@ -1543,7 +1565,7 @@ $('#unhideBtn').addEventListener('click', () => setHudHidden(false));
 const pointers = new Map();
 let gesture = null;
 function dragGroup() {
-  const g = GROUPS.find((x) => x.id === ui.sel && x.move);
+  const g = GROUPS.find((x) => x.id === (OBJECTS.some((o) => o.id === ui.sel) ? ui.sel : ui.obj) && x.move);
   if (g) return g;
   if (state.eff.imgOn) return GROUPS.find((x) => x.id === 'image');
   return GROUPS.find((x) => x.id === 'core');
