@@ -360,7 +360,8 @@
   $('presetClose').onclick = () => showPresets(false);
   $('bpm').oninput = (e) => { T.bpm = +e.target.value; $('bpmVal').textContent = T.bpm; realign(); save(); };
   $('muteBtn').onclick = () => { T.muted = !T.muted; $('muteBtn').setAttribute('aria-pressed', T.muted); };
-  let toastT = 0; function toast(m) { const el = $('toast'); el.textContent = m; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); }
+  let toastT = 0; function toast(m) { if (G.on) return; const el = $('toast');   // Phill: no pop-ups during the game
+     el.textContent = m; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); }
 
   $('startBtn').onclick = async () => {
     ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9; master.connect(ctx.destination);
@@ -444,7 +445,7 @@
   }
   function gStart() {
     G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; dronesStopAll(); $('gChord').textContent = GPROG[0].name;
-    T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true;
+    T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true; $('toast').classList.remove('show');
     for (const yy of [.14, .3, .46]) gSpawn(yy * H);
     $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in the shapes. +5 for each one you clear. Don’t let one touch the cannon!');
   }
@@ -491,7 +492,6 @@
     G.cleared++; G.score += 5; G.zone = Math.max(ZONE_MIN, G.zone - ZONE_CLEAR);
     // flourish: the whole chord, quickly, upward
     if (!T.muted) { relMul = susRel(); s.notes.forEach((m, i) => voice(s.sound, m + 12 - gBend(s), t + .02 + i * .05, susLen())); relMul = 1; }
-    pop(s.x, s.y - s.R - 6, '+5', '#FDC626', t);
     burst(s.x, s.y, s.col, t, 40); for (const b of T.balls) if (b.inside === s) { b.inside = null; b.note = -1; b.t0 = t - BALL_LIFE + .4; }
     G.stacks = G.stacks.filter((x) => x !== s); s.cleared = true;
     if (s.group) sweetCheck(s.group, t);
@@ -612,13 +612,9 @@
     const gr = g.createLinearGradient(0, y, 0, H); gr.addColorStop(0, rgba('#AC4FFB', on ? .55 : .25 + .2 * pulse)); gr.addColorStop(1, rgba('#AC4FFB', .05));
     g.fillStyle = gr; g.fillRect(sw.rx - w / 2, y, w, H - y);
     g.strokeStyle = rgba(on ? '#FDC626' : '#AC4FFB', .9); g.lineWidth = 2; g.strokeRect(sw.rx - w / 2, y + 1, w, H - y - 2);
-    g.fillStyle = rgba(on ? '#FDC626' : '#E9D2FF', .95); g.font = '800 11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'bottom';
-    g.fillText(on ? (sw.lock ? '✦ locked on!' : '✦ aim at the circle') : '✦ sweet spot: move here', clamp(sw.rx, 70, W - 70), y - 4); g.textAlign = 'left';
   }
   function drawSweetSpot(t) {
     const sw = G.on && !G.over && G.sweet; if (!sw) return;
-    for (const m of sw.targets) if (G.stacks.includes(m)) {   // group shapes wear a faint dashed halo
-      g.setLineDash([3, 6]); g.strokeStyle = rgba('#AC4FFB', .45); g.lineWidth = 1.5; g.beginPath(); g.arc(m.x, m.y, m.R + 9, 0, 7); g.stroke(); g.setLineDash([]); }
     if (!sw.onRail) return;
     const col = sw.lock ? '#FDC626' : '#AC4FFB', r = 15 + 3 * Math.sin(t * 8);
     g.shadowColor = col; g.shadowBlur = 18; g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); g.arc(sw.sx, sw.sy, r, 0, 7); g.stroke();
@@ -676,7 +672,6 @@
     const zt = H * (1 - G.zoneShow), gr = g.createLinearGradient(0, zt, 0, H);
     gr.addColorStop(0, 'rgba(109,59,248,0)'); gr.addColorStop(1, 'rgba(109,59,248,.22)'); g.fillStyle = gr; g.fillRect(0, zt, W, H - zt);
     g.setLineDash([6, 8]); g.lineWidth = 1.5; g.strokeStyle = rgba('#AC4FFB', .55 + .2 * Math.sin(t * 3)); g.beginPath(); g.moveTo(0, zt); g.lineTo(W, zt); g.stroke(); g.setLineDash([]);
-    g.fillStyle = rgba('#AC4FFB', .8); g.font = '800 10px system-ui, sans-serif'; g.textAlign = 'right'; g.fillText('PITCH FALL ↓', W - 10, zt - 6); g.textAlign = 'left';
   }
   function gUpdate(dt, t) {
     schedule(); if (G.over) { sparksStep(dt, t); return; }
@@ -810,7 +805,7 @@
     g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'source-over';
     g.fillStyle = '#100122'; g.fillRect(0, 0, W, H);
     const vg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, 'rgba(74,14,109,.35)'); vg.addColorStop(1, 'rgba(16,1,34,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
-    if (G.on) { if (!G.over) drawZone(t); for (const s of G.stacks) (s.bumper ? drawBumper : drawShape)(s, t); drawSweetSpot(t); drawPops(t); } else for (const s of T.stacks) drawStack(s, t);
+    if (G.on) { if (!G.over) drawZone(t); for (const s of G.stacks) (s.bumper ? drawBumper : drawShape)(s, t); drawSweetSpot(t); } else for (const s of T.stacks) drawStack(s, t);
     g.globalCompositeOperation = 'lighter';
     for (const b of T.balls) {
       if (b.inside) { const s = b.inside, act = G.on ? (t - (b.hitAt || -9) < .12 ? {} : null) : s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = G.on ? 9 : s.hold - (t - b.tin);
