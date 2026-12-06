@@ -1,8 +1,8 @@
-import { Analyzer, F_MIN, F_MAX, detectTempo } from './audio.js?v=14';
-import { GROUPS, PARAMS, PRESETS, defaults, isLookParam, addCopy, removeCopy, COPIES, COPYABLE, copyList, cloneId } from './params.js?v=14';
-import { Stage } from './scene.js?v=14';
-import { Timeline } from './timeline.js?v=14';
-import * as Exp from './export.js?v=14';
+import { Analyzer, F_MIN, F_MAX, detectTempo } from './audio.js?v=16';
+import { GROUPS, PARAMS, PRESETS, defaults, isLookParam, addCopy, removeCopy, COPIES, COPYABLE, copyList, cloneId } from './params.js?v=16';
+import { Stage } from './scene.js?v=16';
+import { Timeline } from './timeline.js?v=16';
+import * as Exp from './export.js?v=16';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -1699,6 +1699,69 @@ async function loadStoredStems(songName) {
   } catch {}
 }
 
+// ---------------- stem slots (desktop): Stem 1, Stem 2... one file each, then load them all at once ----------------
+let stemSlots = [];
+function openStemSlots() {
+  if (!stemSlots.length) stemSlots = [{}, {}, {}, {}];
+  let pop = document.getElementById('stemSlots');
+  if (!pop) {
+    pop = mk('div'); pop.id = 'stemSlots';
+    pop.innerHTML = `<div class="slotbox"><div class="slothead"><b>Add stems</b><button class="btn small ghost" data-x title="Close">✕</button></div>
+      <p class="hint">Put one file in each slot (click a slot or drop a file on it). Name each stem if you like; names like kick, bass or hats are matched to objects automatically. Then load them all into this song's project.</p>
+      <div class="slotlist"></div>
+      <div class="row"><button class="btn" data-more>＋ Add stem slot</button><span class="grow"></span><button class="btn ghost" data-clear>Clear slots</button><button class="btn primary" data-load>Load stems to project</button></div>
+      <p class="hint slotnow"></p></div>`;
+    document.body.appendChild(pop);
+    pop.addEventListener('click', (e) => { if (e.target === pop) closeStemSlots(); });
+    pop.querySelector('[data-x]').addEventListener('click', closeStemSlots);
+    pop.querySelector('[data-more]').addEventListener('click', () => { stemSlots.push({}); renderStemSlots(); });
+    pop.querySelector('[data-clear]').addEventListener('click', () => { stemSlots = [{}, {}, {}, {}]; renderStemSlots(); });
+    pop.querySelector('[data-load]').addEventListener('click', loadStemSlots);
+  }
+  pop.classList.add('open');
+  renderStemSlots();
+}
+function closeStemSlots() { const p = document.getElementById('stemSlots'); if (p) p.classList.remove('open'); }
+function renderStemSlots() {
+  const pop = document.getElementById('stemSlots');
+  if (!pop) return;
+  const list = pop.querySelector('.slotlist');
+  list.replaceChildren();
+  stemSlots.forEach((sl, i) => {
+    const row = mk('div', 'slot' + (sl.file ? ' full' : ''));
+    const num = mk('b', 'slotnum', `Stem ${i + 1}`);
+    const input = mk('input'); input.type = 'file'; input.accept = 'audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac'; input.className = 'vh';
+    const pick = btn('btn small slotpick', sl.file ? escapeHtml(sl.file.name) : 'Choose file…', () => input.click(), 'Pick the audio file for this slot');
+    const name = mk('input'); name.className = 'slotname'; name.placeholder = 'Name (e.g. Kick)'; name.value = sl.name || ''; name.maxLength = 40;
+    name.addEventListener('input', () => { sl.name = name.value; });
+    const take = (f) => { if (!f) return; sl.file = f; if (!sl.name) sl.name = stemNameOf(f.name); renderStemSlots(); };
+    input.addEventListener('change', () => take(input.files[0]));
+    row.addEventListener('dragover', (e) => { e.preventDefault(); row.classList.add('drop'); });
+    row.addEventListener('dragleave', () => row.classList.remove('drop'));
+    row.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); row.classList.remove('drop'); take(e.dataTransfer.files[0]); });
+    const x = btn('btn small ghost', '✕', () => { if (stemSlots.length > 1 && !sl.file) stemSlots.splice(i, 1); else stemSlots[i] = {}; renderStemSlots(); }, sl.file ? 'Empty this slot' : 'Remove this slot');
+    row.append(num, pick, name, x, input);
+    list.appendChild(row);
+  });
+  const n = stemSlots.filter((s) => s.file).length;
+  const load = pop.querySelector('[data-load]');
+  load.textContent = n ? `Load ${n} stem${n > 1 ? 's' : ''} to project` : 'Load stems to project';
+  load.disabled = !n;
+  const have = state.stems.map((s) => s.name);
+  pop.querySelector('.slotnow').innerHTML = !state.song ? 'Load the full song first; stems belong to a song.' : have.length ? `Already in <b>${escapeHtml(state.song.name)}</b>: ${have.map(escapeHtml).join(', ')}` : `No stems in <b>${escapeHtml(state.song.name)}</b> yet.`;
+}
+async function loadStemSlots() {
+  if (!state.song) { toast('Load the full song first, then add its stems.'); return; }
+  const files = stemSlots.filter((s) => s.file).map((s) => { const f = s.file; f.stemName = (s.name || '').trim() || stemNameOf(f.name); return f; });
+  if (!files.length) return;
+  const names = files.map((f) => f.stemName);
+  if (new Set(names).size < names.length) { toast('Two slots have the same name. Give each stem its own name.'); return; }
+  await addStems(files);
+  stemSlots = [{}, {}, {}, {}];
+  renderStemSlots();
+  closeStemSlots();
+}
+
 // ---------------- tempo tools: detect, tap, nudge ----------------
 const taps = [];
 function setTempo(bpm, bar1) {
@@ -2125,7 +2188,7 @@ setHudColor(savedHud, false);
 // ---------------- boot ----------------
 buildControls();
 buildTempoTools();
-$('#stemInDesk').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; addStems(f); });
+$('#stemSlotsBtn').addEventListener('click', () => openStemSlots());
 applyMobile();
 buildPresetSelect();
 const hadProject = restore('(no song)');
@@ -2133,5 +2196,5 @@ applyCategoryUi(true);
 refreshAll();
 { let asked = false; try { asked = !!localStorage.getItem(LS + 'catAsked'); } catch {} if (!hadProject && !asked) setTimeout(askCategory, 600); }
 requestAnimationFrame(frame);
-window.__viz = { state, stage, step, computeEff, loadSong, seek, play, pause, finalRender, setAspect, duplicateObject, deleteCopy, GROUPS, COPIES, saveNow };
+window.__viz = { openStemSlots, state, stage, step, computeEff, loadSong, seek, play, pause, finalRender, setAspect, duplicateObject, deleteCopy, GROUPS, COPIES, saveNow };
 void F_MIN; void F_MAX;
