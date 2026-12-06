@@ -1,8 +1,8 @@
-import { Analyzer, F_MIN, F_MAX, detectTempo } from './audio.js?v=12';
-import { GROUPS, PARAMS, PRESETS, defaults, isLookParam, addCopy, removeCopy, COPIES, COPYABLE, copyList, cloneId } from './params.js?v=12';
-import { Stage } from './scene.js?v=12';
-import { Timeline } from './timeline.js?v=12';
-import * as Exp from './export.js?v=12';
+import { Analyzer, F_MIN, F_MAX, detectTempo } from './audio.js?v=13';
+import { GROUPS, PARAMS, PRESETS, defaults, isLookParam, addCopy, removeCopy, COPIES, COPYABLE, copyList, cloneId } from './params.js?v=13';
+import { Stage } from './scene.js?v=13';
+import { Timeline } from './timeline.js?v=13';
+import * as Exp from './export.js?v=13';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -103,6 +103,7 @@ async function loadSong(name, arrayBuffer) {
     state.inPt = state.outPt = null;
     state.base.titleText = Exp.safeName(name).replace(/[-_]+/g, ' ');
     toast(`Loaded ${name}. Press Space to play.`);
+    setTimeout(askCategory, 400);
   } else {
     toast(`Loaded ${name} with the look you saved for it.`);
   }
@@ -205,7 +206,7 @@ function frame(ts) {
   if (ui.built) { drawHz(); drawScrub(); }
   drawTimeline(t);
   if (frameN % 5 === 0) { syncControls(); updateBigTimeline(); }
-  if (frameN % 15 === 0) { updateEditing(); if (ui.built) updateChipDots(); }
+  if (frameN % 15 === 0) { updateEditing(); applyCategoryUi(); if (ui.built) updateChipDots(); }
 }
 
 // ---------------- controls panel ----------------
@@ -1096,7 +1097,7 @@ const startedMobile = mobileMQ.matches;
 const ui = { sel: null, open: false, obj: null, hidden: false, built: false, sheet: null, sig: '' };
 
 const OBJECTS = GROUPS.filter((g) => g.move);
-const refreshObjects = () => OBJECTS.splice(0, OBJECTS.length, ...GROUPS.filter((g) => g.move));
+const refreshObjects = () => OBJECTS.splice(0, OBJECTS.length, ...GROUPS.filter((g) => g.move && inCategory(g)));
 const onIdOf = (g) => (g.params.find((p) => p.id.endsWith('On')) || {}).id;
 const isVisible = (g) => !!state.eff[onIdOf(g)];
 const OBJ_INFO = {
@@ -1107,6 +1108,8 @@ const OBJ_INFO = {
   terrain: 'A landscape that rolls with the music',
   scope: 'The waveform as a ring or line',
   image: 'Your picture, flat or as a 3D copy',
+  map: 'A 2D level the song builds as it plays',
+  player: 'Runs and jumps over the map',
   title: 'Song title and artist name',
 };
 const SLOT_NAMES = ['Size', 'Spin', 'Hears', 'Listens to', 'Beat on', 'Beat sensitivity', 'Colour', 'Colour 2', 'Glow', 'Opacity'];
@@ -1119,7 +1122,16 @@ const COMMON = {
   scope: ['scopeRadius', 'scopeSpin', 'HZ', 'scopeSrc', 'scopeGrid', 'scopeBeatSens', 'scopeCol', null, 'scopeGlow', null],
   image: ['imgSize', 'imgSpin', 'HZ', 'imgSrc', 'imgGrid', 'imgBeatSens', null, null, 'objGlow', 'imgOpacity'],
   title: ['titleSize', null, null, null, null, null, 'titleCol', null, null, 'titleOpacity'],
+  map: ['mapSize', null, 'HZ', 'mapSrc', 'mapGrid', 'mapBeatSens', 'mapColA', 'mapColB', 'mapGlow', null],
+  player: ['plSize', null, 'HZ', 'plSrc', 'plGrid', 'plBeatSens', 'plCol', 'plCol2', 'plGlow', null],
 };
+// categories: each one has its own set of objects; Title works in every category
+const CATEGORIES = [
+  { id: 'default', name: 'Default', icon: '◆', info: '3D objects: core, bars, tunnel, particles, terrain, waveform, picture' },
+  { id: 'side', name: 'Side scroller', icon: '🎮', info: 'A 2D game level built from the song, and a player that jumps the spikes' },
+];
+const catOf = (g) => g.cat || 'default';
+const inCategory = (g) => g.id === 'title' || catOf(g) === (state.base.category || 'default');
 const commonOf = (g) => (g.copyOf ? COMMON[g.copyOf].map((id) => (id && id !== 'HZ' ? cloneId(id, g.copyOf, g.n) : id)) : COMMON[g.id] || []);
 const g$ = (id) => GROUPS.find((g) => g.id === id);
 const TOOLS = [
@@ -1127,6 +1139,7 @@ const TOOLS = [
   { id: 'master', short: 'All objects', icon: '◇', tip: 'Drag / pinch to move and size everything; spin, glow, tint', group: g$('master') },
   { id: 'camera', short: 'Camera', icon: '◎', tip: 'Distance, orbit, shake, roll', group: g$('camera') },
   { id: 'fx', short: 'Colour & FX', icon: '✺', tip: 'Background, bloom, trails, hue, flash', group: g$('fx') },
+  { id: 'category', short: 'Category', icon: '🎮', tip: 'Default 3D objects or Side scroller' },
   { id: 'presets', short: 'Presets', icon: '★', tip: 'Start from a ready-made look' },
   { id: 'timeline', short: 'Timeline & moves', icon: '🎬', tip: 'Looks, REC MOVES, flash and strobe pads' },
   { id: 'export', short: 'Video shape & export', icon: '⤓', tip: '16:9, 9:16, 1:1 and video files' },
@@ -1271,11 +1284,19 @@ function openSheet(kind) {
     box.append(info, now1, mk('p', 'hint', 'A preset keeps this look so you can use it on any song.'), nameRow,
       mk('p', 'hint', 'A project file holds this song\'s looks, moves and paint, to back it up or move it to another device.'), fileRow);
     body.append(box);
+  } else if (kind === 'category') {
+    title.textContent = 'Pick a category';
+    const cur = state.base.category || 'default';
+    const grid = mk('div', 'tiles cats');
+    for (const c of CATEGORIES) {
+      grid.appendChild(btn('tile' + (c.id === cur ? ' on' : ''), `<b>${c.icon} ${c.name}</b><small>${c.info}</small><span class="state">${c.id === cur ? '● This project' : ''}</span>`, () => { setCategory(c.id); closeSheet(); }));
+    }
+    body.append(mk('p', 'hint', 'Each category has its own set of objects. You can switch later under ⚙ › Category; your settings for the other category are kept.'), grid);
   } else if (kind === 'tools') {
     title.textContent = 'Scene and tools';
     const list = mk('div', 'tiles');
     for (const t of TOOLS) {
-      const b = btn('tile' + (ui.sel === t.id ? ' on' : ''), `<b>${t.icon} ${t.short}</b><small>${t.tip}</small>`, () => { select(t.id); closeSheet(); });
+      const b = btn('tile' + (ui.sel === t.id ? ' on' : ''), `<b>${t.icon} ${t.short}</b><small>${t.tip}</small>`, () => (t.id === 'category' ? openSheet('category') : (select(t.id), closeSheet())));
       list.appendChild(b);
     }
     list.appendChild(btn('tile', '<b>⛶ Full screen</b><small>Hide the phone\'s own bars</small>', () => { closeSheet(); $('#fsBtn').click(); }));
@@ -1751,6 +1772,43 @@ function resetGroup(g) {
   toast(`${g.short || g.title} reset.`);
 }
 
+// ---------------- categories ----------------
+let shownCat = null;
+function setCategory(id) {
+  setParam('category', id);
+  catPicked = true;
+  // the first time a project goes 2D, tone down the 3D glow so the game stays crisp
+  if (id === 'side' && !state.base.sideInit) {
+    state.base.sideInit = true;
+    for (const [k, v] of Object.entries({ bloom: 0.3, bloomThresh: 0.6, bloomReact: 0.15, trails: 0, rgb: 0, rgbBeat: 0, hueDrift: 0, hueBeat: 0, beatFlash: 0, vignette: 0.3, bgCol: '#05030c' })) setParam(k, v);
+  }
+  try { localStorage.setItem(LS + 'catAsked', '1'); } catch {}
+  applyCategoryUi(true);
+  const c = CATEGORIES.find((x) => x.id === id);
+  toast(`${c.name}: ${c.info}.`);
+}
+// show only the objects of the project's category (desktop panels and phone buttons)
+function applyCategoryUi(force) {
+  const cat = state.base.category || 'default';
+  if (!force && cat === shownCat) return;
+  shownCat = cat;
+  for (const g of GROUPS) {
+    const el = document.querySelector(`#controls details[data-group="${g.id}"]`);
+    if (el && g.move) el.hidden = !inCategory(g);
+  }
+  refreshObjects();
+  if (ui.sel && GROUPS.some((g) => g.id === ui.sel && g.move && !inCategory(g))) { ui.sel = null; ui.open = false; }
+  if (ui.obj && !OBJECTS.some((g) => g.id === ui.obj)) ui.obj = null;
+  if (ui.built) { updateTopBar(true); renderHud(); }
+}
+// a new project starts by choosing its category
+let catPicked = false;
+function askCategory() {
+  if (catPicked) return; // already chosen in this visit
+  if (ui.built) openSheet('category');
+  else toast('New project: pick a category (Default or Side scroller) under Project category.');
+}
+
 // ---------------- copies (Duplicate) ----------------
 // register a copy everywhere: its params, values in the base and every look, its controls and its 3D layer
 function registerCopy(type, n) {
@@ -1994,6 +2052,7 @@ function dragGroup() {
   if (ui.sel === 'master') return MASTER_DRAG;
   const g = GROUPS.find((x) => x.id === (OBJECTS.some((o) => o.id === ui.sel) ? ui.sel : ui.obj) && x.move);
   if (g) return g;
+  if (state.base.category === 'side') return GROUPS.find((x) => x.id === (state.eff.plOn ? 'player' : 'map'));
   if (state.eff.imgOn) return GROUPS.find((x) => x.id === 'image');
   return GROUPS.find((x) => x.id === 'core');
 }
@@ -2031,6 +2090,7 @@ canvas.addEventListener('pointermove', (e) => {
   const dist = g.overlay ? 5 : cam.position.length();
   let k = (2 * Math.tan((cam.fov * Math.PI) / 360) * dist) / r.height;
   if (g.id === 'image' && state.eff.imgStyle === 'flat' && state.eff.imgPlace !== 'scene') k = (2 * Math.tan((cam.fov * Math.PI) / 360) * 5) / r.height / 0.55;
+  if (g.screen) k = 2 / r.height; // 2D objects move in screen units
   const P = PARAMS[g.move + 'MX'];
   const clamp = (v) => Math.max(P.min, Math.min(P.max, v));
   setParam(g.move + 'MX', clamp(gesture.mx + dx * k));
@@ -2068,8 +2128,10 @@ buildTempoTools();
 $('#stemInDesk').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; addStems(f); });
 applyMobile();
 buildPresetSelect();
-restore('(no song)');
+const hadProject = restore('(no song)');
+applyCategoryUi(true);
 refreshAll();
+{ let asked = false; try { asked = !!localStorage.getItem(LS + 'catAsked'); } catch {} if (!hadProject && !asked) setTimeout(askCategory, 600); }
 requestAnimationFrame(frame);
 window.__viz = { state, stage, step, computeEff, loadSong, seek, play, pause, finalRender, setAspect, duplicateObject, deleteCopy, GROUPS, COPIES, saveNow };
 void F_MIN; void F_MAX;

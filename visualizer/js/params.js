@@ -17,6 +17,13 @@ export const GRID_MULT = { half: 0.5, beat: 1, '2': 2, bar: 4, '2bar': 8 };
 
 export const GROUPS = [
   {
+    id: 'project', short: 'Category', title: 'Project category',
+    hint: 'Each category has its own set of objects. Default = the 3D objects. Side scroller = a 2D game map and a player.',
+    params: [
+      S('category', 'Category', [['default', 'Default (3D objects)'], ['side', 'Side scroller (game map + player)']], 'default', { global: true }),
+    ],
+  },
+  {
     id: 'sound', short: 'Sound', title: 'Sound reaction', open: true,
     hint: 'How the song is heard. The focus window decides which frequencies any visual can react to.',
     params: [
@@ -230,6 +237,60 @@ export const GROUPS = [
     ],
   },
   {
+    id: 'map', short: 'Game map', move: 'map', size: 'mapSize', title: 'Game map', cat: 'side', screen: true,
+    hint: 'The song builds a 2D level: the live waveform on the right turns solid at the line and scrolls off to the left. Beats become spikes.',
+    params: [
+      T('mapOn', 'Show', true),
+      R('mapMX', 'Move ↔', -2, 2, 0.01, 0),
+      R('mapMY', 'Move ↕', -2, 2, 0.01, 0),
+      R('mapFLo', 'Hears from (Hz)', 20, 16000, 1, 20, { log: true }),
+      R('mapFHi', 'Hears up to (Hz)', 20, 16000, 1, 16000, { log: true }),
+      S('mapSrc', 'Listens to', [['mix', 'Full mix']], 'mix', { global: true, stem: true }),
+      S('mapGrid', 'Beat on (tempo lock)', GRID, 'master'),
+      R('mapBeatSens', 'Beat sensitivity', 0, 1, 0.01, 0.5),
+      R('mapSize', 'Size', 0.3, 2.5, 0.01, 1),
+      R('mapSpeed', 'Scroll speed', 40, 900, 1, 260),
+      R('mapHeight', 'Hill height', 0, 1, 0.01, 0.45),
+      R('mapSmooth', 'Smooth hills', 0, 0.98, 0.01, 0.75),
+      R('mapSpikes', 'Spikes (how many beats make one)', 0, 1, 0.01, 0.6),
+      R('mapSpikeH', 'Spike height', 0.1, 2, 0.01, 0.8),
+      R('mapNow', 'Where the sound turns solid', 0.3, 0.95, 0.01, 0.66),
+      S('mapStyle', 'Ground style', [['solid', 'Solid'], ['blocks', 'Pixel blocks'], ['line', 'Outline only']], 'solid'),
+      R('mapBlock', 'Block size', 4, 40, 1, 14),
+      R('mapWaveAmp', 'Live wave size', 0, 2, 0.01, 1),
+      C('mapColA', 'Ground colour', '#1b0f3d'),
+      C('mapColB', 'Edge colour', '#00e5ff'),
+      C('mapWaveCol', 'Live wave colour', '#ff2bd6'),
+      C('mapSpikeCol', 'Spike colour', '#ff3b4e'),
+      R('mapGlow', 'Glow', 0, 3, 0.01, 1),
+    ],
+  },
+  {
+    id: 'player', short: 'Player', move: 'pl', size: 'plSize', title: 'Player', cat: 'side', screen: true,
+    hint: 'Runs over the map and jumps the spikes. Skill 1 = never dies. Lower skill = more misses: it lights up, falls off the screen and comes back.',
+    params: [
+      T('plOn', 'Show', true),
+      R('plMX', 'Move ↔', -2, 2, 0.01, 0),
+      R('plMY', 'Move ↕', -2, 2, 0.01, 0),
+      R('plFLo', 'Hears from (Hz)', 20, 16000, 1, 20, { log: true }),
+      R('plFHi', 'Hears up to (Hz)', 20, 16000, 1, 16000, { log: true }),
+      S('plSrc', 'Listens to', [['mix', 'Full mix']], 'mix', { global: true, stem: true }),
+      S('plGrid', 'Beat on (tempo lock)', GRID, 'master'),
+      R('plBeatSens', 'Beat sensitivity', 0, 1, 0.01, 0.5),
+      R('plSize', 'Size', 0.3, 3, 0.01, 1),
+      R('plSkill', 'Skill (1 = never dies)', 0, 1, 0.01, 0.8),
+      R('plJump', 'Jump height', 0.5, 2.5, 0.01, 1),
+      R('plRespawn', 'Comes back after (s)', 0.3, 4, 0.1, 1.2),
+      S('plStyle', 'Looks like', [['block', 'Block with eyes'], ['ball', 'Ball'], ['picture', 'Your picture']], 'block'),
+      R('plBounce', 'Beat squash', 0, 1, 0.01, 0.4),
+      T('plTrail', 'Trail', true),
+      T('plDeaths', 'Show death count', false),
+      C('plCol', 'Colour', '#ffd34d'),
+      C('plCol2', 'Eyes / trail', '#ffffff'),
+      R('plGlow', 'Glow', 0, 3, 0.01, 1),
+    ],
+  },
+  {
     id: 'title', short: 'Title', move: 'title', size: 'titleSize', overlay: true, title: 'Title text',
     hint: 'Song and artist name burned into the video.',
     params: [
@@ -385,8 +446,8 @@ function rgbToHex([r, g, b]) {
 }
 // the "All objects" master controls, applied on top of every object's own values
 const M_SPIN = ['coreSpin', 'barsSpin', 'tunSpin', 'partSwirl', 'scopeSpin', 'imgSpin', 'terSpin'];
-const M_GLOW = ['coreGlow', 'barsGlow', 'tunGlow', 'partGlow', 'terGlow', 'scopeGlow', 'objGlow'];
-const M_COL = ['coreColA', 'coreColB', 'barsColA', 'barsColB', 'tunColA', 'tunColB', 'partColA', 'partColB', 'terColA', 'terColB', 'scopeCol', 'titleCol', 'imgRingCol'];
+const M_GLOW = ['coreGlow', 'barsGlow', 'tunGlow', 'partGlow', 'terGlow', 'scopeGlow', 'objGlow', 'mapGlow', 'plGlow'];
+const M_COL = ['coreColA', 'coreColB', 'barsColA', 'barsColB', 'tunColA', 'tunColB', 'partColA', 'partColB', 'terColA', 'terColB', 'scopeCol', 'titleCol', 'imgRingCol', 'mapColB', 'mapWaveCol', 'plCol'];
 const M_MOVE = ['core', 'bars', 'tun', 'part', 'ter', 'scope', 'img'];
 export function applyMaster(p) {
   const mx = p.allMX || 0, my = p.allMY || 0, sz = p.allSize ?? 1, sp = p.allStill ? 0 : p.allSpin ?? 1, gl = p.allGlow ?? 1, ta = p.allTintAmt || 0;

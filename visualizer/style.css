@@ -383,3 +383,5 @@ body.mobile.hudHidden .lookbadge, body.painting .lookbadge { display: none !impo
 #bigTl .bigtime { font: 13px Consolas, monospace; opacity: .8; }
 #bigTl .bigedit { margin-left: auto; font-size: 13px; }
 #bigTl .bigedit b { color: #ffd34d; }
+.tiles.cats .tile { min-height: 110px; }
+.tiles.cats .tile b { font-size: 17px; }
