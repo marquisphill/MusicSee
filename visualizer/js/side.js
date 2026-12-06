@@ -1,6 +1,7 @@
 // Side scroller category: a 2D game map made from the song, and a player that runs over it.
 // Everything is drawn on a 2D canvas that sits right in front of the camera, so glow, trails and colour FX still apply.
 import * as THREE from 'three';
+import { firstNoteAt } from './midi.js?v=15';
 
 const COL = 4; // map column width, in 720p pixels
 const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
@@ -42,8 +43,8 @@ export class SideLayer {
     const c = this.cols[n - 1 - Math.max(0, i)];
     return c ? L.groundY - c.h * L.hillPx : null;
   }
-  update(t, dt, aMap, aPl, p, beatMap, beatPl, cam, pxH) {
-    const show = p.mapOn || p.plOn;
+  update(t, dt, aMap, aPl, p, beatMap, beatPl, cam, pxH, lanes = [], midi = {}) {
+    const show = p.mapOn || p.plOn || lanes.length;
     this.mesh.visible = show;
     if (!show) return;
     // fit the plane to the camera view and the canvas to the drawing size
@@ -97,6 +98,7 @@ export class SideLayer {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, W, H);
     if (p.mapOn) this.drawMap(g, L, p, aMap);
+    if (lanes.length) this.drawRolls(g, L, p, t, speed, lanes, midi);
     if (p.plOn) this.updatePlayer(g, L, p, dt, beatPl, speed, t);
     this.tex.needsUpdate = true;
   }
@@ -172,6 +174,85 @@ export class SideLayer {
       g.strokeStyle = p.mapWaveCol; g.lineWidth = Math.max(1.5, 2.5 * s); g.shadowBlur = 18 * s * glow; g.stroke();
     }
     g.restore();
+  }
+
+  // ---- piano roll lanes: MIDI notes scroll in from the right and light up as they cross the line ----
+  drawRolls(g, L, p, t, speed, lanes, midi) {
+    const { W, H, s, nowX } = L;
+    const top = H * 0.07;
+    const bottom = p.mapOn ? Math.max(top + H * 0.2, L.groundY - L.hillPx - H * 0.05) : H * 0.93;
+    const slot = (bottom - top) / lanes.length;
+    const off = p.midiOffset || 0;
+    const spb = p.tempoLock && p.bpm > 0 ? 60 / p.bpm : 0;
+    lanes.forEach((q, i) => {
+      const m = midi[q.rollMidi];
+      const lh = slot * q.rollSize * 0.86;
+      const cy = top + slot * (i + 0.5) - (q.rollMY || 0) * H / 2;
+      const y0 = cy - lh / 2, x0 = (q.rollMX || 0) * H / 2;
+      const lo = m && q.rollFit ? m.lo : Math.min(q.rollLo, q.rollHi), hi = m && q.rollFit ? m.hi : Math.max(q.rollLo, q.rollHi);
+      const rows = Math.max(1, hi - lo + 1), rh = lh / rows;
+      const keyW = q.rollKeys ? Math.min(40 * s, W * 0.06) : 0;
+      g.save();
+      g.beginPath(); g.rect(keyW, y0 - 4 * s, W, lh + 8 * s); g.clip();
+      // lane floor + beat lines
+      g.globalAlpha = 0.035; g.fillStyle = q.rollColA; g.fillRect(0, y0, W, lh); g.globalAlpha = 1;
+      if (q.rollGridOn && spb) {
+        g.strokeStyle = q.rollColA; g.lineWidth = 1;
+        const t0 = t - nowX / speed, t1 = t + (W - nowX) / speed;
+        for (let k = Math.ceil((t0 - (p.bar1 || 0)) / spb); (p.bar1 || 0) + k * spb < t1; k++) {
+          const bt = (p.bar1 || 0) + k * spb, x = nowX + x0 + (bt - t) * speed;
+          g.globalAlpha = k % 4 === 0 ? 0.3 : 0.1;
+          g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y0 + lh); g.stroke();
+        }
+        g.globalAlpha = 1;
+      }
+      if (!m) {
+        g.fillStyle = q.rollColA; g.globalAlpha = 0.7; g.font = `${Math.round(14 * s)}px Segoe UI, sans-serif`;
+        g.fillText('Add a MIDI file (♪ › Add MIDI) and pick it under “Plays MIDI”', keyW + 12 * s, cy + 5 * s);
+        g.restore(); return;
+      }
+      const notes = m.notes;
+      const tL = t - off - (nowX + x0) / speed, tR = t - off + (W - nowX - x0) / speed;
+      const glow = q.rollGlow;
+      for (let k = firstNoteAt(notes, tL - m.maxDur); k < notes.length; k++) {
+        const n = notes[k];
+        if (n.t > tR) break;
+        if (n.n < lo || n.n > hi) continue;
+        const x = nowX + x0 + (n.t + off - t) * speed, w = Math.max(3 * s, n.d * speed);
+        if (x + w < keyW) continue;
+        const tt = t - off;
+        const playing = tt >= n.t && tt <= n.t + n.d, past = tt > n.t + n.d;
+        const pop = playing ? q.rollPop * Math.exp(-(tt - n.t) * 7) : 0;
+        const yy = y0 + (hi - n.n) * rh;
+        const hh = Math.max(2, rh * 0.82) * (1 + pop * 0.9), yc = yy + rh / 2;
+        g.globalAlpha = (past ? q.rollPast : 1) * (q.rollVel ? 0.45 + 0.55 * n.v : 1);
+        g.fillStyle = playing ? q.rollColB : q.rollColA;
+        g.strokeStyle = g.fillStyle;
+        g.shadowColor = playing ? q.rollColB : q.rollColA;
+        g.shadowBlur = (playing ? 22 + pop * 30 : 6) * s * glow;
+        const st = q.rollStyle;
+        if (st === 'dots') { g.beginPath(); g.arc(x + Math.min(w, hh) / 2, yc, hh / 2, 0, 7); g.fill(); if (w > hh * 1.5) { g.globalAlpha *= 0.4; g.fillRect(x + hh / 2, yc - hh * 0.15, w - hh / 2, hh * 0.3); } }
+        else if (st === 'line') { g.lineWidth = Math.max(1, 1.5 * s); g.strokeRect(x, yc - hh / 2, w, hh); }
+        else if (st === 'round' && g.roundRect) { g.beginPath(); g.roundRect(x, yc - hh / 2, w, hh, Math.min(hh / 2, 6 * s)); g.fill(); }
+        else g.fillRect(x, yc - hh / 2, w, hh);
+      }
+      g.restore();
+      g.save();
+      // piano keys
+      if (keyW) {
+        for (let n = lo; n <= hi; n++) {
+          const black = [1, 3, 6, 8, 10].includes(n % 12);
+          g.fillStyle = black ? '#111' : '#e8e8f0'; g.globalAlpha = 0.85;
+          g.fillRect(0, y0 + (hi - n) * rh, keyW * (black ? 0.62 : 1), Math.max(1, rh - 0.5));
+        }
+      }
+      if (q.rollLabel) {
+        g.globalAlpha = 0.8; g.fillStyle = q.rollColA; g.shadowColor = '#000'; g.shadowBlur = 4;
+        g.font = `600 ${Math.round(Math.max(10, Math.min(16 * s, lh * 0.22)))}px Segoe UI, sans-serif`;
+        g.fillText(m.trackName || m.name, keyW + 8 * s, y0 + Math.max(12 * s, Math.min(18 * s, lh * 0.25)));
+      }
+      g.restore();
+    });
   }
 
   updatePlayer(g, L, p, dt, beat, speed, t) {
