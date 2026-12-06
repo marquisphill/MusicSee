@@ -11,10 +11,10 @@
   // Colour-blind safe: four colours far apart in brightness and hue (white, yellow, blue, orange; blue against orange stays
   // distinct for every common type of colour blindness), and every colour also has its own shape, so no one has to tell them apart by colour alone.
   const DOT_TYPES = [
-    { c: '#FFFFFF', name: 'white',  shape: 'circle',   glyph: '●' },
-    { c: '#FFE14D', name: 'yellow', shape: 'triangle', glyph: '▲' },
-    { c: '#3D9BFF', name: 'blue',   shape: 'square',   glyph: '■' },
-    { c: '#FF5A1F', name: 'orange', shape: 'plus',     glyph: '✚' },
+    { c: '#FFFFFF', name: 'white',  shape: 'circle',   glyph: '●', sound: 'sounds/pluck-c5.wav', hz: 523.25 },
+    { c: '#FFE14D', name: 'yellow', shape: 'triangle', glyph: '▲', sound: 'sounds/pluck-e5.wav', hz: 659.26 },
+    { c: '#3D9BFF', name: 'blue',   shape: 'square',   glyph: '■', sound: 'sounds/pluck-g5.wav', hz: 783.99 },
+    { c: '#FF5A1F', name: 'orange', shape: 'plus',     glyph: '✚', sound: 'sounds/pluck-c6.wav', hz: 1046.5 },
   ];
   const DOT_COLS = DOT_TYPES.map((t) => t.c);
   const TYPE_OF = Object.fromEntries(DOT_TYPES.map((t) => [t.c, t]));
@@ -88,6 +88,26 @@
   const clock = () => ctx ? ctx.currentTime : performance.now() / 1000;
   function beatSec() { return 60 / cfg.bpm; }
 
+  // ---------- pluck mode (plucks.html) ----------
+  // No song plays. The song's bar grid still runs silently to time the waves and storms,
+  // and every dot makes its own sound when the hole swallows it: each shape has its own note (sounds/ folder, swap in your own files).
+  const PLUCK = !!window.BHD_PLUCK, plucks = {};
+  let lastPluck = 0, pluckVoices = 0;
+  async function loadPlucks() {
+    await Promise.all(DOT_TYPES.map(async (t) => { try { const r = await within(5000, fetch(t.sound)); if (r && r.ok) plucks[t.c] = await ctx.decodeAudioData(await r.arrayBuffer()); } catch (e) {} }));
+  }
+  function pluck(c) {
+    if (!PLUCK || !ctx || muted) return; const now = ctx.currentTime, t = TYPE_OF[c] || DOT_TYPES[0];
+    if (now - lastPluck < .035 || pluckVoices > 10) return;                 // a storm swallows hundreds at once: keep it a flurry, not a wall
+    lastPluck = now; pluckVoices++;
+    const g = ctx.createGain(); g.gain.value = .55; g.connect(master);
+    let src;
+    if (plucks[c]) { src = ctx.createBufferSource(); src.buffer = plucks[c]; src.connect(g); src.start(now); }
+    else { src = ctx.createOscillator(); src.type = 'triangle'; src.frequency.value = t.hz; src.connect(g);  // stand-in if a file is missing
+      g.gain.setValueAtTime(.5, now); g.gain.exponentialRampToValueAtTime(.001, now + .3); src.start(now); src.stop(now + .32); }
+    src.onended = () => { pluckVoices--; };
+  }
+
   // Plays sections of the song back to back on the bar grid. Asks the game which section comes next a moment before each one ends.
   const music = {
     cur: null, next: null, srcs: [],
@@ -101,6 +121,7 @@
     stopAll() { for (const s of this.srcs) { try { s.stop(); } catch (e) {} } this.srcs = []; this.cur = this.next = null; },
     beat(now) { if (!this.cur) return now / beatSec(); return (now - this.cur.start) / beatSec(); },
     play(s, when) {
+      if (PLUCK) return;
       if (buffer) {
         const src = ctx.createBufferSource(), gn = ctx.createGain(); src.buffer = buffer; src.connect(gn); gn.connect(master);
         gn.gain.setValueAtTime(0, when); gn.gain.linearRampToValueAtTime(1, when + .006);
@@ -252,8 +273,8 @@
   }
   function finish() {
     S.phase = 'done'; hideDecision();
-    if (buffer) { music.stopAll(); const src = ctx.createBufferSource(); src.buffer = buffer; src.connect(master); src.start(ctx.currentTime + .05, Math.max(0, cfg.offset)); music.srcs.push(src); }
-    showPanel('Universe clean', `You released ${S.totalReleased} dots and swallowed every one.`, buffer ? 'The full song is playing.' : '', 'Play again');
+    if (buffer && !PLUCK) { music.stopAll(); const src = ctx.createBufferSource(); src.buffer = buffer; src.connect(master); src.start(ctx.currentTime + .05, Math.max(0, cfg.offset)); music.srcs.push(src); }
+    showPanel('Universe clean', `You released ${S.totalReleased} dots and swallowed every one.`, buffer && !PLUCK ? 'The full song is playing.' : '', 'Play again');
   }
   function fail() {
     S.phase = 'fail'; hideDecision(); S.decision = null;
@@ -314,7 +335,7 @@
     if (step < S.lastStep || step - S.lastStep > 4) S.lastStep = step - 1;
     const hits = [], B = cfg.beats;
     for (let k = S.lastStep + 1; k <= step; k++) {
-      if (B && B.mid) hits.push({ m: +B.mid[k] || 0, h: +B.high[k] || 0, l: +(B.low && B.low[k]) || 0 });
+      if (B && B.mid && !PLUCK) hits.push({ m: +B.mid[k] || 0, h: +B.high[k] || 0, l: +(B.low && B.low[k]) || 0 });
       else hits.push({ m: k % 2 ? 1 : (k % 4 ? 5 : 8), h: k % 4 === 2 ? 5 : 1, l: k % 4 ? 0 : 9 });
     }
     S.lastStep = step; return hits;
@@ -424,11 +445,12 @@
       if (d.x < -hx + d.r) { d.x = -hx + d.r; d.vx = Math.abs(d.vx); bounce(d); } else if (d.x > hx - d.r) { d.x = hx - d.r; d.vx = -Math.abs(d.vx); bounce(d); }
       if (d.y < -hy + d.r) { d.y = -hy + d.r; d.vy = Math.abs(d.vy); bounce(d); } else if (d.y > hy - d.r) { d.y = hy - d.r; d.vy = -Math.abs(d.vy); bounce(d); }
       if (canEat && dist < hh.r * .85 && (tgt || !spots.length)) { S.dots.splice(i, 1); S.sucked.push({ a: Math.atan2(-dy, -dx), d: dist, c: d.c, r: d.r, t0: now, kind: d.kind, h: hh });
+        pluck(tgt ? S.target : d.c);
         if (tgt) { S.captured++; hh.flash = 1; }
         else wrongColour(d, now);
         hudSoon(); }
     }
-    for (let i = S.streams.length - 1; i >= 0; i--) { const s2 = S.streams[i], th = s2.h || h; if (now - s2.t0 >= s2.dur) { S.streams.splice(i, 1); S.captured++; th.flash = 1;
+    for (let i = S.streams.length - 1; i >= 0; i--) { const s2 = S.streams[i], th = s2.h || h; if (now - s2.t0 >= s2.dur) { S.streams.splice(i, 1); S.captured++; th.flash = 1; pluck(s2.c);
       if (S.fx.length < 70) S.fx.push({ x: th.x, y: th.y, t0: now, c: s2.c, s: th.r / 30, life: .3 }); hudSoon(); } }
     for (let i = S.sucked.length - 1; i >= 0; i--) { const s = S.sucked[i]; s.a += dt * 9; s.d *= Math.pow(.004, dt); if (now - s.t0 > .45) S.sucked.splice(i, 1); }
     for (let i = S.shards.length - 1; i >= 0; i--) { const s = S.shards[i]; s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= Math.pow(.25, dt); s.vy *= Math.pow(.25, dt); if (now - s.t0 > 1.4) S.shards.splice(i, 1); }
@@ -610,9 +632,10 @@
   const within = (ms, p) => Promise.race([p, new Promise((res) => setTimeout(() => res(null), ms))]);
   async function loadSetup() {
     const local = loadLocalConfig(); let song = null;
-    try { song = await within(1500, loadSong()); } catch (e) {}
+    try { if (!PLUCK) song = await within(1500, loadSong()); } catch (e) {}
     if (local && song && song.blob) { cfg = Object.assign(clone(DEFAULT), local); songLabel = `Your chopped song: ${song.name}`; return song.blob.arrayBuffer(); }
     try { const r = await within(5000, fetch('track.json', { cache: 'no-store' })); if (r && r.ok) { const j = await r.json(); cfg = Object.assign(clone(DEFAULT), j);
+      if (PLUCK) { songLabel = 'Pluck mode: no song, every dot plays its own note'; return null; }
       if (j.audio) { $('songLabel').textContent = `Loading ${j.title || 'song'}…`; const a = await within(30000, fetch(j.audio)); if (a && a.ok) { songLabel = `Song: ${j.title || j.audio}`; return a.arrayBuffer(); } } } } catch (e) {}
     if (local) cfg = Object.assign(clone(DEFAULT), local);
     songLabel = 'Song not found: placeholder beat';
@@ -627,6 +650,7 @@
     ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.connect(ctx.destination); const resumed = ctx.resume();
     if (!ready) await within(30000, loading);
     await within(2000, resumed);
+    if (PLUCK) await within(6000, loadPlucks());
     if (songBytes) { try { buffer = await ctx.decodeAudioData(songBytes.slice(0)); } catch (e) { buffer = null; songLabel = 'Could not read that song file: placeholder beat'; } }
     $('title').hidden = true; $('hud').hidden = false;
     const first = Math.max(0, Math.min(cfg.levels.length - 1, (parseInt(params.get('level'), 10) || 1) - 1));

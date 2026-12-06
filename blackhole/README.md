@@ -66,3 +66,16 @@ With no song loaded, the game plays a placeholder beat on the same grid so every
 | Level 3 clean up | 22-23 | 89-96 | The outro section |
 
 Level 3 reuses drop 2. The chopper opens this song and these picks when nothing else is saved in the browser.
+
+## Pluck version (plucks.html)
+
+A second version with no song. The song's bar grid still runs silently, so waves and storms keep the same timing, and particles move on a steady pulse instead of the track's beat map. Every dot plays its own note when the hole swallows it:
+
+| Shape | Note | File |
+|---|---|---|
+| ● white circle | C5 | sounds/pluck-c5.wav |
+| ▲ yellow triangle | E5 | sounds/pluck-e5.wav |
+| ■ blue square | G5 | sounds/pluck-g5.wav |
+| ✚ orange plus | C6 | sounds/pluck-c6.wav |
+
+These are placeholder plucks. Replace a file with your own sound under the same name (or change `sound:` in `DOT_TYPES` in game.js). During a storm, plucks are spaced at least 35 ms apart, with at most 10 playing at once, so hundreds of dots sound like a flurry instead of a wall. The song version (index.html) is unchanged.
