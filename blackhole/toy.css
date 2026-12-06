@@ -38,5 +38,7 @@
 #gbar { position: fixed; top: 0; left: 0; right: 0; z-index: 3; display: flex; align-items: center; gap: 16px; padding: max(10px, env(safe-area-inset-top)) 14px 8px;
   background: linear-gradient(#100122ee, #10012200); font-size: 14px; font-weight: 700; color: var(--cream); }
 #gbar b { color: var(--pink); font-size: 18px; }
-#gbar .pill { margin-left: auto; }
+#gbar #gSoundBtn { margin-left: auto; }
+#gsound .chips { justify-content: center; margin: 14px 0 16px; }
+#gsound small { display: block; }
 .pill.game { background: var(--pink); color: #210d32; border-color: var(--pink); }

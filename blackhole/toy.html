@@ -31,8 +31,17 @@
 
 <header id="gbar" hidden>
   <span class="gstat">Stacks <b id="gScore">0</b></span><span class="gstat">Best <b id="gBest">0</b></span><span class="gstat">🔥 <b id="gRate">2.5</b>/s</span>
+  <button id="gSoundBtn" class="icon" title="Ball sound">🔊</button>
   <button id="gExit" class="pill ghost">✕ Toy</button>
 </header>
+<section id="gsound" class="overlay" hidden>
+  <div class="card">
+    <h2>Ball sound</h2>
+    <small>One sound for every ball. The game waits while this is open.</small>
+    <div id="gSounds" class="chips"></div>
+    <button id="gSoundDone" class="primary">Back to the game</button>
+  </div>
+</section>
 <section id="gameover" class="overlay" hidden>
   <div class="card">
     <h2>Game over</h2>

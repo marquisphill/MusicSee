@@ -283,9 +283,9 @@
   }
   function preview(s) { if (!ctx || T.muted) return; voice(s.sound || 'pluck', s.notes[0], ctx.currentTime + .02, .25); }
   $('sampleFile').onchange = async (e) => {
-    const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f || !ctx) return;
+    const f = e.target.files && e.target.files[0]; e.target.value = ''; const forGame = sampleForGame; sampleForGame = false; if (!f || !ctx) return;
     try { const bytes = await f.arrayBuffer(); samples[f.name] = await ctx.decodeAudioData(bytes.slice(0)); storeSample(f.name, bytes);
-      if (T.sel) { T.sel.sound = 'sample:' + f.name; changed(); preview(T.sel); } toast(`${f.name} loaded. It plays as C4 and is pitched for each note`); }
+      if (forGame) setGSound('sample:' + f.name); else if (T.sel) { T.sel.sound = 'sample:' + f.name; changed(); preview(T.sel); } toast(`${f.name} loaded. It plays as C4 and is pitched for each note`); }
     catch (err) { toast('Could not read that file. Try a WAV or MP3'); }
   };
   function setNotes(s, ns) { for (const b of T.balls) if (b.inside === s) leave(b); s.notes = ns; s.held = []; s.i = 0; changed(); }
@@ -316,6 +316,26 @@
   }
   $('gameBtn').onclick = () => gStart();
   $('gExit').onclick = () => gExit();
+  // the game's sound picker: pauses the game while it's open
+  let sampleForGame = false;
+  function renderGSounds() {
+    const snd = SOUNDS.concat(Object.keys(samples).map((k) => ['sample:' + k, '♪ ' + k.replace(/\.[^.]+$/, '').slice(0, 14)])).concat([['load', '＋ Your sample']]);
+    chips($('gSounds'), snd, G.sound, (v) => { if (v === 'load') { sampleForGame = true; return $('sampleFile').click(); } setGSound(v); });
+  }
+  function setGSound(v) {
+    G.sound = v; try { localStorage.setItem('bhd.toy.gsound', v); } catch (e) {}
+    for (const s of G.stacks) s.sound = v; renderGSounds();
+    if (ctx && !T.muted) [60, 64, 67, 72].forEach((m, i) => voice(v, m, ctx.currentTime + .02 + i * .09, .25));
+  }
+  function gSoundOpen(on) {
+    if (on && (!G.on || G.over)) return;
+    if (on) { G.paused = true; G.pauseAt = performance.now(); renderGSounds(); }
+    else if (G.paused) { G.paused = false; G.t0 += (performance.now() - G.pauseAt) / 1000; }
+    $('gsound').hidden = !on;
+  }
+  $('gSoundBtn').onclick = () => gSoundOpen(true);
+  $('gSoundDone').onclick = () => gSoundOpen(false);
+  $('gsound').onclick = (e) => { if (e.target.id === 'gsound') gSoundOpen(false); };
   $('goRetry').onclick = () => gStart();
   $('goToy').onclick = (e) => { e.preventDefault(); gExit(); };
   $('presetBtn').onclick = () => { select(null); showPresets($('presets').hidden); };
@@ -340,6 +360,8 @@
   // ======================================================================
   const G = { on: false, over: false, stacks: [], cleared: 0, landed: 0, t0: 0, best: 0, spawnNext: 0 };
   try { G.best = +(localStorage.getItem('bhd.toy.best') || 0); } catch (e) {}
+  // Phill: the player picks one sound for every ball in the game (🔊 in the game bar opens the picker; marimba by default)
+  G.sound = 'marimba'; try { G.sound = localStorage.getItem('bhd.toy.gsound') || 'marimba'; } catch (e) {}
   const SHAPES = [['triangle', 3], ['square', 4], ['pentagon', 5], ['hexagon', 6], ['circle', 22]];
   const G_DOOR = 40, G_HOLD = 2.5, CANNON_R = 26;
   const gFall = () => 16 * (1 + .11 * G.cleared);                          // px per second
@@ -368,7 +390,7 @@
     for (let tries = 0; tries < 14 && !ok; tries++) { x = R + 10 + Math.random() * Math.max(1, W - 2 * R - 20); ok = G.stacks.every((o) => Math.hypot(o.x - x, o.y - y) > o.R + R + 24); }
     if (!ok) return false;
     const [shape, n] = SHAPES[gCount % SHAPES.length], [root, qual] = DIA[Math.floor(Math.random() * DIA.length)], geo = makeShape(n, R);
-    const st = makeStack({ root, qual, dir: GDIRS[gCount % GDIRS.length], rate: Math.random() < .3 ? 2 : 4, hold: G_HOLD, gate: .55, col: COLS[gCount % COLS.length], sound: 'marimba' });   // Phill: one sound for every stack in the game, the marimba
+    const st = makeStack({ root, qual, dir: GDIRS[gCount % GDIRS.length], rate: Math.random() < .3 ? 2 : 4, hold: G_HOLD, gate: .55, col: COLS[gCount % COLS.length], sound: G.sound });   // one sound for every stack in the game, picked in the 🔊 menu
     const by = Math.max(...geo.v.map((p) => p[1]));
     Object.assign(st, { gx: true, x, y, R, shape, n, verts: geo.v, segs: geo.segs, door: [[-G_DOOR / 2 - 2, by], [G_DOOR / 2 + 2, by]], need, got: 0 }); gCount++;
     st.next = 0; G.stacks.push(st); return true;
@@ -379,7 +401,7 @@
     for (const yy of [.14, .3, .46]) gSpawn(yy * H);
     $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in every shape. Don’t let one touch the cannon!');
   }
-  function gExit() { G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
+  function gExit() { gSoundOpen(false); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
   function gOver(t) {
     G.over = true; const secs = Math.round(t - G.t0), best = G.cleared > G.best; if (best) { G.best = G.cleared; try { localStorage.setItem('bhd.toy.best', G.best); } catch (e) {} }
     $('goBody').textContent = `You satisfied ${G.cleared} stack${G.cleared === 1 ? '' : 's'} and landed ${G.landed} balls in ${secs}s.`;
@@ -612,7 +634,7 @@
   }
   function frame() {
     const tt = performance.now() / 1000, dt = Math.min(.05, tt - last); last = tt;
-    if (ctx) { controlsStep(dt); if (G.on) gUpdate(dt, now()); else update(dt, now()); }
+    if (ctx) { controlsStep(dt); if (G.on) { if (!G.paused) gUpdate(dt, now()); } else update(dt, now()); }
     draw(now());
     requestAnimationFrame(frame);
   }
