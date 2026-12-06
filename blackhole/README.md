@@ -137,11 +137,10 @@ Shapes cascade down from the top without end. Any that touch the cannon end the 
 - **Escaping:** balls can fall back out of a shape's opening and land somewhere else. A ball that pops straight back into the same shape doesn't count twice, and a ball stuck inside fizzles out after 7 s.
 - **Fire rate:** a steady 1.5 balls/s (`G_RATE`). Every 3rd clear gives a 10 s boost at 6/s, and clearing a sweet spot gives 10 s at 10/s. ⚡ in the game bar counts the boost down.
 - **Sweet spots v3: the black hole (Phill's answers):**
-  - The purple rail zone shows first. Hold it for 4 s, or wait 6 s, and the group comes down from the top at normal speed.
-  - Each group is one round **black hole** plus 1-4 ordinary shapes. The black hole has no walls: balls that touch it get sucked in. It needs about 2x a normal shape's balls. Often a shape sits between the cannon and the hole, so you have to bank a shot in.
-  - In the zone, a dashed guide marker shows where to start aiming. Aim near it and circles appear for every bank shot that lands in the black hole, off a side wall or off a group shape. The circles ride the cascade, and near a circle the aim locks on (gold laser).
+  - The purple rail zone shows first. Hold it for 4 s, or wait 6 s, and the group arrives at the top with the black hole already in view (once that space is empty), then falls at normal speed.
+  - Each group is one round **black hole** plus 2-4 ordinary shapes. The black hole has no walls: balls that touch it get sucked in. It needs about 2x a normal shape's balls. Two shield shapes sit under it, so from (almost) anywhere on the rail you can't hit it straight: you have to bank a shot in.
+  - While the cannon is locked in the zone, circles show every bank shot that lands in the black hole, off a side wall or off a group shape, re-solved live as the group falls. Near a circle the aim locks on (gold laser).
   - Clearing the black hole clears every shape below it (+5 each) and gives 10 s of turbo fire.
-  - Sound: each ball sucked in plays a short pad of the current chord. When the hole clears, the chords of the last few cleared shapes play as a progression on a sustained pad, one bar each (`padChord`).
 - **Laser in game mode** now shows the path relative to the falling shapes, which is where balls actually land.
 - **Sustain** (🔊 pop-up): sets how long ball notes ring. At the lowest setting each new hit on a shape cuts off the last one, so there's no ringing over. Turn it up for overlapping, resonant notes (localStorage `bhd.toy.gsus`).
 - **Pacing:** 2 shapes on screen at first, plus 1 for every 6 clears, up to 5 (`gMaxOnScreen`). A new shape comes every 3.5 s, slowly getting faster. Ordinary shapes keep a wide gap between them; sweet-spot groups only sit close where a chain needs it.

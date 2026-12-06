@@ -566,12 +566,12 @@
   }
   // real aim for a shot: seen from the falling shapes a ball moves at v·aim − (0, fall), so the barrel leads a little
   function leadAng(u) { const f = gFall(), v = BALL_SPEED, lam = -f * u[1] + Math.sqrt(f * f * u[1] * u[1] - f * f + v * v); return Math.atan2(lam * u[1] + f, lam * u[0]); }
-  const sweetN = () => Math.min(5, 2 + Math.floor(G.groupsDone / 2));   // group size incl. the black hole: 2, 2, 3, 3, 4, 4, 5...
+  const sweetN = () => Math.min(5, 3 + Math.floor(G.groupsDone / 3));   // black hole + its shapes: 3, 3, 3, 4, 4, 4, 5...   // group size incl. the black hole: 2, 2, 3, 3, 4, 4, 5...
   // SWEET SPOTS v3 (Phill's answers, Dec 6): each group = one round BLACK HOLE (no walls; balls that touch it are sucked in;
   // needs about 2x a normal shape) plus ordinary shapes around it. In the purple rail zone a guide marker shows where to start
   // aiming; aim near it and circles reveal every bank shot (off a side wall or a group shape) that lands in the black hole.
   // Clear the black hole and every shape below it clears too, then turbo. The group falls at normal speed like everything else.
-  const BH_R = 28;
+  const BH_R = 28, HOLE_Y = 96;   // Phill: lock in = targets show, so the group arrives with the hole already in view
   function makeHole(x, y, need) {
     const st = makeStack({ col: '#AC4FFB', sound: G.sound, dir: 'updown' }), v = [];
     for (let k = 0; k < 16; k++) { const a = 2 * Math.PI * k / 16; v.push([Math.cos(a) * BH_R, Math.sin(a) * BH_R]); }
@@ -587,28 +587,37 @@
       for (let k = 0; k < n - 1 && ok; k++) {
         const [nn, shape] = polys[Math.floor(Math.random() * polys.length)], need = 3 + Math.min(4, G.groupsDone), R = Math.min(56, 40 + need * 1.4);
         let x, y;
-        if (k === 0 && Math.random() < .8) {   // a shield on the straight line from the cannon, so the black hole takes a bank shot
-          const q = .2 + Math.random() * .25; x = hole.x + (cx - hole.x) * q + (Math.random() - .5) * 30; y = hole.y + (cy - hole.y) * q;
+        if (k < 2) {   // shields under the black hole, so it can't be hit straight from the rail
+          x = hole.x + (k ? 1 : -1) * (R * .55 + Math.random() * 30); y = hole.y + BH_R + R + 22 + Math.random() * 40;
         } else { x = R + 8 + Math.random() * (W - 2 * R - 16); y = bandTop + Math.random() * (bandBot - bandTop); }
         if (x < R + 6 || x > W - R - 6 || y - R < bandTop - 40 || y + R > bandBot + 80) { ok = false; break; }
-        if (Math.hypot(x - hole.x, y - hole.y) < R + BH_R + 40 || shapes.some((o) => Math.hypot(o.x - x, o.y - y) < o.R + R + 50)) { ok = false; break; }
+        if (Math.hypot(x - hole.x, y - hole.y) < R + BH_R + (k < 2 ? 14 : 40) || shapes.some((o, i) => Math.hypot(o.x - x, o.y - y) < o.R + R + (k < 2 && i < 2 ? 4 : 50))) { ok = false; break; }
         const geo = makeShape(nn, R); shapes.push({ x, y, R, n: nn, shape, need, segs: geo.segs, doorSeg: geo.doorSeg, doorN: geo.doorN, dc: [0, Math.max(...geo.v.map((q) => q[1]))] });
       }
       if (!ok) continue;
       // it has to play: bank shots into the black hole now and as the group falls further
-      const at = (dy) => { const L = shapes.map((o) => Object.assign({}, o, { y: o.y + dy })), h = Object.assign({}, hole, { y: hole.y + dy }); return bankShots(c, [h], L, L); };
-      const s0 = at(0); if (s0.length < 2 || !at(130).length || !at(260).length || !at(390).length) continue;
+      // the group arrives with the black hole just under the top bar (HOLE_Y), so dy counts from there
+      const z = HOLE_Y - hole.y, at = (dy) => { const L = shapes.map((o) => Object.assign({}, o, { y: o.y + z + dy })), h = Object.assign({}, hole, { y: hole.y + z + dy }); return bankShots(c, [h], L, L); };
+      const s0 = at(0); if (s0.length < 2 || !at(65).length || !at(130).length || !at(260).length || !at(390).length) continue;
+      // no straight shot: from (almost) anywhere on the rail the black hole must be hidden behind the group's shapes
+      const open = (dy) => { const segs = shapes.flatMap((o) => absSegs(Object.assign({}, o, { y: o.y + z + dy }), BALL_R + 1)); let n0 = 0, n1 = 0;
+        for (let x = RAIL_PAD; x <= W - RAIL_PAD; x += 12) for (const off of [-BH_R * .6, 0, BH_R * .6]) { n0++; const hx = hole.x + off, hy = hole.y + z + dy, dx = hx - x, dyy = hy - cy, L = Math.hypot(dx, dyy);
+          if (!rayHit(x, cy, dx / L, dyy / L, segs, L - BH_R * .5)) n1++; } return n1 / n0; };
+      if (open(0) > .12 || open(130) > .12 || open(260) > .12) continue;
       return { cx, hole, shapes };
     }
     return null;
   }
   function sweetStart(t) {   // phase 1: the zone appears on the rail
-    let n = sweetN(), d = null; while (n >= 2 && !(d = sweetDesign(n))) n--;
+    let n = sweetN(), d = null; while (n >= 3 && !(d = sweetDesign(n))) n--;
     if (!d) { G.sweetNext = t + 3; return; }
     G.sweet = { phase: 'zone', t0: t, rx: d.cx, design: d, members: [], hole: null, held: 0, shots: [], onRail: false, lock: false, reveal: false, guide: null };
   }
-  function sweetSpawn(sw, t) {   // phase 2: the group comes in from the top at normal speed
-    const d = sw.design, bot = Math.max(d.hole.y + BH_R, ...d.shapes.map((o) => o.y + o.R)), o0 = -(bot + 12);
+  // the group's spot at the top has to be empty first (ordinary spawns already wait during the zone)
+  function sweetRoom(sw) { const d = sw.design, o0 = HOLE_Y - d.hole.y, bot = Math.max(d.hole.y + BH_R, ...d.shapes.map((o) => o.y + o.R)) + o0;
+    return !G.stacks.some((s) => s.y - s.R < bot + 30); }
+  function sweetSpawn(sw, t) {   // phase 2: the group arrives at the top, hole in view, then falls at normal speed
+    const d = sw.design, o0 = HOLE_Y - d.hole.y;
     for (const o of d.shapes) { const st = gMake(o.x, o.y + o0, o.n, o.shape, o.need, o.R); st.group = sw; G.stacks.push(st); sw.members.push(st); }
     const h = makeHole(d.hole.x, d.hole.y + o0, Math.round(2 * (3 + Math.min(5, G.groupsDone) + Math.random() * 2))); h.group = sw; G.stacks.push(h); sw.members.push(h); sw.hole = h;
     sw.phase = 'group'; G.groupsDone++;
@@ -618,14 +627,12 @@
     if (!sw) { if (t > G.sweetNext && G.cleared >= 2) sweetStart(t); return; }
     sw.onRail = Math.abs(cannon().x - sw.rx) < SW_TOL;
     sw.held = sw.onRail ? sw.held + fall / Math.max(1e-6, gFall()) : 0;
-    if (sw.phase === 'zone') { const age = t - sw.t0; if ((sw.onRail && age >= ZONE_LEAD) || age >= ZONE_FORCE) sweetSpawn(sw, t); return; }
+    if (sw.phase === 'zone') { const age = t - sw.t0; if (((sw.onRail && age >= ZONE_LEAD) || age >= ZONE_FORCE) && sweetRoom(sw)) sweetSpawn(sw, t); return; }
     if (!sw.hole.cleared && !G.stacks.includes(sw.hole)) return sweetEnd(false, t);   // the black hole fell off: the chance is gone
     if (sw.onRail && G.stacks.includes(sw.hole)) {
       if (!sw.solveAt || t - sw.solveAt > .05) { sw.solveAt = t; const surf = sw.members.filter((s) => !s.bh && G.stacks.includes(s));
         sw.shots = bankShots(cannon(), [sw.hole], surf, G.stacks).filter((s) => s.S[1] > 40 && s.D[1] > 80); }   // the hole must be clear of the top bar
-      sw.guide = sw.shots.length ? leadAng(sw.shots[0].u) : null;
-      if (sw.guide !== null && Math.abs(aimAng - sw.guide) < .15) sw.reveal = true;   // aim near the guide and the targets show
-      if (!sw.shots.length) sw.reveal = false;
+      sw.reveal = sw.shots.length > 0; sw.guide = null;   // Phill: locked in = the targets show
     } else { sw.shots = []; sw.guide = null; sw.reveal = false; sw.lock = false; }
   }
   function sweetCheck(grp, t) { if (grp === G.sweet && grp.hole && grp.hole.cleared) sweetEnd(true, t); }
@@ -637,10 +644,6 @@
   // clearing the black hole clears every shape below it
   function holeCleared(h, t) {
     for (const s of G.stacks.filter((s) => s !== h && s.y > h.y)) gClear(s, t);
-    // Phill: then the chord progression of the last few cleared shapes, on a sustained pad, one bar per chord
-    const prog = []; for (const c of G.clearLog.slice(-12)) if (!prog.length || prog[prog.length - 1] !== c) prog.push(c);
-    let chords = prog.slice(-4); if (chords.length < 2) chords = [0, 1, 2, 3].map((k) => (Math.max(0, G.chord) + k) % GPROG.length);
-    const bar = 4 * 60 / T.bpm; if (!T.muted) chords.forEach((ci, k) => padChord(gVoice(GPROG[ci], 1).concat(gVoice(GPROG[ci], 0)[0]), t + .15 + k * bar, bar * 1.05, .1));
   }
   // the black hole's pad: detuned saws through a soft low-pass, slow swell, long release. Same voice for the sucked-in blips.
   function padChord(notes, when, dur, peak) {
@@ -663,11 +666,6 @@
     const gr = g.createLinearGradient(0, y, 0, H); gr.addColorStop(0, rgba('#AC4FFB', on ? .55 : .25 + .2 * pulse)); gr.addColorStop(1, rgba('#AC4FFB', .05));
     g.fillStyle = gr; g.fillRect(sw.rx - w / 2, y, w, H - y);
     g.strokeStyle = rgba(on ? '#FDC626' : '#AC4FFB', .9); g.lineWidth = 2; g.strokeRect(sw.rx - w / 2, y + 1, w, H - y - 2);
-    // the guide marker: where to start aiming (Phill picked "guide marker, aim there to reveal")
-    if (sw.guide !== null && !sw.reveal) { const c = cannon(), a = sw.guide, r0 = 70, r1 = 110;
-      g.strokeStyle = rgba('#AC4FFB', .55 + .4 * pulse); g.lineWidth = 3; g.lineCap = 'round'; g.setLineDash([6, 8]);
-      g.beginPath(); g.moveTo(c.x + Math.cos(a) * r0, c.y + Math.sin(a) * r0); g.lineTo(c.x + Math.cos(a) * r1, c.y + Math.sin(a) * r1); g.stroke(); g.setLineDash([]);
-      g.beginPath(); g.arc(c.x + Math.cos(a) * (r1 + 10), c.y + Math.sin(a) * (r1 + 10), 6, 0, 7); g.stroke(); g.lineCap = 'butt'; }
   }
   function drawSweetSpot(t) {
     const sw = G.on && !G.over && G.sweet; if (!sw || !sw.reveal || !sw.shots.length) return;
@@ -774,7 +772,7 @@
           continue; }
         for (const st of G.stacks) { if (Math.abs(b.x - st.x) > st.R + 8 || Math.abs(b.y - st.y) > st.R + 8) continue;
           let hit = false; for (const [P, Q] of st.segs) hit = bounceSeg(b, st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]) || hit;
-          if (st.bh) { if (Math.hypot(b.x - st.x, b.y - st.y) < st.R * .85) { if (!T.muted && t - (st.lastPad || 0) > .14) { st.lastPad = t; padChord(st.notes, t + .01, .28, .06); } st.flash = t; gEnter(st, b, t); b.dead = true; break; } continue; }
+          if (st.bh) { if (Math.hypot(b.x - st.x, b.y - st.y) < st.R * .85) { st.flash = t; gEnter(st, b, t); b.dead = true; break; } continue; }
           if (st.bumper) { if (hit) gHit(st, b, t); continue; }
           if (inPoly(st, b.x, b.y)) {                                                      // got in through the opening
             if (b.out === st && t - b.tout < .6) { b.inside = st; b.tin = t; } else gEnter(st, b, t);   // bobbing back in right away doesn't count twice
