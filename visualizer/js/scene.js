@@ -9,9 +9,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { RGBShiftShader } from 'three/addons/shaders/RGBShiftShader.js';
-import { SPEC_BINS, F_MIN, F_MAX, gridPulse } from './audio.js?v=16';
-import { applyMaster, GRID_MULT, COPIES, copyView, TYPE_PRE } from './params.js?v=16';
-import { SideLayer } from './side.js?v=16';
+import { SPEC_BINS, F_MIN, F_MAX, gridPulse } from './audio.js?v=17';
+import { applyMaster, GRID_MULT, COPIES, copyView, TYPE_PRE } from './params.js?v=17';
+import { SideLayer } from './side.js?v=17';
 
 const NOISE = /* glsl */ `
 vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
