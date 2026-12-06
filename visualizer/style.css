@@ -297,8 +297,8 @@ body.mobile.split .hudcol { height: auto; max-height: min(70dvh, calc(100dvh - 8
 body.mobile:not(.split) #hudL { height: auto; max-height: 46dvh; }
 body.mobile.hudHidden #sheet { display: none !important; }
 body.mobile.split #hudL, body.mobile.split #hudR { height: auto; max-height: min(72dvh, calc(100dvh - 76px)); }
-.sechead { flex-wrap: nowrap; }
-.sechead b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.sechead { flex-wrap: wrap; row-gap: 6px; }
+.sechead b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 90px; }
 .sechead .btn { flex: none; white-space: nowrap; }
 .sechead .btn.small { min-width: 38px; justify-content: center; font-size: 15px; }
 body.mobile:not(.split) #toast { top: 118px; }
@@ -355,3 +355,16 @@ body.mobile .deskonly { display: none; }
 .tempotools .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .tempotools .lbl { font-size: 11px; opacity: .7; text-transform: uppercase; }
 .tempoinfo { font: 12px Consolas, monospace; opacity: .85; }
+
+/* looks: which one you're editing, what each one shows */
+.item .objs { grid-column: 1 / -2; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item > .btn:last-child { grid-column: -2 / -1; }
+.lookbadge { display: none; }
+body.mobile .lookbadge:not([hidden]) { display: inline-flex; position: fixed; right: 8px; z-index: 7; height: 34px; padding: 0 12px; font-size: 13px; background: rgba(255,211,77,.28); border-color: #ffd34d; }
+body.mobile.hudHidden .lookbadge, body.painting .lookbadge { display: none !important; }
+/* duplicate / delete under object tiles */
+.tilewrap { display: flex; flex-direction: column; gap: 4px; }
+.tilewrap .tile { flex: 1; }
+.tileacts { display: flex; gap: 4px; }
+.tileacts .btn { flex: 1; }
+.copyrow { gap: 6px; margin-bottom: 8px; }

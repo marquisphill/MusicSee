@@ -1,8 +1,8 @@
-import { Analyzer, F_MIN, F_MAX, detectTempo } from './audio.js?v=10';
-import { GROUPS, PARAMS, PRESETS, defaults, isLookParam } from './params.js?v=10';
-import { Stage } from './scene.js?v=10';
-import { Timeline } from './timeline.js?v=10';
-import * as Exp from './export.js?v=10';
+import { Analyzer, F_MIN, F_MAX, detectTempo } from './audio.js?v=11';
+import { GROUPS, PARAMS, PRESETS, defaults, isLookParam, addCopy, removeCopy, COPIES, COPYABLE, copyList, cloneId } from './params.js?v=11';
+import { Stage } from './scene.js?v=11';
+import { Timeline } from './timeline.js?v=11';
+import * as Exp from './export.js?v=11';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -229,9 +229,11 @@ const fromSlider = (p, x) => {
 function buildControls() {
   const root = $('#controls');
   root.innerHTML = '';
-  for (const g of GROUPS) {
-    if (g.hidden) continue;
+  for (const g of GROUPS) if (!g.hidden) root.appendChild(groupEl(g));
+}
+function groupEl(g) {
     const det = document.createElement('details');
+    det.dataset.group = g.id;
     det.className = 'group';
     det.open = !!g.open;
     const sum = document.createElement('summary');
@@ -240,12 +242,17 @@ function buildControls() {
     const body = document.createElement('div');
     body.className = 'body';
     if (g.hint) body.innerHTML = `<p class="ghint">${g.hint}</p>`;
+    if (COPYABLE.includes(g.copyOf || g.id)) {
+      const r = document.createElement('div'); r.className = 'row copyrow';
+      r.appendChild(btn('btn small', '⧉ Duplicate', () => duplicateObject(g), `Add another ${g.short} with its own settings`));
+      if (g.copyOf) r.appendChild(btn('btn small ghost', '🗑 Delete copy', (e) => deleteCopy(g, e.currentTarget), `Remove ${g.short} for good`));
+      body.appendChild(r);
+    }
     // no Move sliders: objects are moved only by dragging (pinch = size); the values still save and record
     for (const p of g.params) if (!/M[XY]$/.test(p.id)) body.appendChild(buildControl(p));
     det.appendChild(body);
-    root.appendChild(det);
     g._dot = sum.querySelector('.on-dot');
-  }
+    return det;
 }
 function buildControl(p) {
   const row = document.createElement('div');
@@ -432,7 +439,7 @@ $('#presetSel').addEventListener('change', (e) => {
   const v = e.target.value;
   if (!v) return;
   // a preset starts framed: camera orbit and spins lined up again
-  for (const g of ['camera', 'core', 'bars', 'tunnel', 'particles', 'scope', 'image', 'terrain']) stage.resetSpin(g);
+  for (const g of ['camera', 'core', 'bars', 'tunnel', 'particles', 'scope', 'image', 'terrain', ...Object.keys(COPIES)]) stage.resetSpin(g);
   if (v.startsWith('b:')) { const p = PRESETS[+v.slice(2)]; applyLook(p.params); toast(`Look: ${p.name}`); }
   else { const n = v.slice(2); applyLook(userPresets()[n]); toast(`Look: ${n}`); }
   e.target.value = '';
@@ -459,7 +466,7 @@ function addLookHere() {
   for (const id in PARAMS) if (isLookParam(id)) look[id] = cur[id] ?? state.base[id];
   const m = state.tl.addMarker(t, look);
   renderLooks(); updateEditing(); scheduleSave();
-  toast(`${m.name} starts at ${fmt(t, true)}. Changes you make now edit it.`);
+  toast(`${m.name} added at ${fmt(t, true)}. It starts as a copy of what was on screen; every change you make now goes into ${m.name} only.`);
 }
 function renderLooks() {
   const root = $('#lookList');
@@ -485,8 +492,17 @@ function renderLooks() {
       e.stopPropagation();
       if (m) { state.tl.removeMarker(m.id); renderLooks(); updateEditing(); scheduleSave(); } else seek(0);
     });
-    d.append(nameIn, tt, fade, x);
-    d.addEventListener('click', (e) => { if (e.target === d || e.target === tt) seek(t + 0.001); });
+    // which objects this look puts on screen
+    const look = m ? m.look : state.base;
+    const on = GROUPS.filter((g) => g.move).filter((g) => { const o = g.params.find((p) => p.id.endsWith('On')); return o && look[o.id]; }).map((g) => g.short);
+    const objs = document.createElement('small'); objs.className = 'objs';
+    objs.textContent = on.length ? 'On screen: ' + on.join(', ') : 'Nothing on screen';
+    const edit = document.createElement('button');
+    edit.className = 'btn small'; edit.textContent = 'Edit';
+    edit.title = 'Jump here so your changes edit this look';
+    edit.addEventListener('click', (e) => { e.stopPropagation(); seek(t + 0.001); updateEditing(); toast(`Editing ${m ? m.name : 'Start look'}. Changes you make now go into it.`); });
+    d.append(nameIn, tt, fade, x, objs, edit);
+    d.addEventListener('click', (e) => { if (e.target === d || e.target === tt || e.target === objs) seek(t + 0.001); });
     root.appendChild(d);
   };
   mk('Start look', 0, null);
@@ -517,6 +533,13 @@ function updateEditing() {
     (state.tl.markers.length ? ` · ${state.tl.markers.length + 1} looks` : '') +
     (auto ? ` · ${auto} controls with recorded moves` : '') +
     (state.recMoves ? ' · <b style="color:#ff3b4e">REC armed: moves record while playing</b>' : '');
+  const badge = document.getElementById('lookBadge');
+  if (badge) {
+    badge.hidden = !state.tl.markers.length || ui.hidden;
+    badge.innerHTML = `✎ Editing: <b>${m ? escapeHtml(m.name) : 'Start look'}</b>`;
+    const bar = $('#chips');
+    if (bar) badge.style.top = bar.getBoundingClientRect().bottom + 6 + 'px';
+  }
   const act = $$('#lookList .item');
   if (act.length) {
     const idx = m ? state.tl.markers.indexOf(m) + 1 : 0;
@@ -647,7 +670,7 @@ let saveTimer = null;
 function projectData() {
   return {
     app: 'musicsee-visualizer', v: 1, song: state.song ? state.song.name : null,
-    base: state.base, timeline: state.tl.toJSON(), aspect: state.aspect, paint: stage.getPaint(),
+    base: state.base, timeline: state.tl.toJSON(), aspect: state.aspect, paint: stage.getPaint(), copies: copyList(),
     inPt: state.inPt, outPt: state.outPt, export: exportSettings(),
   };
 }
@@ -658,6 +681,7 @@ function saveNow() {
   try { localStorage.setItem(key, JSON.stringify(projectData())); localStorage.setItem(LS + 'last', key); } catch {}
 }
 function applyProject(o) {
+  syncCopies(o.copies || []);
   const d = defaults();
   state.base = { ...d, ...(o.base || {}) };
   for (const id in PARAMS) if (PARAMS[id].pad) state.base[id] = false;
@@ -1002,6 +1026,7 @@ const startedMobile = mobileMQ.matches;
 const ui = { sel: null, open: false, obj: null, hidden: false, built: false, sheet: null, sig: '' };
 
 const OBJECTS = GROUPS.filter((g) => g.move);
+const refreshObjects = () => OBJECTS.splice(0, OBJECTS.length, ...GROUPS.filter((g) => g.move));
 const onIdOf = (g) => (g.params.find((p) => p.id.endsWith('On')) || {}).id;
 const isVisible = (g) => !!state.eff[onIdOf(g)];
 const OBJ_INFO = {
@@ -1025,6 +1050,7 @@ const COMMON = {
   image: ['imgSize', 'imgSpin', 'HZ', 'imgSrc', 'imgGrid', 'imgBeatSens', null, null, 'objGlow', 'imgOpacity'],
   title: ['titleSize', null, null, null, null, null, 'titleCol', null, null, 'titleOpacity'],
 };
+const commonOf = (g) => (g.copyOf ? COMMON[g.copyOf].map((id) => (id && id !== 'HZ' ? cloneId(id, g.copyOf, g.n) : id)) : COMMON[g.id] || []);
 const g$ = (id) => GROUPS.find((g) => g.id === id);
 const TOOLS = [
   { id: 'sound', short: 'Master sound', icon: '〰', tip: 'Master frequency range, sensitivity, beat', group: g$('sound') },
@@ -1103,6 +1129,10 @@ function buildMobile() {
   const pill = btn('chip ctlpill', '', () => { ui.open = !ui.open; updateTopBar(true); renderHud(); }, 'Show or hide the controls');
   pill.id = 'ctlPill'; pill.hidden = true;
   document.body.appendChild(pill);
+  // always shows which look your changes go into (once the song has more than one look)
+  const badge = btn('chip lookbadge', '', () => select('timeline'), 'Which look you are editing. Tap for looks.');
+  badge.id = 'lookBadge'; badge.hidden = true;
+  document.body.appendChild(badge);
   ui.built = true;
   updateTopBar(true);
 }
@@ -1128,7 +1158,8 @@ function openSheet(kind) {
       const paint = () => {
         const on = isVisible(g);
         t.classList.toggle('on', on);
-        t.innerHTML = `<b>${g.short}</b><small>${OBJ_INFO[g.id] || ''}</small><span class="state">${on ? '● On screen' : '○ Hidden'}</span>`;
+        const info = g.copyOf ? `Copy of ${g$(g.copyOf).short}, own settings` : OBJ_INFO[g.id] || '';
+        t.innerHTML = `<b>${g.short}</b><small>${info}</small><span class="state">${on ? '● On screen' : '○ Hidden'}</span>`;
       };
       paint();
       t.addEventListener('click', () => {
@@ -1138,10 +1169,19 @@ function openSheet(kind) {
         paint();
         renderHud();
       });
-      grid.appendChild(t);
+      if (COPYABLE.includes(g.copyOf || g.id)) {
+        const w = mk('div', 'tilewrap');
+        const acts = mk('div', 'tileacts');
+        acts.appendChild(btn('btn small', '⧉ Duplicate', () => { duplicateObject(g); openSheet('add'); }, `Another ${g.short} with its own settings`));
+        if (g.copyOf) acts.appendChild(btn('btn small ghost', '🗑 Delete', (e) => { if (deleteCopy(g, e.currentTarget)) openSheet('add'); }, `Delete ${g.short}`));
+        w.append(t, acts);
+        grid.appendChild(w);
+      } else grid.appendChild(t);
     }
     const done = btn('btn primary big1', 'Done', () => closeSheet());
-    body.append(p, grid, done);
+    const lk = activeMarker();
+    const where = mk('p', 'hint', `Changes here go into <b>${lk ? escapeHtml(lk.name) : 'Start look'}</b>. ⧉ Duplicate makes another copy of an object that has its own size, colours, Hears range, stem, beat and paint.`);
+    body.append(p, where, grid, done);
   } else if (kind === 'save') {
     title.textContent = 'Save';
     const song = state.song ? state.song.name : 'no song yet';
@@ -1469,7 +1509,8 @@ function drawScrub() {
 // ---------------- stems: separate tracks (kick, bass, hats...) that objects can listen to ----------------
 state.stems = [];
 const stemMap = () => { const m = {}; for (const s of state.stems) m[s.name] = s.analyzer; return m; };
-const STEM_IDS = Object.keys(PARAMS).filter((id) => PARAMS[id].stem);
+let STEM_IDS = Object.keys(PARAMS).filter((id) => PARAMS[id].stem);
+const recalcStemIds = () => { STEM_IDS = Object.keys(PARAMS).filter((id) => PARAMS[id].stem); };
 function resetAnalyzers() { state.analyzer.reset(); for (const s of state.stems) s.analyzer.reset(); }
 function stemNameOf(file) { return file.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim().slice(0, 40) || 'stem'; }
 function refreshStemOptions() {
@@ -1640,6 +1681,103 @@ function resetGroup(g) {
   toast(`${g.short || g.title} reset.`);
 }
 
+// ---------------- copies (Duplicate) ----------------
+// register a copy everywhere: its params, values in the base and every look, its controls and its 3D layer
+function registerCopy(type, n) {
+  const g = addCopy(type, n);
+  if (!g) return null;
+  for (const p of g.params) {
+    if (state.base[p.id] === undefined) state.base[p.id] = p.def;
+    if (state.eff[p.id] === undefined) state.eff[p.id] = p.def;
+    if (isLookParam(p.id)) for (const m of state.tl.markers) if (m.look[p.id] === undefined) m.look[p.id] = p.def;
+  }
+  stage.addCopy(g.id, type);
+  const root = $('#controls');
+  if (root && !root.querySelector(`details[data-group="${g.id}"]`)) {
+    const el = groupEl(g);
+    el.open = true;
+    const prev = GROUPS[GROUPS.indexOf(g) - 1];
+    const after = prev && root.querySelector(`details[data-group="${prev.id}"]`);
+    if (after) after.after(el); else root.appendChild(el);
+    if (document.body.classList.contains('mobile')) for (const p of g.params) if (ctlEls[p.id]) $('#parking').appendChild(ctlEls[p.id].row);
+  }
+  refreshObjects(); recalcStemIds(); refreshStemOptions();
+  return g;
+}
+function unregisterCopy(gid) {
+  const c = COPIES[gid];
+  if (!c) return;
+  for (const [, id] of c.map) {
+    if (ctlEls[id]) { ctlEls[id].row.remove(); delete ctlEls[id]; }
+    delete state.base[id]; delete state.eff[id]; delete state.override[id];
+    for (const m of state.tl.markers) delete m.look[id];
+    if (state.tl.lanes[id]) delete state.tl.lanes[id];
+  }
+  const el = document.querySelector(`#controls details[data-group="${gid}"]`);
+  if (el) el.remove();
+  delete hzBars[GROUPS.find((g) => g.id === gid)?.move];
+  stage.removeCopy(gid);
+  removeCopy(gid);
+  refreshObjects(); recalcStemIds(); refreshStemOptions();
+  if (ui.sel === gid) { ui.sel = null; ui.open = false; }
+  if (ui.obj === gid) ui.obj = null;
+}
+// make the copies match a saved project
+function syncCopies(list) {
+  const want = new Set(list.map((c) => c.type + c.n));
+  for (const gid of Object.keys(COPIES)) if (!want.has(gid)) unregisterCopy(gid);
+  for (const c of list) if (COPYABLE.includes(c.type) && !COPIES[c.type + c.n]) registerCopy(c.type, c.n);
+}
+function duplicateObject(src) {
+  const type = src.copyOf || src.id;
+  if (!COPYABLE.includes(type)) return null;
+  let n = 2;
+  while (GROUPS.some((x) => x.id === type + n)) n++;
+  const g = registerCopy(type, n);
+  if (!g) return null;
+  const from = (o) => (src.copyOf ? cloneId(o, type, src.n) : o);
+  const here = editTarget(g.params[0].id);
+  const looks = [state.base, ...state.tl.markers.map((m) => m.look)];
+  for (const [o, id] of COPIES[g.id].map) {
+    const sid = from(o);
+    if (!isLookParam(id)) { state.base[id] = state.base[sid] ?? PARAMS[id].def; continue; }
+    for (const L of looks) L[id] = L[sid] ?? state.base[sid] ?? PARAMS[id].def;
+  }
+  // the copy shows up only in the look being edited now, a little to the right of the original
+  const onId = g.params.find((p) => p.id.endsWith('On')).id, mx = g.move + 'MX';
+  for (const L of looks) { L[onId] = L === here; L[mx] = (L[from(o0(type) + 'MX')] || 0) + 1.5; }
+  // paint comes along too
+  const P = stage.getPaint();
+  const pre = (src.copyOf ? 'img' + src.n : 'img') + ':';
+  for (const k in P) {
+    if (type === 'image') { if (k.startsWith(pre)) P['img' + n + ':' + k.slice(pre.length)] = P[k]; }
+    else if (k === src.id) P[g.id] = P[k];
+  }
+  stage.setPaint(P);
+  state.override = {};
+  computeEff(now()); syncControls(true);
+  if (ui.built) { ui.sel = g.id; ui.obj = g.id; ui.open = false; renderHud(); }
+  scheduleSave();
+  toast(`${g.short} added${state.tl.markers.length ? ` to ${activeMarker() ? activeMarker().name : 'Start look'}` : ''}. It has its own settings; drag it where you want it.`);
+  return g;
+}
+const o0 = (type) => ({ core: 'core', bars: 'bars', tunnel: 'tun', particles: 'part', terrain: 'ter', scope: 'scope', image: 'img' })[type];
+// two taps to delete, so a stray tap can't throw a copy away
+function deleteCopy(g, el) {
+  if (el && el.dataset.armed !== '1') {
+    el.dataset.armed = '1'; const was = el.innerHTML; el.innerHTML = 'Tap again to delete';
+    setTimeout(() => { el.dataset.armed = ''; el.innerHTML = was; }, 3000);
+    return false;
+  }
+  const name = g.short;
+  unregisterCopy(g.id);
+  computeEff(now()); syncControls(true);
+  if (ui.built) { updateTopBar(true); renderHud(); }
+  scheduleSave();
+  toast(`${name} deleted.`);
+  return true;
+}
+
 function head(title, sub, buttons) {
   const h = mk('div', 'sechead');
   h.appendChild(mk('b', '', title + (sub ? ` <small>${sub}</small>` : '')));
@@ -1673,7 +1811,7 @@ function renderHud() {
 
   const g = OBJECTS.find((x) => x.id === sel);
   if (g) {
-    const common = COMMON[g.id] || [];
+    const common = commonOf(g);
     const cg = mk('div', 'secgrid common');
     common.forEach((id, i) => {
       const r = id === 'HZ' ? rangeBar(g) : id && rowOf(id);
@@ -1689,7 +1827,9 @@ function renderHud() {
     const hdr = head(g.short, '✥ drag', [
       btn('btn small', '⌖', () => recenter(g), 'Recenter: back to the middle, spin lined up'),
       btn('btn small ghost', '↺', () => resetGroup(g), `Reset every ${g.short} control`),
-      ...(PAINTABLE.includes(g.id) ? [btn('btn small paintbtn', '🖌', () => startPaint(g), `Paint ${g.short} with your finger`)] : []),
+      ...(PAINTABLE.includes(g.copyOf || g.id) ? [btn('btn small paintbtn', '🖌', () => startPaint(g), `Paint ${g.short} with your finger`)] : []),
+      ...(COPYABLE.includes(g.copyOf || g.id) ? [btn('btn small', '⧉', () => duplicateObject(g), `Duplicate: another ${g.short} with its own settings`)] : []),
+      ...(g.copyOf ? [btn('btn small ghost', '🗑', (e) => deleteCopy(g, e.currentTarget), `Delete ${g.short}`)] : []),
       btn('btn small ghost', 'Hide', () => setObjectVisible(g, false) || renderHud(), `Take ${g.short} off the screen`),
       closeBtn(),
     ]);
@@ -1861,5 +2001,5 @@ buildPresetSelect();
 restore('(no song)');
 refreshAll();
 requestAnimationFrame(frame);
-window.__viz = { state, stage, step, computeEff, loadSong, seek, play, pause, finalRender, setAspect };
+window.__viz = { state, stage, step, computeEff, loadSong, seek, play, pause, finalRender, setAspect, duplicateObject, deleteCopy, GROUPS, COPIES, saveNow };
 void F_MIN; void F_MAX;

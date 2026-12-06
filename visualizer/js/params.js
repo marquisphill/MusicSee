@@ -317,6 +317,64 @@ export function defaults() {
 
 export const isLookParam = (id) => PARAMS[id] && !PARAMS[id].global;
 
+// ---- copies (Duplicate): a second Core, a third Bars... each with its own full set of params ----
+// a copy's ids put its number after the group's prefix: coreSize -> core2Size, objWave -> obj2Wave
+export const TYPE_PRE = { core: ['core'], bars: ['bars'], tunnel: ['tun'], particles: ['part'], terrain: ['ter'], scope: ['scope'], image: ['img', 'obj'] };
+export const COPYABLE = Object.keys(TYPE_PRE);
+const SHARED = new Set(['imgData']); // every Picture copy shows the same picture
+const FLAT_ONLY = new Set(['imgPlace', 'imgShape', 'imgRing', 'imgRingCol']); // the flat badge can't be copied
+export function cloneId(id, type, n) {
+  if (SHARED.has(id)) return id;
+  for (const pre of TYPE_PRE[type] || []) if (id.startsWith(pre) && /[A-Z]/.test(id[pre.length] || '')) return pre + n + id.slice(pre.length);
+  return null;
+}
+export const COPIES = {}; // group id -> { type, n, map: [[originalId, copyId]] }
+export function addCopy(type, n) {
+  const gid = type + n;
+  if (COPIES[gid]) return GROUPS.find((g) => g.id === gid);
+  const src = GROUPS.find((g) => g.id === type);
+  if (!src || !TYPE_PRE[type]) return null;
+  const map = [];
+  const params = [];
+  for (const p of src.params) {
+    if (FLAT_ONLY.has(p.id) || SHARED.has(p.id)) continue;
+    const id = cloneId(p.id, type, n);
+    if (!id) continue;
+    const q = { ...p, id, group: gid };
+    if (p.options) q.options = p.options.slice();
+    if (id.endsWith('On')) q.def = false;
+    if (p.id === 'imgStyle') { q.options = p.options.filter((o) => o[0] !== 'flat'); q.def = 'relief'; }
+    params.push(q); map.push([p.id, id]);
+    PARAMS[id] = q;
+  }
+  const g = {
+    id: gid, short: `${src.short} ${n}`, title: `${src.title} ${n}`, move: TYPE_PRE[type][0] + n, size: cloneId(src.size, type, n),
+    hint: `A copy of ${src.short} with its own settings.`, type, n, copyOf: type, params,
+  };
+  // sits after the last object of the same kind
+  let at = GROUPS.findIndex((x) => x.id === type);
+  while (GROUPS[at + 1] && GROUPS[at + 1].copyOf === type) at++;
+  GROUPS.splice(at + 1, 0, g);
+  COPIES[gid] = { type, n, map };
+  return g;
+}
+export function removeCopy(gid) {
+  const c = COPIES[gid];
+  if (!c) return;
+  for (const [, id] of c.map) if (PARAMS[id] && PARAMS[id].group === gid) delete PARAMS[id];
+  const i = GROUPS.findIndex((g) => g.id === gid);
+  if (i >= 0) GROUPS.splice(i, 1);
+  delete COPIES[gid];
+}
+export const copyList = () => Object.keys(COPIES).map((gid) => ({ type: COPIES[gid].type, n: COPIES[gid].n }));
+// the params a copy's layer sees: its own values under the original names
+export function copyView(p, gid) {
+  const q = { ...p };
+  for (const [o, c] of COPIES[gid].map) q[o] = p[c];
+  if (COPIES[gid].type === 'image' && q.imgStyle === 'flat') q.imgStyle = 'relief';
+  return q;
+}
+
 // ---- value helpers ----
 function hexToRgb(h) {
   const n = parseInt(h.slice(1), 16);
