@@ -35,3 +35,8 @@
 .preset span { display: block; font-size: 12px; color: #e5cce8; margin-top: 2px; }
 .preset:active, .preset:hover { border-color: var(--pink); background: #fd80c31f; }
 .preset.ghost { background: transparent; }
+#gbar { position: fixed; top: 0; left: 0; right: 0; z-index: 3; display: flex; align-items: center; gap: 16px; padding: max(10px, env(safe-area-inset-top)) 14px 8px;
+  background: linear-gradient(#100122ee, #10012200); font-size: 14px; font-weight: 700; color: var(--cream); }
+#gbar b { color: var(--pink); font-size: 18px; }
+#gbar .pill { margin-left: auto; }
+.pill.game { background: var(--pink); color: #210d32; border-color: var(--pink); }
