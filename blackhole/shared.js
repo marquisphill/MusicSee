@@ -21,13 +21,13 @@
     drops: [ { chop: 8, len: 1 }, { chop: 20, len: 1 } ],
     levels: [
       { name: 'Level 1', element: 'dot',     build: { chop: 2,  len: 1 }, drop: 0, clean: { chop: 9,  len: 2 },
-        wavesToDrop: 5, burst: 120, bonus: 30, timer: 120, zoom: 1,   zoomTo: .8,
+        wavesToDrop: 5, burst: 600, bonus: 60, timer: 150, zoom: 1,   zoomTo: .8,
         decisions: [ { kind: 'yesno', afterWave: 1, correct: 'a' }, { kind: 'gostay', afterWave: 3, correct: 'a' } ] },
       { name: 'Level 2', element: 'dot',     build: { chop: 14, len: 1 }, drop: 1, clean: { chop: 21, len: 2 },
-        wavesToDrop: 5, burst: 200, bonus: 40, timer: 140, zoom: .8,  zoomTo: .62,
+        wavesToDrop: 5, burst: 900, bonus: 80, timer: 180, zoom: .8,  zoomTo: .62,
         decisions: [ { kind: 'lietruth', afterWave: 1, correct: 'b' }, { kind: 'playwork', afterWave: 3, correct: 'a' } ] },
       { name: 'Level 3', element: 'crystal', build: { chop: 4,  len: 1 }, drop: 0, clean: { chop: 9,  len: 2 },
-        wavesToDrop: 5, burst: 200, bonus: 40, timer: 150, zoom: .4,  zoomTo: .3, 
+        wavesToDrop: 5, burst: 900, bonus: 80, timer: 200, zoom: .4,  zoomTo: .3, 
         decisions: [ { kind: 'gostay', afterWave: 1, correct: 'b' }, { kind: 'yesno', afterWave: 3, correct: 'b' } ] },
     ],
   };

@@ -24,7 +24,7 @@ select { width: auto; }
 .tile i { position: absolute; left: 8px; right: 8px; bottom: 7px; height: 5px; border-radius: 4px; background: #ffffff14; overflow: hidden; }
 .tile i::after { content: ''; position: absolute; inset: 0; width: var(--e); background: linear-gradient(90deg, var(--blue), var(--violet), var(--pink)); }
 .tile.sel { border-color: var(--cream); box-shadow: 0 0 14px #fde8b966; } .tile.play { background: #2a0b4a; }
-.tile.drop::before { content: '★ Drop?'; position: absolute; top: 6px; right: 7px; font-size: 10px; font-weight: 800; color: var(--gold); }
+.tile.drop::before { content: '★ Storm?'; position: absolute; top: 6px; right: 7px; font-size: 10px; font-weight: 800; color: var(--gold); }
 .tile .tags { position: absolute; top: 24px; right: 6px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .tile .tags em { font-style: normal; font-size: 9px; font-weight: 800; padding: 0 5px; border-radius: 6px; background: var(--pink); color: #210d32; }
 .slot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 0; border-top: 1px solid #ffffff12; }

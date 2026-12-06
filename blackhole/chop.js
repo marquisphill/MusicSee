@@ -78,7 +78,7 @@
     for (let x = 0; x < w; x++) { let mn = 1, mx = -1; for (let i = x * step; i < (x + 1) * step && i < d.length; i += 4) { mn = Math.min(mn, d[i]); mx = Math.max(mx, d[i]); } g.fillRect(x, h / 2 + mn * h / 2, 1, Math.max(1, (mx - mn) * h / 2)); }
     for (let k = 0; k <= nChops(); k++) { const x = (cfg.offset + k * cs) / buffer.duration * w; g.fillStyle = k % 4 ? '#ffffff22' : '#ffffff55'; g.fillRect(x, 0, 1, h); }
   }
-  function tagsFor(k) { const t = []; cfg.drops.forEach((s, i) => { if (k >= s.chop && k < s.chop + s.len) t.push('Drop ' + (i + 1)); });
+  function tagsFor(k) { const t = []; cfg.drops.forEach((s, i) => { if (k >= s.chop && k < s.chop + s.len) t.push('Storm ' + (i + 1)); });
     cfg.levels.forEach((L, i) => { if (k >= L.build.chop && k < L.build.chop + L.build.len) t.push(`L${i + 1} loop`); if (k >= L.clean.chop && k < L.clean.chop + L.clean.len) t.push(`L${i + 1} clean`); }); return t; }
   function renderTiles() {
     if (!buffer) return; const box = $('tiles'); box.innerHTML = ''; const cs = chopSec(cfg);
@@ -103,15 +103,15 @@
   }
   function changed() { saveLocalConfig(cfg); drawWave(); renderTiles(); renderSlots(); }
   function renderSlots() {
-    const drops = $('drops'); drops.innerHTML = ''; cfg.drops.forEach((s, i) => drops.appendChild(slotRow(`Drop ${i + 1}`, s, 'drop' + i)));
+    const drops = $('drops'); drops.innerHTML = ''; cfg.drops.forEach((s, i) => drops.appendChild(slotRow(`Storm ${i + 1}`, s, 'drop' + i)));
     const lv = $('levels'); lv.innerHTML = '';
     cfg.levels.forEach((L, i) => {
       const box = document.createElement('div'); box.className = 'level';
       box.innerHTML = `<h3>${L.name} <span class="muted">${L.element === 'crystal' ? '(new neon black hole, crystals instead of dots)' : i === 0 ? '(starts with one dot)' : '(zoomed out, smaller dots)'}</span></h3>`;
       box.appendChild(slotRow('Loop while catching waves', L.build, 'b' + i));
       const dr = document.createElement('div'); dr.className = 'slot';
-      dr.innerHTML = `<span class="name">Drop</span><label><select class="d"><option value="0">Drop 1</option><option value="1">Drop 2</option></select></label>
-        <label>after wave <input type="number" min="2" max="12" class="w"></label><label>dots <input type="number" min="10" max="600" class="n"></label><label>+ per right answer <input type="number" min="0" max="200" class="bn"></label>
+      dr.innerHTML = `<span class="name">Storm</span><label><select class="d"><option value="0">Storm 1</option><option value="1">Storm 2</option></select></label>
+        <label>after wave <input type="number" min="2" max="12" class="w"></label><label>dots <input type="number" min="10" max="3000" class="n"></label><label>+ per right answer <input type="number" min="0" max="200" class="bn"></label>
         <label>timer (s) <input type="number" min="20" max="600" class="t"></label>`;
       const q = (s) => dr.querySelector(s); q('.d').value = L.drop; q('.w').value = L.wavesToDrop; q('.n').value = L.burst; q('.bn').value = L.bonus; q('.t').value = L.timer;
       q('.d').onchange = () => { L.drop = +q('.d').value; changed(); }; q('.w').onchange = () => { L.wavesToDrop = +q('.w').value; saveLocalConfig(cfg); };

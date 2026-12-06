@@ -29,9 +29,9 @@
     "len": 2
    },
    "wavesToDrop": 5,
-   "burst": 120,
-   "bonus": 30,
-   "timer": 120,
+   "burst": 600,
+   "bonus": 60,
+   "timer": 150,
    "zoom": 1,
    "zoomTo": 0.8,
    "decisions": [
@@ -60,9 +60,9 @@
     "len": 2
    },
    "wavesToDrop": 5,
-   "burst": 200,
-   "bonus": 40,
-   "timer": 140,
+   "burst": 900,
+   "bonus": 80,
+   "timer": 180,
    "zoom": 0.8,
    "zoomTo": 0.62,
    "decisions": [
@@ -91,9 +91,9 @@
     "len": 2
    },
    "wavesToDrop": 5,
-   "burst": 200,
-   "bonus": 40,
-   "timer": 150,
+   "burst": 900,
+   "bonus": 80,
+   "timer": 200,
    "zoom": 0.4,
    "zoomTo": 0.3,
    "decisions": [
