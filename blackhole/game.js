@@ -339,8 +339,16 @@
   }
   function gripPos(h = S.hole) { const sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z, [ox, oy] = gripOffset(sx, sy, h); return [sx + ox, sy + oy]; }
   const allHoles = () => S.hole2 ? [S.hole, S.hole2] : [S.hole];
+  // Trackpad steering (the ✥ button): put your thumb anywhere and the hole moves by how far you drag, a bit faster than the thumb.
+  const PAD_GAIN = 1.6;
+  let ctrl = 'grip'; try { ctrl = localStorage.getItem('bhd.ctrl') || 'grip'; } catch (e) {}
+  function setCtrl(m) { ctrl = m; try { localStorage.setItem('bhd.ctrl', m); } catch (e) {}
+    $('ctrlBtn').textContent = m === 'pad' ? '✥' : '◎'; $('ctrlBtn').title = m === 'pad' ? 'Trackpad steering: drag anywhere (tap for grip)' : 'Grip steering (tap for trackpad)';
+    $('handBtn').hidden = m === 'pad'; }
   cv.addEventListener('pointerdown', (e) => {
     if (!['build', 'dropwait', 'drop', 'clean'].includes(S.phase)) return;
+    if (ctrl === 'pad') { const h = allHoles().find((hh) => !hh.drag); if (!h) return;
+      h.drag = { id: e.pointerId, pad: true, lx: e.clientX, ly: e.clientY }; cv.setPointerCapture(e.pointerId); h.moved = true; return; }
     // two holes = two thumbs: each finger grabs the grip it lands on
     const h = allHoles().find((hh) => !hh.drag && Math.hypot(e.clientX - gripPos(hh)[0], e.clientY - gripPos(hh)[1]) <= GRIP_R + 22); if (!h) return;
     const [gx, gy] = gripPos(h);
@@ -349,6 +357,8 @@
   // While dragging, the grip stays under the finger and the hole sits wherever the arm puts it.
   // The arm's angle depends on the hole's position, so solve for it with a few quick refinement steps.
   cv.addEventListener('pointermove', (e) => { const h = allHoles().find((hh) => hh.drag && hh.drag.id === e.pointerId); if (!h) return;
+    if (h.drag.pad) { const { hx, hy } = bounds(), dx = (e.clientX - h.drag.lx) * PAD_GAIN / cam.z, dy = (e.clientY - h.drag.ly) * PAD_GAIN / cam.z;
+      h.drag.lx = e.clientX; h.drag.ly = e.clientY; h.x = Math.max(-hx, Math.min(hx, h.x + dx)); h.y = Math.max(-hy, Math.min(hy, h.y + dy)); return; }
     const fx = e.clientX - h.drag.gx, fy = e.clientY - h.drag.gy; let sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z;
     for (let i = 0; i < 8; i++) { const [ox, oy] = gripOffset(sx, sy, h); sx = sx + ((fx - ox) - sx) * .7; sy = sy + ((fy - oy) - sy) * .7; }
     const [wx, wy] = toWorld(sx, sy), { hx, hy } = bounds();
@@ -596,6 +606,7 @@
   }
   // The grip: a small neon circle tied to the hole by a thin line. Drawn in screen pixels so it stays finger-sized at every zoom.
   function drawGrip(now, pulse, h) {
+    if (ctrl === 'pad') return;
     if (h.a <= .01 || !['build', 'dropwait', 'drop', 'clean'].includes(S.phase)) return;
     const [gx, gy] = gripPos(h), sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z, held = !!h.drag, ux = (gx - sx) / Math.hypot(gx - sx, gy - sy), uy = (gy - sy) / Math.hypot(gx - sx, gy - sy);
     g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'lighter';
@@ -708,6 +719,7 @@
     if (S.phase === 'done') { music.stopAll(); S.totalReleased = 0; S.dust = []; S.hole2 = null; S.hole.side = null; S.hole.neon = false; S.hole.x = S.hole.y = 0; zoomTo(cfg.levels[0].zoom, 1.2); startLevel(0, { center: true }); music.start(ctx.currentTime + .08); return; }
     S.totalReleased -= S.released; zoomTo(S.lv.zoom, .8); startLevel(S.L, { sub: 'Try again' });
   };
+  setCtrl(ctrl); $('ctrlBtn').onclick = () => setCtrl(ctrl === 'pad' ? 'grip' : 'pad');
   setHand(hand); $('handBtn').onclick = () => setHand(hand === 'right' ? 'left' : 'right');
   $('muteBtn').onclick = () => { muted = !muted; if (master) master.gain.value = muted ? 0 : 1; $('muteBtn').setAttribute('aria-pressed', muted); };
 

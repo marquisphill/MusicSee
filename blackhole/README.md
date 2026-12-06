@@ -83,3 +83,12 @@ The files are placeholder plucks. Replace one with your own sound, recorded at t
 **Two spotlights, two shapes (only with `TWO_HOLES = true`):** once the second black hole is in play, the left spotlight (the second hole's) gets its own target shape, announced in the centre and shown on the HUD as "catch ▲ yellow + ■ blue". Each hole only eats its own shape, so two melodies play at once. The song version (index.html) keeps one shape for both spotlights.
 
 **Ring chords:** while the thumb ring around the spotlight exists (12+ ring dots), `sounds/ring-chords.wav` loops: C - Am - F - G, one bar each, 4 bars at 175 BPM. It starts on the next bar of the silent grid, gets louder as the ring gets denser, and fades out when the ring pours into the spotlight. Replace the file with your own loop (any length; 4 bars at 175 BPM keeps it on the grid).
+
+## Steering modes (both versions)
+
+The small button beside R/L switches how you steer:
+
+- **◎ Grip** (default): the swinging grip circle beside the hole.
+- **✥ Trackpad:** put your thumb anywhere on the screen and the hole moves by how far you drag, 1.6× your thumb's movement (`PAD_GAIN` in game.js), like a laptop trackpad. Nothing covers the hole and every direction is equally easy to reach. The R/L button hides in this mode.
+
+The choice is remembered on the device.
