@@ -341,8 +341,8 @@
   const allHoles = () => S.hole2 ? [S.hole, S.hole2] : [S.hole];
   // Trackpad steering (the ✥ button): put your thumb anywhere and the hole moves by how far you drag, a bit faster than the thumb.
   const PAD_GAIN = 1.6;
-  let ctrl = 'grip'; try { ctrl = localStorage.getItem('bhd.ctrl') || 'grip'; } catch (e) {}
-  function setCtrl(m) { ctrl = m; try { localStorage.setItem('bhd.ctrl', m); } catch (e) {}
+  let ctrl = 'pad'; try { ctrl = localStorage.getItem('bhd.steer') || 'pad'; } catch (e) {}   // Phill picked trackpad as the default
+  function setCtrl(m) { ctrl = m; try { localStorage.setItem('bhd.steer', m); } catch (e) {}
     $('ctrlBtn').textContent = m === 'pad' ? '✥' : '◎'; $('ctrlBtn').title = m === 'pad' ? 'Trackpad steering: drag anywhere (tap for grip)' : 'Grip steering (tap for trackpad)';
     $('handBtn').hidden = m === 'pad'; }
   cv.addEventListener('pointerdown', (e) => {
@@ -713,6 +713,7 @@
     S.hole.x = 0; S.hole.y = 0; cam.z = cam.from = cam.to = cfg.levels[first].zoom;
     if (cfg.levels[first].element === 'crystal') S.hole.neon = true;
     startLevel(first, { instant: true, center: true }); S.lastT = clock(); music.start(ctx.currentTime + .08);
+    if (ctrl === 'pad') toast('Drag anywhere to steer the hole');
   };
   $('panelBtn').onclick = () => {
     $('panel').hidden = true; S.dots = []; S.sucked = []; S.streams = []; S.shards = [];
