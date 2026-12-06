@@ -255,6 +255,7 @@ export const GROUPS = [
       R('mapSpikes', 'Spikes (how many beats make one)', 0, 1, 0.01, 0.6),
       R('mapSpikeH', 'Spike height', 0.1, 2, 0.01, 0.8),
       R('mapNow', 'Where the sound turns solid', 0.3, 0.95, 0.01, 0.66),
+      T('mapSplit', 'Show the dotted split line', true),
       S('mapStyle', 'Ground style', [['solid', 'Solid'], ['blocks', 'Pixel blocks'], ['line', 'Outline only']], 'solid'),
       R('mapBlock', 'Block size', 4, 40, 1, 14),
       R('mapWaveAmp', 'Live wave size', 0, 2, 0.01, 1),
