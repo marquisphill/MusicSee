@@ -183,6 +183,8 @@ export const GROUPS = [
       R('imgRing', 'Glow ring', 0, 3, 0.01, 1),
       C('imgRingCol', 'Ring colour', '#ff2bd6'),
       R('imgOpacity', 'Opacity (flat and 3D)', 0, 1, 0.01, 1),
+      R('imgZ', 'Back ↔ front', -12, 8, 0.01, 0),
+      T('imgInRing', 'Other objects can pass in front', true),
       S('objFace', '3D: facing', [['camera', 'Always faces you'], ['world', 'Stays in the scene (camera moves round it)']], 'camera'),
       R('objDetail', '3D: detail', 40, 400, 1, 220),
       S('objKey', '3D: drop background', [['none', 'Keep everything (exact copy)'], ['black', 'Drop black'], ['white', 'Drop white']], 'none'),

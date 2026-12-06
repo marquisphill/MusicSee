@@ -7,6 +7,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { AfterimagePass } from 'three/addons/postprocessing/AfterimagePass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { RGBShiftShader } from 'three/addons/shaders/RGBShiftShader.js';
 import { SPEC_BINS, F_MIN, F_MAX } from './audio.js?v=9';
 import { applyMaster } from './params.js?v=9';
@@ -929,6 +930,33 @@ class TitleLayer {
   }
 }
 
+// ---------------- picture pass ----------------
+// The picture is drawn after tone mapping so its colours stay exact. To let it sit inside the bars ring,
+// the bars and the core first write their depth (no colour), so the parts of them in front of the picture cover it.
+class ObjPass extends Pass {
+  constructor(stage) {
+    super();
+    this.stage = stage;
+    this.needsSwap = false;
+    this.depthMat = new THREE.MeshBasicMaterial({ colorWrite: false });
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    const st = this.stage, cam = st.camera;
+    renderer.setRenderTarget(this.renderToScreen ? null : readBuffer);
+    const ac = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    if (st.ringDepth) {
+      const sc = st.scene, bg = sc.background, fog = sc.fog, mask = cam.layers.mask;
+      sc.background = null; sc.fog = null; sc.overrideMaterial = this.depthMat; cam.layers.set(2);
+      renderer.render(sc, cam);
+      sc.background = bg; sc.fog = fog; sc.overrideMaterial = null; cam.layers.mask = mask;
+    }
+    renderer.render(st.objScene, cam);
+    renderer.autoClear = ac;
+  }
+}
+
 // ---------------- Stage ----------------
 export class Stage {
   constructor(canvas) {
@@ -940,7 +968,7 @@ export class Stage {
     this.camera = new THREE.PerspectiveCamera(55, 16 / 9, 0.05, 600);
     this.scene.add(this.camera);
 
-    this.paint = {}; this.paintVer = 1;
+    this.paint = {}; this.paintVer = 1; this._fwd = new THREE.Vector3();
     const specTex = () => {
       const d = new Float32Array(SPEC_BINS);
       const tx = new THREE.DataTexture(d, SPEC_BINS, 1, THREE.RedFormat, THREE.FloatType);
@@ -982,9 +1010,9 @@ export class Stage {
     this.afterimage = new AfterimagePass(0.8);
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 1, 0.5, 0.1);
     this.tonePass = new ShaderPass(ToneShader);
-    this.objPass = new RenderPass(this.objScene, this.camera);
-    this.objPass.clear = false;
-    this.objPass.clearDepth = true;
+    this.objPass = new ObjPass(this);
+    // everything the picture can hide behind
+    for (const m of [this.bars.boxes, this.bars.orbs, this.core.mesh, this.tunnel.group, this.terrain.lines, this.scope.group]) if (m) m.traverse((o) => o.layers.enable(2));
     this.overlayPass = new RenderPass(this.overlayScene, this.overlayCam);
     this.overlayPass.clear = false;
     this.outputPass = new OutputPass();
@@ -1012,6 +1040,7 @@ export class Stage {
 
   update(t, dt, a, p) {
     p = applyMaster(p);
+    this.ringDepth = p.imgInRing !== false && (p.barsOn || p.coreOn || p.tunOn || p.terOn || p.scopeOn);
     const px = this.renderer.getDrawingBufferSize(this._v2 || (this._v2 = new THREE.Vector2())).y;
     this.core.uniforms.uPx.value = px;
     this.particles.uniforms.uPx.value = px;
@@ -1050,6 +1079,7 @@ export class Stage {
     for (const pre in this.movers) {
       this.movers[pre].position.copy(this._right).multiplyScalar(p[pre + 'MX'] || 0).addScaledVector(this._up, p[pre + 'MY'] || 0);
       this.movers[pre].scale.setScalar(p.allSize ?? 1);
+      if (pre === 'img' && p.imgZ) this.movers.img.position.addScaledVector(this._fwd.copy(cam.position).normalize(), p.imgZ);
     }
     this.tunnel.group.rotation.y = this.orbit; // keep the tunnel pointing at the camera
     this.tunnel.update(dt, aTun, p, aTun.bands.beat, dist);

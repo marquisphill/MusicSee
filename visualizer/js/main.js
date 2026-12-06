@@ -1057,10 +1057,12 @@ function buildMobile() {
   master.id = 'masterBtn';
   const scrubB = btn('chip icon', '⏱', () => toggleScrub(), 'Song position: drag to jump anywhere');
   scrubB.id = 'scrubBtn';
+  const saveB = btn('chip icon', '💾', () => openSheet('save'), 'Save');
+  saveB.id = 'saveBtn';
   const allB = btn('chip icon', '◇', () => select('master'), 'All objects: master move, size, spin, glow, tint');
   allB.id = 'allBtn';
   const hide = $('#hudHideBtn'); hide.className = 'chip icon'; hide.innerHTML = '👁'; hide.title = 'Hide HUD: only the visual';
-  tools.append(master, allB, songB, scrubB, play, toolB, hide);
+  tools.append(master, allB, songB, scrubB, saveB, play, toolB, hide);
   bar.append(add, tools, objs);
 
   // pop-up sheet
@@ -1127,6 +1129,25 @@ function openSheet(kind) {
     }
     const done = btn('btn primary big1', 'Done', () => closeSheet());
     body.append(p, grid, done);
+  } else if (kind === 'save') {
+    title.textContent = 'Save';
+    const song = state.song ? state.song.name : 'no song yet';
+    saveNow();
+    const info = mk('p', 'hint', `Everything you change is kept for <b>${escapeHtml(song)}</b> on this phone and comes back when you load this song again. Saved just now.`);
+    const now1 = btn('btn primary big1', '💾 Save now', () => { saveNow(); toast('Saved.'); closeSheet(); });
+    const nameRow = mk('div', 'row');
+    const name = mk('input'); name.placeholder = 'Name this look…'; name.maxLength = 40; name.className = 'grow';
+    const asPreset = btn('btn big1', '★ Save as preset', () => {
+      if (!name.value.trim()) { toast('Type a name first.'); name.focus(); return; }
+      $('#presetName').value = name.value.trim(); $('#presetSave').click(); toast(`Saved preset “${name.value.trim()}”. Find it under ⚙ › Presets.`); closeSheet();
+    });
+    nameRow.append(name, asPreset);
+    const fileRow = mk('div', 'row');
+    fileRow.append(btn('btn big1', '⤓ Download project file', () => $('#saveProj').click()), btn('btn big1', '⤒ Open project file', () => $('#openProj').click()));
+    const box = mk('div', 'songsheet');
+    box.append(info, now1, mk('p', 'hint', 'A preset keeps this look so you can use it on any song.'), nameRow,
+      mk('p', 'hint', 'A project file holds this song\'s looks, moves and paint, to back it up or move it to another device.'), fileRow);
+    body.append(box);
   } else if (kind === 'tools') {
     title.textContent = 'Scene and tools';
     const list = mk('div', 'tiles');

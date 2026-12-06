@@ -346,3 +346,4 @@ body.mobile:not(.split) #toast { top: 236px; }
 body.mobile.split.scrubOpen #scrub { top: calc(110px + env(safe-area-inset-top)); }
 body.mobile.split #toast { top: 112px; }
 .chip.obj.on { background: rgba(0,229,255,.4); border-color: var(--accent2); }
+.songsheet .row input.grow { flex: 1; min-width: 0; min-height: 46px; font-size: 15px; }
