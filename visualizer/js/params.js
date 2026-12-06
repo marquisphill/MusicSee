@@ -20,7 +20,8 @@ export const GROUPS = [
     id: 'project', short: 'Category', title: 'Project category',
     hint: 'Each category has its own set of objects. Default = the 3D objects. Side scroller = a 2D game map and a player.',
     params: [
-      S('category', 'Category', [['default', 'Default (3D objects)'], ['side', 'Side scroller (game map + player)']], 'default', { global: true }),
+      S('category', 'Category', [['default', 'Default (3D objects)'], ['side', 'Side scroller (game map + player)'], ['piano', 'Piano roll (terrain + MIDI note lanes)']], 'default', { global: true }),
+      R('midiOffset', 'MIDI timing nudge (seconds)', -2, 2, 0.001, 0, { global: true }),
     ],
   },
   {
@@ -237,7 +238,7 @@ export const GROUPS = [
     ],
   },
   {
-    id: 'map', short: 'Game map', move: 'map', size: 'mapSize', title: 'Game map', cat: 'side', screen: true,
+    id: 'map', short: 'Terrain', move: 'map', size: 'mapSize', title: 'Terrain (game map)', cat: 'side', cats: ['side', 'piano'], screen: true,
     hint: 'The song builds a 2D level: the live waveform on the right turns solid at the line and scrolls off to the left. Beats become spikes.',
     params: [
       T('mapOn', 'Show', true),
@@ -289,6 +290,30 @@ export const GROUPS = [
       C('plCol', 'Colour', '#ffd34d'),
       C('plCol2', 'Eyes / trail', '#ffffff'),
       R('plGlow', 'Glow', 0, 3, 0.01, 1),
+    ],
+  },
+  {
+    id: 'roll', short: 'Piano roll', move: 'roll', size: 'rollSize', title: 'Piano roll', cat: 'piano', screen: true,
+    hint: 'Shows the notes of a MIDI file as a scrolling piano roll. Notes light up as they cross the line. ⧉ Duplicate for another lane (one per MIDI file).',
+    params: [
+      T('rollOn', 'Show', true),
+      R('rollMX', 'Move ↔', -2, 2, 0.01, 0),
+      R('rollMY', 'Move ↕', -2, 2, 0.01, 0),
+      S('rollMidi', 'Plays MIDI', [['', 'No MIDI yet']], '', { global: true, midi: true }),
+      R('rollSize', 'Lane height', 0.2, 3, 0.01, 1),
+      T('rollFit', 'Fit to the notes this part uses', true),
+      R('rollLo', 'Lowest note (when not fitted)', 0, 127, 1, 36),
+      R('rollHi', 'Highest note (when not fitted)', 0, 127, 1, 84),
+      S('rollStyle', 'Notes look like', [['bars', 'Bars'], ['round', 'Rounded'], ['dots', 'Dots'], ['line', 'Outlines']], 'round'),
+      R('rollPop', 'Pop when played', 0, 1, 0.01, 0.6),
+      R('rollPast', 'Played notes fade to', 0, 1, 0.01, 0.35),
+      T('rollKeys', 'Piano keys on the left', false),
+      T('rollGridOn', 'Beat lines', false),
+      T('rollLabel', 'Show the part name', true),
+      T('rollVel', 'Louder notes are brighter', true),
+      C('rollColA', 'Note colour', '#3d9bff'),
+      C('rollColB', 'Playing colour', '#ffffff'),
+      R('rollGlow', 'Glow', 0, 3, 0.01, 1),
     ],
   },
   {
@@ -381,7 +406,7 @@ export const isLookParam = (id) => PARAMS[id] && !PARAMS[id].global;
 
 // ---- copies (Duplicate): a second Core, a third Bars... each with its own full set of params ----
 // a copy's ids put its number after the group's prefix: coreSize -> core2Size, objWave -> obj2Wave
-export const TYPE_PRE = { core: ['core'], bars: ['bars'], tunnel: ['tun'], particles: ['part'], terrain: ['ter'], scope: ['scope'], image: ['img', 'obj'] };
+export const TYPE_PRE = { core: ['core'], bars: ['bars'], tunnel: ['tun'], particles: ['part'], terrain: ['ter'], scope: ['scope'], image: ['img', 'obj'], roll: ['roll'] };
 export const COPYABLE = Object.keys(TYPE_PRE);
 const SHARED = new Set(['imgData']); // every Picture copy shows the same picture
 const FLAT_ONLY = new Set(['imgPlace', 'imgShape', 'imgRing', 'imgRingCol']); // the flat badge can't be copied
@@ -412,6 +437,7 @@ export function addCopy(type, n) {
   const g = {
     id: gid, short: `${src.short} ${n}`, title: `${src.title} ${n}`, move: TYPE_PRE[type][0] + n, size: cloneId(src.size, type, n),
     hint: `A copy of ${src.short} with its own settings.`, type, n, copyOf: type, params,
+    screen: src.screen, cat: src.cat, cats: src.cats,
   };
   // sits after the last object of the same kind
   let at = GROUPS.findIndex((x) => x.id === type);
@@ -447,8 +473,8 @@ function rgbToHex([r, g, b]) {
 }
 // the "All objects" master controls, applied on top of every object's own values
 const M_SPIN = ['coreSpin', 'barsSpin', 'tunSpin', 'partSwirl', 'scopeSpin', 'imgSpin', 'terSpin'];
-const M_GLOW = ['coreGlow', 'barsGlow', 'tunGlow', 'partGlow', 'terGlow', 'scopeGlow', 'objGlow', 'mapGlow', 'plGlow'];
-const M_COL = ['coreColA', 'coreColB', 'barsColA', 'barsColB', 'tunColA', 'tunColB', 'partColA', 'partColB', 'terColA', 'terColB', 'scopeCol', 'titleCol', 'imgRingCol', 'mapColB', 'mapWaveCol', 'plCol'];
+const M_GLOW = ['coreGlow', 'barsGlow', 'tunGlow', 'partGlow', 'terGlow', 'scopeGlow', 'objGlow', 'mapGlow', 'plGlow', 'rollGlow'];
+const M_COL = ['coreColA', 'coreColB', 'barsColA', 'barsColB', 'tunColA', 'tunColB', 'partColA', 'partColB', 'terColA', 'terColB', 'scopeCol', 'titleCol', 'imgRingCol', 'mapColB', 'mapWaveCol', 'plCol', 'rollColA'];
 const M_MOVE = ['core', 'bars', 'tun', 'part', 'ter', 'scope', 'img'];
 export function applyMaster(p) {
   const mx = p.allMX || 0, my = p.allMY || 0, sz = p.allSize ?? 1, sp = p.allStill ? 0 : p.allSpin ?? 1, gl = p.allGlow ?? 1, ta = p.allTintAmt || 0;
