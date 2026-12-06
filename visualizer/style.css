@@ -328,7 +328,7 @@ body.painting #brushRing { position: fixed; z-index: 8; pointer-events: none; bo
 body.mobile.scrubOpen #scrub { display: block; position: fixed; z-index: 7; left: 50%; transform: translateX(-50%); top: calc(64px + env(safe-area-inset-top));
   width: min(520px, calc(100% - 16px)); padding: 8px 10px 10px; border-radius: 14px; background: rgba(0,0,0,.6); border: 1px solid rgba(255,255,255,.2);
   color: var(--text); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); text-shadow: 0 1px 3px #000; }
-body.mobile:not(.split).scrubOpen #scrub { top: calc(168px + env(safe-area-inset-top)); }
+body.mobile:not(.split).scrubOpen #scrub { top: calc(214px + env(safe-area-inset-top)); }
 body.mobile.hudHidden #scrub, body.painting #scrub { display: none !important; }
 #scrub .srow { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 #scrub .grow { flex: 1; }
@@ -339,7 +339,10 @@ body.mobile.hudHidden.scrubPinned.scrubOpen #scrub { display: block !important; 
 .ctl .dir { background: rgba(0,0,0,.3); border: 1px solid rgba(255,255,255,.3); color: var(--text); border-radius: 12px; font: 600 11px inherit; font-family: inherit; padding: 2px 8px; cursor: pointer; }
 body.mobile .ctl .dir { min-height: 30px; min-width: 58px; font-size: 12px; }
 #ctlPill { display: none; }
-body.mobile #ctlPill:not([hidden]) { display: inline-flex; position: fixed; z-index: 6; left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom)); height: 46px; padding: 0 20px; font-size: 15px; }
+body.mobile #ctlPill:not([hidden]) { display: inline-flex; position: fixed; z-index: 7; height: 38px; padding: 0 14px; font-size: 13px; white-space: nowrap; }
 body.mobile.hudHidden #ctlPill, body.painting #ctlPill { display: none !important; }
 .chip.obj.open { background: rgba(0,229,255,.55); }
-body.mobile:not(.split) #toast { top: 196px; }
+body.mobile:not(.split) #toast { top: 236px; }
+body.mobile.split.scrubOpen #scrub { top: calc(110px + env(safe-area-inset-top)); }
+body.mobile.split #toast { top: 112px; }
+.chip.obj.on { background: rgba(0,229,255,.4); border-color: var(--accent2); }

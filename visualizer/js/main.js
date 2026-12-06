@@ -1046,6 +1046,7 @@ function buildMobile() {
   const add = btn('chip addchip', '<b>＋</b> Add / Hide', () => openSheet('add'), 'Choose which objects are on screen');
   add.id = 'addBtn';
   const objs = mk('div'); objs.id = 'objChips';
+  objs.addEventListener('scroll', () => placePill());
   const tools = mk('div'); tools.id = 'topTools';
   const songB = btn('chip icon', '♪', () => openSheet('song'), 'Song: add, replace, play again');
   songB.id = 'songBtn';
@@ -1084,7 +1085,7 @@ function buildMobile() {
   park.appendChild(song);
   restart.addEventListener('click', () => closeSheet());
 
-  const pill = btn('chip ctlpill', '', () => { ui.open = true; updateTopBar(true); renderHud(); }, 'Show the controls');
+  const pill = btn('chip ctlpill', '', () => { ui.open = !ui.open; updateTopBar(true); renderHud(); }, 'Show or hide the controls');
   pill.id = 'ctlPill'; pill.hidden = true;
   document.body.appendChild(pill);
   ui.built = true;
@@ -1165,7 +1166,7 @@ function select(id) {
     else { ui.sel = id; ui.open = false; }
     ui.obj = id;
     const g = OBJECTS.find((x) => x.id === id);
-    if (!ui.open) toast(`${g.short}: drag to move, pinch to resize. Tap ${g.short} again for its controls.`);
+    if (!ui.open) toast(`${g.short}: drag to move, pinch to resize. Tap Controls under it for its sliders.`);
   } else if (ui.sel === id) { ui.sel = ui.obj || null; ui.open = false; }
   else { ui.sel = id; ui.open = true; }
   updateTopBar(true);
@@ -1178,6 +1179,18 @@ function closeControls() {
   renderHud();
 }
 
+// the Controls toggle hangs right under the picked object's button
+function placePill() {
+  const pill = $('#ctlPill');
+  if (!pill || pill.hidden) return;
+  const chip = $('#objChips .chip.on');
+  if (!chip) { pill.style.visibility = 'hidden'; return; }
+  const r = chip.getBoundingClientRect(), w = pill.offsetWidth || 120;
+  const left = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2));
+  pill.style.visibility = r.right < 0 || r.left > window.innerWidth ? 'hidden' : 'visible';
+  pill.style.left = left + 'px';
+  pill.style.top = r.bottom + 6 + 'px';
+}
 function updateTopBar(force) {
   if (!ui.built) return;
   const vis = OBJECTS.filter(isVisible);
@@ -1191,6 +1204,7 @@ function updateTopBar(force) {
     box.appendChild(c);
   }
   if (!vis.length) box.appendChild(mk('span', 'nochips', 'Nothing on screen. Tap ＋ Add.'));
+  requestAnimationFrame(placePill);
   $('#toolsBtn').classList.toggle('on', isTool(ui.sel) && ui.sel !== 'sound' && ui.sel !== 'master');
   $('#allBtn').classList.toggle('on', ui.sel === 'master');
   $('#masterBtn').classList.toggle('on', ui.sel === 'sound');
@@ -1456,8 +1470,9 @@ function renderHud() {
   document.body.classList.toggle('hasSel', !!sel && !!ui.open);
   const pill = $('#ctlPill');
   const selObj = OBJECTS.find((x) => x.id === sel);
-  pill.hidden = !(selObj && !ui.open);
-  if (selObj) pill.innerHTML = `▴ ${selObj.short} controls`;
+  pill.hidden = !selObj;
+  if (selObj) { pill.innerHTML = ui.open ? '▴ Hide controls' : '▾ Controls'; pill.classList.toggle('on', !!ui.open); }
+  placePill();
   document.body.classList.remove('soloL');
   if (!sel || !ui.open) { updateTopBar(true); return; }
 
@@ -1553,7 +1568,7 @@ function applyMobile() {
     let pin = false; try { pin = !!localStorage.getItem(LS + 'scrubPin'); } catch {}
     if (pin) { toggleScrub(true); setScrubPin(true); }
     renderHud();
-    window.addEventListener('resize', () => { renderHud(); });
+    window.addEventListener('resize', () => { renderHud(); placePill(); });
   }
   layout();
 }
