@@ -359,6 +359,18 @@ export function blendValue(id, a, b, k) {
 // ---- built-in looks ----
 const P = (name, vibe, o) => ({ name, vibe, params: o });
 export const PRESETS = [
+  P('★ Low · Mid · High', 'Three objects, three bands: core = lows (kick, sub, bass), bars ring = mids (snare, vocals, synths), sparkles = highs (hats, air)', {
+    smooth: 0.45, gain: 2, tilt: 3, beatSens: 0.5,
+    coreOn: true, coreShape: 'sphere', coreMode: 'solid', coreSize: 0.95, coreSpikes: 0.9, coreSpec: 0.25, coreNoise: 1.4, coreFlow: 0.6,
+    coreFLo: 30, coreFHi: 180, coreBeatSens: 0.6, coreBeat: 0.4, coreColA: '#2a0006', coreColB: '#ff3b30', coreGlow: 0.9, coreSpin: 0.1,
+    barsOn: true, barsMorph: 1, barsCount: 144, barsRadius: 2.4, barsHeight: 1.0, barsWidth: 0.5, barsOut: 0, barsTilt: 14, barsY: 0, barsSpin: 0.06,
+    barsFLo: 250, barsFHi: 4000, barsBeatSens: 0.5, barsColA: '#0a6b3a', barsColB: '#3dff9a', barsGlow: 0.6, barsStyle: 'box', barsMirror: false,
+    partOn: true, partShape: 'shell', partSpread: 4.2, partCount: 9000, partSize: 2.2, partExplode: 1.2, partSwirl: 0.12, partDrive: 'all',
+    partFLo: 5000, partFHi: 16000, partBeatSens: 0.45, partColA: '#4f8cff', partColB: '#d8ecff', partGlow: 1.8,
+    tunOn: false, terOn: false, scopeOn: false, imgOn: false,
+    bgCol: '#020205', bloom: 0.55, bloomThresh: 0.45, bloomReact: 0.4, trails: 0.25, vignette: 0.45, hueDrift: 0, hueBeat: 0, rgb: 0, rgbBeat: 0,
+    camDist: 8.5, camHeight: 1.4, camOrbit: 0.03, camOrbitReact: 0, camPunch: 0.05, camShake: 0, beatFlash: 0,
+  }),
   P('★ Bass Heart', 'Core beats only on the kick and sub; the ring sparkles on the hats', {
     coreShape: 'sphere', coreMode: 'solid', coreSize: 1.15, coreSpikes: 1.1, coreSpec: 0.35, coreNoise: 1.6, coreFLo: 30, coreFHi: 160, coreBeatSens: 0.6,
     coreColA: '#3a0010', coreColB: '#ff2b6a', coreGlow: 1.2, coreSpin: 0.15, coreBeat: 0.5,
