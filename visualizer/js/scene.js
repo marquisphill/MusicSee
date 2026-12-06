@@ -9,8 +9,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { RGBShiftShader } from 'three/addons/shaders/RGBShiftShader.js';
-import { SPEC_BINS, F_MIN, F_MAX } from './audio.js?v=9';
-import { applyMaster } from './params.js?v=9';
+import { SPEC_BINS, F_MIN, F_MAX, gridPulse } from './audio.js?v=10';
+import { applyMaster, GRID_MULT } from './params.js?v=10';
 
 const NOISE = /* glsl */ `
 vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
@@ -1038,28 +1038,43 @@ export class Stage {
     this.size = [w, h];
   }
 
-  update(t, dt, a, p) {
+  // stems: { name: Analyzer } for objects that listen to one stem instead of the full mix
+  update(t, dt, a, p, stems = {}) {
     p = applyMaster(p);
     this.ringDepth = p.imgInRing !== false && (p.barsOn || p.coreOn || p.tunOn || p.terOn || p.scopeOn);
     const px = this.renderer.getDrawingBufferSize(this._v2 || (this._v2 = new THREE.Vector2())).y;
     this.core.uniforms.uPx.value = px;
     this.particles.uniforms.uPx.value = px;
-    const hear = (pre) => (a.view ? a.view(pre, p[pre + 'FLo'] ?? 20, p[pre + 'FHi'] ?? 16000, p[pre + 'BeatSens'] ?? 0.5) : a);
+    const hear = (pre) => {
+      const src = p[pre + 'Src'];
+      const A = (src && src !== 'mix' && stems[src]) || a;
+      return A.view ? A.view(pre, p[pre + 'FLo'] ?? 20, p[pre + 'FHi'] ?? 16000, p[pre + 'BeatSens'] ?? 0.5) : A;
+    };
+    // tempo lock: beats come from the BPM grid, gated so an object only pulses while its sound is playing
+    const lock = p.tempoLock && p.bpm > 0;
+    const gridOf = (g) => (lock && GRID_MULT[g] ? gridPulse(t, p.bpm, p.bar1 || 0, GRID_MULT[g], p.beatDecay).beat : null);
+    const beatOf = (pre, A) => {
+      const g = p[pre + 'Grid'] === 'master' || !p[pre + 'Grid'] ? p.gridMaster : p[pre + 'Grid'];
+      const gb = gridOf(g);
+      if (gb == null) return A.bands.beat;
+      return gb * Math.min(1, A.bands.all * 4);
+    };
     const fill = (tx, v) => { tx.image.data.set(v.spec); tx.needsUpdate = true; };
     const aCore = hear('core'), aImg = hear('img');
     fill(this.specTex, aCore); fill(this.objSpecTex, aImg);
-    const beat = a.bands.beat;
+    const mg = gridOf(p.gridMaster);
+    const beat = mg == null ? a.bands.beat : mg * Math.min(1, a.bands.all * 4);
     const strobe = p.strobePad ? (Math.floor(t * p.strobeRate * 2) % 2 === 0 ? 1 : 0) : 0;
 
     const cam = this.camera;
     const aspect = cam.aspect;
     // every object reacts only to what it hears: its own range, its own beats
     const aBars = hear('bars'), aPart = hear('part'), aTer = hear('ter'), aScope = hear('scope'), aTun = hear('tun');
-    this.core.update(dt, aCore, p, aCore.bands.beat);
-    this.bars.update(dt, aBars, p, aBars.bands.beat);
-    this.particles.update(dt, aPart, p, aPart.bands.beat);
-    this.terrain.update(dt, aTer, p, aTer.bands.beat, this.orbit);
-    this.scope.update(dt, aScope, p, aScope.bands.beat);
+    this.core.update(dt, aCore, p, beatOf('core', aCore));
+    this.bars.update(dt, aBars, p, beatOf('bars', aBars));
+    this.particles.update(dt, aPart, p, beatOf('part', aPart));
+    this.terrain.update(dt, aTer, p, beatOf('ter', aTer), this.orbit);
+    this.scope.update(dt, aScope, p, beatOf('scope', aScope));
 
     // camera
     const drive = a.bands.all;
@@ -1082,10 +1097,11 @@ export class Stage {
       if (pre === 'img' && p.imgZ) this.movers.img.position.addScaledVector(this._fwd.copy(cam.position).normalize(), p.imgZ);
     }
     this.tunnel.group.rotation.y = this.orbit; // keep the tunnel pointing at the camera
-    this.tunnel.update(dt, aTun, p, aTun.bands.beat, dist);
+    this.tunnel.update(dt, aTun, p, beatOf('tun', aTun), dist);
     this.title.update(dt, p, beat, this.overlayCam);
-    this.image.update(dt, p, aImg.bands.beat, this.overlayCam, cam);
-    this.imageObj.update(dt, aImg, p, aImg.bands.beat, this.core.uniforms.uPx.value, cam);
+    const imgBeat = beatOf('img', aImg);
+    this.image.update(dt, p, imgBeat, this.overlayCam, cam);
+    this.imageObj.update(dt, aImg, p, imgBeat, this.core.uniforms.uPx.value, cam);
     this.syncPaint();
 
     // colour & fx
