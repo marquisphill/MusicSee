@@ -35,6 +35,21 @@ float snoise(vec3 v){
   return 42.0*dot(m*m,vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3)));
 }`;
 
+const ToneShader = {
+  uniforms: { tDiffuse: { value: null }, uExposure: { value: 1 } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float uExposure; varying vec2 vUv;
+    vec3 RRTAndODTFit(vec3 v){ vec3 a=v*(v+0.0245786)-0.000090537; vec3 b=v*(0.983729*v+0.4329510)+0.238081; return a/b; }
+    void main(){
+      vec3 c=texture2D(tDiffuse,vUv).rgb*uExposure/0.6;
+      const mat3 I=mat3(vec3(0.59719,0.07600,0.02840),vec3(0.35458,0.90834,0.13383),vec3(0.04823,0.01566,0.83777));
+      const mat3 O=mat3(vec3(1.60475,-0.10208,-0.00327),vec3(-0.53108,1.10813,-0.07276),vec3(-0.07367,-0.00605,1.07602));
+      c=clamp(O*RRTAndODTFit(I*c),0.0,1.0);
+      gl_FragColor=vec4(c,1.0);
+    }`,
+};
+
 const GradeShader = {
   uniforms: {
     tDiffuse: { value: null },
@@ -661,7 +676,7 @@ class ImageLayer {
   }
   update(dt, p, beat, cam, mainCam) {
     this.setSource(p.imgData);
-    const show = p.imgOn && !!this.uniforms.uTex.value;
+    const show = p.imgOn && (p.imgStyle || 'flat') === 'flat' && !!this.uniforms.uTex.value;
     const u = this.uniforms;
     u.uShape.value = p.imgShape === 'circle' ? 0 : p.imgShape === 'square' ? 1 : 2;
     u.uOpacity.value = p.imgOpacity; u.uRing.value = p.imgRing; u.uAspect.value = this.aspect; u.uBoost.value = beat;
@@ -691,6 +706,147 @@ class ImageLayer {
     else if (p.imgPlace === 'bottom') y = -visH / 2 + base * 0.65;
     else if (p.imgPlace === 'corner') { x = visW / 2 - base * 0.7; y = visH / 2 - base * 0.7; }
     this.front.position.set(x, y, -dist);
+  }
+}
+
+// The picture rebuilt as a 3D object: one point (or grid vertex) per pixel, pushed by the music.
+class ImageObjectLayer {
+  constructor(specTex) {
+    this.group = new THREE.Group();
+    this.key = ''; this.img = null; this.imgSrc = ''; this.spin = 0; this.flow = 0; this.burst = 0;
+    this.uniforms = {
+      uSpec: { value: specTex }, uDepth: { value: 0.6 }, uWave: { value: 1 }, uDir: { value: 0 }, uBurst: { value: 0 },
+      uScatter: { value: 0 }, uTwist: { value: 0 }, uFlow: { value: 0 }, uPoint: { value: 2 }, uPx: { value: 1000 },
+      uGlow: { value: 1 }, uDrive: { value: 0 }, uOpacity: { value: 1 }, uTex: { value: null }, uKey: { value: 0 }, uCell: { value: 0.01 }, uProj: { value: 1000 },
+    };
+    const common = `
+      uniform sampler2D uSpec; uniform float uDepth,uWave,uDir,uBurst,uScatter,uTwist,uFlow,uPoint,uPx,uDrive,uCell,uProj;
+      float specAt(vec2 g){ // g = picture position, -0.5..0.5
+        float u = uDir < 0.5 ? g.x + 0.5 : uDir < 1.5 ? g.y + 0.5 : clamp(length(g) * 1.6, 0.0, 1.0);
+        return texture2D(uSpec, vec2(clamp(u, 0.01, 0.99), 0.5)).r;
+      }
+      vec3 movePoint(vec3 p, float lum, float rnd){
+        vec2 g = p.xy / vec2(max(0.0001, 1.0), 1.0);
+        float s = specAt(vec2(p.x / max(1.0, 0.0001), p.y));
+        p.z += (lum - 0.5) * uDepth + s * uWave * 0.6;
+        float a = uTwist * p.y * 2.0; float ca = cos(a), sa = sin(a); p.xz = mat2(ca, -sa, sa, ca) * p.xz;
+        vec3 dir = normalize(vec3(p.xy + 0.001, (rnd - 0.5) * 2.0));
+        p += dir * (uBurst * (0.3 + rnd) * 0.5 + uScatter * rnd * (0.6 + 0.4 * sin(uFlow + rnd * 40.0)));
+        return p;
+      }`;
+    this.pointMat = new THREE.ShaderMaterial({
+      uniforms: this.uniforms,
+      vertexShader: common + `
+        attribute vec3 aCol; attribute float aLum; attribute float aRnd; varying vec3 vCol;
+        void main(){
+          vec3 p = movePoint(position, aLum, aRnd);
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          gl_PointSize = max(1.0, uPoint * uCell * uProj / max(0.05, -mv.z));
+          vCol = aCol; gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `
+        uniform float uGlow, uOpacity; varying vec3 vCol;
+        void main(){ if (uOpacity < 0.999) { if (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) > uOpacity) discard; }
+          gl_FragColor = vec4(vCol * uGlow, 1.0); }`,
+    });
+    this.reliefMat = new THREE.ShaderMaterial({
+      uniforms: this.uniforms, transparent: true, side: THREE.DoubleSide,
+      vertexShader: common + `
+        uniform sampler2D uTex; varying vec2 vUv;
+        void main(){
+          vUv = uv;
+          vec3 c = texture2D(uTex, uv).rgb; float lum = dot(c, vec3(0.299, 0.587, 0.114));
+          vec3 p = movePoint(position, lum, fract(sin(dot(uv, vec2(12.9898, 78.233))) * 43758.5453));
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        }`,
+      fragmentShader: `
+        uniform sampler2D uTex; uniform float uGlow, uOpacity, uKey; varying vec2 vUv;
+        void main(){
+          vec4 c = texture2D(uTex, vUv); float lum = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+          if ((uKey > 0.5 && uKey < 1.5 && lum < 0.14) || (uKey > 1.5 && lum > 0.88)) discard;
+          gl_FragColor = vec4(c.rgb * uGlow, uOpacity);
+        }`,
+    });
+    this.points = new THREE.Points(new THREE.BufferGeometry(), this.pointMat);
+    this.relief = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.reliefMat);
+    this.points.frustumCulled = this.relief.frustumCulled = false;
+    this.group.add(this.points, this.relief);
+  }
+  load(src) {
+    if (src === this.imgSrc) return;
+    this.imgSrc = src; this.img = null; this.key = '';
+    if (!src) return;
+    const img = new Image();
+    img.onload = () => { if (this.imgSrc === src) { this.img = img; this.key = ''; } };
+    img.src = src;
+  }
+  build(p) {
+    const img = this.img;
+    const aspect = img.width / img.height;
+    const cols = Math.round(p.objDetail * Math.min(1, aspect)), rows = Math.round(p.objDetail * Math.min(1, 1 / aspect));
+    const c = document.createElement('canvas'); c.width = cols; c.height = rows;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0, cols, rows);
+    const d = g.getImageData(0, 0, cols, rows).data;
+    const pos = [], col = [], lum = [], rnd = [];
+    const rand = mulberry(99);
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      const i = (y * cols + x) * 4;
+      const r = d[i] / 255, gg = d[i + 1] / 255, b = d[i + 2] / 255;
+      const l = 0.299 * r + 0.587 * gg + 0.114 * b;
+      const rr = rand();
+      if (p.objKey === 'black' && l < 0.14) continue;
+      if (p.objKey === 'white' && l > 0.88) continue;
+      pos.push((x / (cols - 1) - 0.5) * aspect, 0.5 - y / (rows - 1), 0);
+      // colours go linear for the renderer
+      col.push(Math.pow(r, 2.2), Math.pow(gg, 2.2), Math.pow(b, 2.2));
+      lum.push(l); rnd.push(rr);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('aCol', new THREE.Float32BufferAttribute(col, 3));
+    geo.setAttribute('aLum', new THREE.Float32BufferAttribute(lum, 1));
+    geo.setAttribute('aRnd', new THREE.Float32BufferAttribute(rnd, 1));
+    this.points.geometry.dispose(); this.points.geometry = geo;
+    this.relief.geometry.dispose();
+    this.relief.geometry = new THREE.PlaneGeometry(aspect, 1, cols - 1, rows - 1);
+    this.cellObj = aspect / (cols - 1);
+    if (this.uniforms.uTex.value) this.uniforms.uTex.value.dispose();
+    const t = new THREE.Texture(img); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
+    this.uniforms.uTex.value = t;
+  }
+  update(dt, a, p, beat, px, cam) {
+    const want = p.imgOn && (p.imgStyle === 'particles' || p.imgStyle === 'relief');
+    this.group.visible = false;
+    if (!want) return;
+    this.load(p.imgData);
+    if (!this.img) return;
+    const key = [this.imgSrc.length, this.imgSrc.slice(-64), Math.round(p.objDetail), p.objKey].join('|');
+    if (key !== this.key) { this.key = key; this.build(p); }
+    this.group.visible = true;
+    this.points.visible = p.imgStyle === 'particles';
+    this.relief.visible = p.imgStyle === 'relief';
+    const drive = a.drive(p.objDrive);
+    const target = beat * p.objBurst;
+    this.burst += (target - this.burst) * (1 - Math.exp(-dt * (target > this.burst ? 30 : 5)));
+    this.flow += dt * (0.5 + drive * 2);
+    const u = this.uniforms;
+    u.uDepth.value = p.objDepth; u.uWave.value = p.objWave * (0.4 + drive);
+    u.uDir.value = p.objWaveDir === 'x' ? 0 : p.objWaveDir === 'y' ? 1 : 2;
+    u.uBurst.value = this.burst; u.uScatter.value = p.objScatter; u.uTwist.value = p.objTwist;
+    u.uFlow.value = this.flow; u.uPoint.value = p.objPoint; u.uPx.value = px; u.uDrive.value = drive;
+    u.uGlow.value = p.objGlow; u.uOpacity.value = p.imgOpacity;
+    u.uKey.value = p.objKey === 'black' ? 1 : p.objKey === 'white' ? 2 : 0;
+    u.uProj.value = px / (2 * Math.tan((cam.fov * deg) / 2));
+    this.spin += dt * p.imgSpin;
+    const s = p.imgSize * 6 * (1 + beat * p.imgPulse * 0.25);
+    this.group.scale.set(s, s, s);
+    if (p.objFace !== 'world') {
+      // always squared up to the camera, so at rest it looks exactly like the picture
+      this.group.quaternion.copy(cam.quaternion);
+      this.group.rotateY(this.spin);
+      this.group.rotateX(p.objTilt * deg);
+    } else this.group.rotation.set(p.objTilt * deg, this.spin, 0);
+    u.uCell.value = (this.cellObj || 0.01) * s;
   }
 }
 
@@ -751,7 +907,7 @@ export class Stage {
   constructor(canvas) {
     this.canvas = canvas;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = THREE.NoToneMapping; // tone mapping runs as its own pass so pictures can skip it
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.FogExp2(0x000000, 0.02);
     this.camera = new THREE.PerspectiveCamera(55, 16 / 9, 0.05, 600);
@@ -774,18 +930,25 @@ export class Stage {
     this.overlayScene.add(this.overlayCam);
     this.title = new TitleLayer(this.overlayCam);
     this.image = new ImageLayer(this.overlayScene, this.overlayCam, this.scene);
+    this.imageObj = new ImageObjectLayer(this.specTex);
+    this.objScene = new THREE.Scene();
+    this.objScene.add(this.imageObj.group);
     for (const l of [this.core, this.bars, this.tunnel, this.particles, this.terrain, this.scope]) this.scene.add(l.group);
 
     this.composer = new EffectComposer(this.renderer);
     this.renderPass = new RenderPass(this.scene, this.camera);
     this.afterimage = new AfterimagePass(0.8);
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 1, 0.5, 0.1);
+    this.tonePass = new ShaderPass(ToneShader);
+    this.objPass = new RenderPass(this.objScene, this.camera);
+    this.objPass.clear = false;
+    this.objPass.clearDepth = true;
     this.overlayPass = new RenderPass(this.overlayScene, this.overlayCam);
     this.overlayPass.clear = false;
     this.outputPass = new OutputPass();
     this.rgbPass = new ShaderPass(RGBShiftShader);
     this.gradePass = new ShaderPass(GradeShader);
-    for (const pass of [this.renderPass, this.afterimage, this.bloomPass, this.overlayPass, this.outputPass, this.rgbPass, this.gradePass]) this.composer.addPass(pass);
+    for (const pass of [this.renderPass, this.afterimage, this.bloomPass, this.tonePass, this.objPass, this.overlayPass, this.outputPass, this.rgbPass, this.gradePass]) this.composer.addPass(pass);
     this.reset();
   }
 
@@ -838,12 +1001,13 @@ export class Stage {
     this.tunnel.update(dt, a, p, beat, dist);
     this.title.update(dt, p, beat, this.overlayCam);
     this.image.update(dt, p, beat, this.overlayCam, cam);
+    this.imageObj.update(dt, a, p, beat, this.core.uniforms.uPx.value, cam);
 
     // colour & fx
     this.scene.background = col3(p.bgCol, this.scene.background instanceof THREE.Color ? this.scene.background : new THREE.Color());
     this.scene.fog.color.set(p.bgCol);
     this.scene.fog.density = p.fog;
-    this.renderer.toneMappingExposure = p.exposure;
+    this.tonePass.uniforms.uExposure.value = p.exposure;
     if (a.beatCount !== this.lastBeatCount) {
       if (this.lastBeatCount >= 0 && a.hit) this.hueKick += p.hueBeat;
       this.lastBeatCount = a.beatCount;
