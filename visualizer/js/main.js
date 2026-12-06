@@ -156,6 +156,16 @@ function layout() {
   const [aw, ah] = ASPECTS[state.aspect];
   let w = W, h = (W * ah) / aw;
   if (h > H) { h = H; w = (H * aw) / ah; }
+  // on phones the preview fills the whole screen area; a dashed frame shows what the video will keep
+  const guide = $('#frameGuide');
+  const fill = document.body.classList.contains('mobile') && !state.exporting;
+  if (fill) {
+    guide.style.width = `${Math.floor(w)}px`; guide.style.height = `${Math.floor(h)}px`;
+    guide.style.left = `${Math.floor((W - w) / 2) + 1}px`; guide.style.top = `${Math.floor((wrap.clientHeight - h) / 2)}px`;
+    guide.querySelector('span').textContent = `${state.aspect} video frame`;
+    guide.classList.toggle('show', Math.abs(w - W) > 8 || Math.abs(h - H) > 8);
+    w = W; h = H;
+  } else guide.classList.toggle('show', false);
   canvas.style.width = `${Math.floor(w)}px`;
   canvas.style.height = `${Math.floor(h)}px`;
   if (!state.exporting) stage.setSize(Math.max(2, Math.floor(w)), Math.max(2, Math.floor(h)), Math.min(window.devicePixelRatio || 1, 2));
@@ -793,10 +803,14 @@ $('#inBtn').addEventListener('click', setIn);
 $('#outBtn').addEventListener('click', setOut);
 $('#clearRange').addEventListener('click', () => { state.inPt = state.outPt = null; updateRange(); scheduleSave(); });
 $('#clearLanes').addEventListener('click', () => { state.tl.clearLanes(); refreshAll(); scheduleSave(); toast('All recorded moves cleared.'); });
-$('#performBtn').addEventListener('click', () => { document.body.classList.toggle('perform'); });
+$('#performBtn').addEventListener('click', () => { document.body.classList.toggle('perform'); setTimeout(layout, 50); });
 $('#fsBtn').addEventListener('click', () => {
-  if (document.fullscreenElement) document.exitFullscreen();
-  else $('#stage').requestFullscreen?.();
+  if (document.fullscreenElement) { document.exitFullscreen(); return; }
+  const el = document.body.classList.contains('mobile') ? document.documentElement : $('#stage');
+  const fs = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!fs) { toast('Full screen is not available here. Perform view hides the controls instead.'); return; }
+  const r = fs.call(el);
+  if (r && r.catch) r.catch(() => toast('Full screen is blocked here. Perform view hides the controls instead.'));
 });
 $$('.tabs button').forEach((b) => b.addEventListener('click', () => {
   $$('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
@@ -885,7 +899,48 @@ function toast(msg) {
 }
 window.addEventListener('beforeunload', saveNow);
 
+// ---------------- phone layout: full-screen visual + bottom HUD ----------------
+const mobileMQ = window.matchMedia('(max-width: 900px), (pointer: coarse)');
+let homes = null;
+function applyMobile() {
+  const m = mobileMQ.matches;
+  document.body.classList.toggle('mobile', m);
+  if (m && !homes) {
+    homes = [];
+    const hud = $('#hud'), top = $('#hudTop');
+    const move = (sel, parent) => { const el = $(sel); homes.push([el, el.parentNode, el.nextSibling]); parent.appendChild(el); };
+    move('#transport', top);
+    for (const sel of ['#pads', '#tlWrap', '#editing', '#top', '#hudColors', '#panel']) move(sel, hud);
+  } else if (!m && homes) {
+    for (const [el, parent, next] of homes.reverse()) parent.insertBefore(el, next);
+    homes = null;
+    document.body.classList.toggle('hudBig', false);
+  }
+  layout();
+}
+if (mobileMQ.addEventListener) mobileMQ.addEventListener('change', applyMobile);
+$('#hudHandle').addEventListener('click', () => { document.body.classList.toggle('hudBig'); setTimeout(layout, 220); });
+const leavePerform = () => { document.body.classList.toggle('perform', false); setTimeout(layout, 50); };
+$('#showHud').addEventListener('click', leavePerform);
+canvas.addEventListener('click', () => {
+  if (document.body.classList.contains('mobile') && document.body.classList.contains('perform')) leavePerform();
+});
+
+// HUD text colour
+function setHudColor(c, save = true) {
+  document.documentElement.style.setProperty('--text', c);
+  $$('#hudColors button').forEach((b) => b.classList.toggle('on', b.dataset.c.toLowerCase() === c.toLowerCase()));
+  $('#hudColorIn').value = c;
+  if (save) { try { localStorage.setItem(LS + 'hudColor', c); } catch {} }
+}
+$$('#hudColors button').forEach((b) => b.addEventListener('click', () => setHudColor(b.dataset.c)));
+$('#hudColorIn').addEventListener('input', (e) => setHudColor(e.target.value));
+let savedHud = '#ffffff';
+try { savedHud = localStorage.getItem(LS + 'hudColor') || '#ffffff'; } catch {}
+setHudColor(savedHud, false);
+
 // ---------------- boot ----------------
+applyMobile();
 buildControls();
 buildPresetSelect();
 restore('(no song)');
