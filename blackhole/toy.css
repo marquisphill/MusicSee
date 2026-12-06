@@ -42,3 +42,6 @@
 #gsound .chips { justify-content: center; margin: 14px 0 16px; }
 #gsound small { display: block; }
 .pill.game { background: var(--pink); color: #210d32; border-color: var(--pink); }
+#gbar .gstat, #gbar .pill { white-space: nowrap; }
+@media (max-width: 460px) { #gbar { gap: 9px; font-size: 12px; padding-left: 10px; padding-right: 10px; } #gbar b { font-size: 15px; } #gbar .pill { padding: 6px 10px; } }
+#toast { max-width: 92vw; white-space: normal; text-align: center; }

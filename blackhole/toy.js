@@ -381,7 +381,22 @@
       else segs.push([A, B]); }
     return { v, segs };
   }
-  const DIA = [[0, 'maj'], [2, 'min'], [4, 'min'], [5, 'maj'], [7, 'maj'], [9, 'min'], [0, 'maj7'], [5, 'add9'], [7, 'sus4'], [9, 'm7']];
+  // Harmony (Phill: every stack must work with the others). All shapes follow ONE shared progression, 2 bars per chord on the BPM clock,
+  // so at any moment every shape is playing tones of the same chord. Each shape gets its own register (low / mid / high) so they
+  // layer like a band instead of piling up in one octave. Progression: Cmaj7 - Am7 - Fmaj7 - G6 (all in C major).
+  const GPROG = [{ name: 'Cmaj7', root: 0, iv: [0, 4, 7, 11] }, { name: 'Am7', root: 9, iv: [0, 3, 7, 10] }, { name: 'Fmaj7', root: 5, iv: [0, 4, 7, 11] }, { name: 'G6', root: 7, iv: [0, 4, 7, 9] }];
+  const GROLES = [{ name: 'low', base: 48, pick: [0, 2] }, { name: 'mid', base: 60, pick: [0, 1, 2, 3] }, { name: 'high', base: 72, pick: [0, 1, 2, 3] }];
+  const gChordDur = () => 8 * 60 / T.bpm;
+  const gChordIdx = (t) => Math.floor(Math.max(0, t - G.ct0) / gChordDur()) % GPROG.length;
+  function gVoice(ch, role) {   // the chord's tones (by role) placed upward from the role's base octave
+    const r = GROLES[role], lo = r.base + ((ch.root - r.base % 12 + 12) % 12) - (ch.root >= 7 ? 12 : 0);
+    return r.pick.map((k) => lo + ch.iv[k]).sort((a, b) => a - b);
+  }
+  function gHarmony(t) {
+    const ci = gChordIdx(t); if (ci === G.chord) return; G.chord = ci; const ch = GPROG[ci]; $('gChord').textContent = ch.name;
+    for (const s of G.stacks) gSetChord(s);
+  }
+  function gSetChord(s) { const ch = GPROG[Math.max(0, G.chord)]; s.notes = gVoice(ch, s.role); s.chordName = ch.name; }
   const GDIRS = ['up', 'down', 'updown', 'updown2'];
   let gCount = 0;
   function gSpawn(y) {
@@ -389,14 +404,14 @@
     let x = 0, ok = false;
     for (let tries = 0; tries < 14 && !ok; tries++) { x = R + 10 + Math.random() * Math.max(1, W - 2 * R - 20); ok = G.stacks.every((o) => Math.hypot(o.x - x, o.y - y) > o.R + R + 24); }
     if (!ok) return false;
-    const [shape, n] = SHAPES[gCount % SHAPES.length], [root, qual] = DIA[Math.floor(Math.random() * DIA.length)], geo = makeShape(n, R);
-    const st = makeStack({ root, qual, dir: GDIRS[gCount % GDIRS.length], rate: Math.random() < .3 ? 2 : 4, hold: G_HOLD, gate: .55, col: COLS[gCount % COLS.length], sound: G.sound });   // one sound for every stack in the game, picked in the 🔊 menu
+    const [shape, n] = SHAPES[gCount % SHAPES.length], geo = makeShape(n, R), role = gCount % GROLES.length;
+    const st = makeStack({ root: 0, qual: 'maj', dir: GDIRS[gCount % GDIRS.length], rate: Math.random() < .3 ? 2 : 4, hold: G_HOLD, gate: .55, col: COLS[gCount % COLS.length], sound: G.sound });   // one sound for every stack in the game, picked in the 🔊 menu
     const by = Math.max(...geo.v.map((p) => p[1]));
-    Object.assign(st, { gx: true, x, y, R, shape, n, verts: geo.v, segs: geo.segs, door: [[-G_DOOR / 2 - 2, by], [G_DOOR / 2 + 2, by]], need, got: 0 }); gCount++;
+    Object.assign(st, { gx: true, x, y, R, shape, n, verts: geo.v, segs: geo.segs, door: [[-G_DOOR / 2 - 2, by], [G_DOOR / 2 + 2, by]], need, got: 0, role }); gSetChord(st); gCount++;
     st.next = 0; G.stacks.push(st); return true;
   }
   function gStart() {
-    G.on = true; G.over = false; G.stacks = []; G.cleared = 0; G.landed = 0; G.t0 = now(); G.spawnNext = 0; gCount = 0;
+    G.on = true; G.over = false; G.stacks = []; G.cleared = 0; G.landed = 0; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; $('gChord').textContent = GPROG[0].name;
     T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true;
     for (const yy of [.14, .3, .46]) gSpawn(yy * H);
     $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in every shape. Don’t let one touch the cannon!');
@@ -441,6 +456,7 @@
   }
   function gUpdate(dt, t) {
     schedule(); if (G.over) { sparksStep(dt, t); return; }
+    gHarmony(t);
     const c = cannon(), fall = gFall() * dt;
     // the cannon fires by itself
     fireAcc += dt * gFireRate();
@@ -493,7 +509,7 @@
     const by = s.y + Math.max(...s.verts.map((p) => p[1])) * (s.n > 12 ? .995 : 1);
     g.setLineDash([1, 7]); g.lineWidth = 2; g.strokeStyle = rgba('#FDE8B9', .55 + .3 * Math.sin(t * 6)); g.beginPath(); g.moveTo(s.x - G_DOOR / 2, by); g.lineTo(s.x + G_DOOR / 2, by); g.stroke(); g.setLineDash([]);
     g.fillStyle = '#FFF4EA'; g.font = `800 ${Math.round(s.R * .5)}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(left, s.x, s.y + (s.n === 3 ? s.R * .18 : 0));
-    g.fillStyle = rgba(s.col, .95); g.font = '800 10px system-ui, sans-serif'; g.fillText(NAMES[s.root] + ' ' + s.qual + ' ' + DIR_ICON[s.dir], s.x, s.y - s.R * (s.n === 3 ? .1 : .5)); g.textAlign = 'left';
+    g.fillStyle = rgba(s.col, .95); g.font = '800 10px system-ui, sans-serif'; g.fillText(s.chordName + ' · ' + GROLES[s.role].name + ' ' + DIR_ICON[s.dir], s.x, s.y - s.R * (s.n === 3 ? .1 : .5)); g.textAlign = 'left';
   }
 
   // ---------- update ----------
