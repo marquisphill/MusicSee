@@ -97,7 +97,7 @@ The choice is remembered on the device.
 
 ## v3 toy: Arp Cannon (toy.html)
 
-Not a game: a toy built on FL Studio's channel arpeggiator. A cannon sits in the middle of the screen. Hold a finger anywhere and it fires a stream of balls the opposite way (slingshot); keep the finger down and drag to aim. Balls bounce off the edges and fade after 6 s.
+Not a game: a toy built on FL Studio's channel arpeggiator. A cannon is fixed in the bottom-right corner. Hold a finger anywhere and it fires a stream of balls toward it; keep the finger down and drag to aim. Balls bounce off the edges and fade after 6 s.
 
 Chord stacks sit around the screen (4 to start: C maj ↑, A min ↓, F maj7 ↑↓, G sus4 ↑↓ doubled ends). Each ball that lands in a stack holds one note, lowest free note first, for the stack's Hold time (4 s default); once every note is held, more balls top up the note closest to letting go. One ball plays just the root, three play the triad, and so on. Each stack arpeggiates only the notes that are held right now:
 
@@ -111,3 +111,5 @@ Tap a stack to edit it: root + chord type (maj, min, 7, maj7, m7, sus2, sus4, ad
 **Presets (★ Presets):** curated layouts that replace the stacks on screen and set the tempo: Pop Loop (C G Am F, 120), Buzz Town Night (G#m E B F#, 175, the song's key), Dreamy Sevenths (Dm7 G7 Cmaj7 Am7, 92), Sus Shimmer (sus chords at 1/32, 140), Andalusian (Am G F E, 110), Add9 Sunrise (128), Call and Answer (two stacks, 150), Arp Storm (6-note random 1/32 stack + bass pulse, 175). "↩ My last layout" undoes the last preset. Presets live in `PRESETS` in toy.js.
 
 **Sound per stack:** in a stack's editor, Sound picks Pluck (the sample file), Bell (FM), Marimba, Keys, Pad, Saw lead, Chiptune or Bass (an octave down), all small Web Audio synths. "＋ Your sample" loads an audio file of your own (record it at C4; it is pitched for every note); loaded samples are kept in the browser (IndexedDB) and show up as extra choices. Presets come with their own sound mix.
+
+**Doors:** each stack is a box with a door (a gap in one wall). A ball that flies in through the door bounces around inside and holds the lowest free note for the stack's Hold time, then pops; if it bounces back out through the door, its note lets go. Balls that hit the outside walls just bounce off, silently. A full stack shows its door dashed (closed). Door side: Auto (the wall facing the cannon) or Left / Right / Top / Bottom, in the stack's editor. The ball holding the note that is playing flashes white.

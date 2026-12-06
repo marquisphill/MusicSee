@@ -19,7 +19,7 @@
   const DIR_ICON = { up: '↑', down: '↓', updown: '↑↓', updown2: '↑↓²', random: '?' };
   const RATES = [[2, '1/8'], [4, '1/16'], [8, '1/32']];   // steps per beat
   const MAXN = 6, KEY_LO = 60, KEY_N = 24;                  // up to 6 notes per stack; note keyboard C4..B5
-  const BAR_H = 24, STACK_W = 70, FIRE_RATE = 16, BALL_SPEED = 560, BALL_LIFE = 6;
+  const BAR_H = 24, STACK_W = 104, DOOR = 40, BALL_R = 4, FIRE_RATE = 16, BALL_SPEED = 560, BALL_LIFE = 6;
   const nn = (m) => NAMES[m % 12] + (Math.floor(m / 12) - 1);
   const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -28,7 +28,7 @@
   const chordNotes = (root, qual) => QUALS[qual].map((iv) => KEY_LO + root + iv).filter((m) => m < KEY_LO + KEY_N).sort((a, b) => a - b);
   let nextId = 1;
   function makeStack(o) {
-    const s = Object.assign({ x: .5, y: .3, root: 0, qual: 'maj', dir: 'up', rate: 4, range: 1, gate: .6, hold: 4, col: COLS[0], sound: 'pluck' }, o);
+    const s = Object.assign({ x: .5, y: .3, root: 0, qual: 'maj', dir: 'up', rate: 4, range: 1, gate: .6, hold: 4, col: COLS[0], sound: 'pluck', door: 'auto' }, o);
     s.id = nextId++; if (!s.notes) s.notes = chordNotes(s.root, s.qual);
     s.held = []; s.i = 0; s.next = 0; s.fx = []; s.flash = 0; return s;
   }
@@ -68,7 +68,7 @@
   for (const p of PRESETS) p.stacks.forEach((o, k) => { o.sound = (PRESET_SOUNDS[p.name] || [])[k] || 'pluck'; });
   const T = { bpm: 175, stacks: [], balls: [], sparks: [], sel: null, muted: false };
   function save() {
-    try { localStorage.setItem('bhd.toy', JSON.stringify({ bpm: T.bpm, stacks: T.stacks.map(({ x, y, root, qual, notes, dir, rate, range, gate, hold, col, sound }) => ({ x, y, root, qual, notes, dir, rate, range, gate, hold, col, sound })) })); } catch (e) {}
+    try { localStorage.setItem('bhd.toy', JSON.stringify({ bpm: T.bpm, stacks: T.stacks.map(({ x, y, root, qual, notes, dir, rate, range, gate, hold, col, sound, door }) => ({ x, y, root, qual, notes, dir, rate, range, gate, hold, col, sound, door })) })); } catch (e) {}
   }
   function load() {
     let d = null; try { d = JSON.parse(localStorage.getItem('bhd.toy') || 'null'); } catch (e) {}
@@ -168,19 +168,56 @@
   const stackRect = (s) => { const h = stackH(s), cx = s.x * W, cy = s.y * H; return { x: cx - STACK_W / 2, y: cy - h / 2, w: STACK_W, h }; };
   const barY = (s, r, i) => r.y + r.h - 8 - (i + 1) * BAR_H;   // lowest note at the bottom
   const inRect = (r, x, y, pad = 0) => x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad;
-  const cannon = () => ({ x: W / 2, y: H / 2 });
+  // the cannon is fixed in the bottom-right corner
+  const cannon = () => ({ x: W - 58, y: H - 58 });
+  // each stack is a box with a door in one wall. "auto" puts the door on the wall that faces the cannon.
+  function doorSide(s) {
+    if (s.door && s.door !== 'auto') return s.door;
+    const c = cannon(), dx = c.x - s.x * W, dy = c.y - s.y * H; return Math.abs(dx) * .8 > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'bottom' : 'top');
+  }
+  const full = (s) => s.notes.every((_, i) => s.held[i]);
+  // the door's span along its wall: [from, to] in screen px, on the x axis for top/bottom walls, the y axis for left/right walls
+  function doorSpan(s, r) { const side = doorSide(s), mid = side === 'left' || side === 'right' ? r.y + r.h / 2 : r.x + r.w / 2; return [mid - DOOR / 2, mid + DOOR / 2]; }
 
-  // a ball lands: it holds the lowest note that isn't held yet; if every note is held, it tops up the one closest to letting go
-  function capture(s, t) {
-    let k = s.notes.findIndex((_, i) => !(s.held[i] && s.held[i].exp > t));
-    if (k < 0) { k = 0; for (let i = 1; i < s.notes.length; i++) if (s.held[i].exp < s.held[k].exp) k = i; }
-    const fresh = !(s.held[k] && s.held[k].exp > t);
-    s.held[k] = { exp: t + s.hold, t0: fresh ? t : s.held[k].t0, ph: Math.random() * 7 }; s.flash = t;
-    const r = stackRect(s); for (let j = 0; j < 6; j++) { const a = Math.random() * 7; T.sparks.push({ x: r.x + r.w - 10, y: barY(s, r, k) + BAR_H / 2, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, t0: t, c: s.col }); }
+  // A ball that gets in through the door holds the lowest free note for the stack's Hold time, bouncing around inside.
+  // When its time is up it pops; if it bounces back out through the door, its note lets go. A full stack closes its door.
+  function enter(s, b, t) {
+    const k = s.notes.findIndex((_, i) => !s.held[i]); if (k < 0) return false;
+    b.inside = s; b.note = k; b.tin = t; s.held[k] = { exp: t + s.hold, ball: b }; s.flash = t; burst(b.x, b.y, s.col, t, 6); return true;
+  }
+  function leave(b) { const s = b.inside; if (s && s.held[b.note] && s.held[b.note].ball === b) s.held[b.note] = null; b.inside = null; b.note = -1; }
+  function burst(x, y, c, t, n) { for (let j = 0; j < n; j++) { const a = Math.random() * 7; T.sparks.push({ x, y, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, t0: t, c }); } }
+  // move a ball one step against one stack's walls; returns true if it went through the door
+  function collide(b, s, x0, y0, t) {
+    const r = stackRect(s), side = doorSide(s), [d0, d1] = doorSpan(s, r), open = !full(s) || b.inside === s, R = BALL_R;
+    if (b.inside === s) {   // inside: bounce off the inner walls, except through the door
+      const L = r.x + R, Rr = r.x + r.w - R, T0 = r.y + R, B = r.y + r.h - R;
+      const through = (w, along) => side === w && along > d0 + R && along < d1 - R;
+      if (b.x < L) { if (through('left', b.y)) { leave(b); return; } b.x = L; b.vx = Math.abs(b.vx); }
+      else if (b.x > Rr) { if (through('right', b.y)) { leave(b); return; } b.x = Rr; b.vx = -Math.abs(b.vx); }
+      if (b.y < T0) { if (through('top', b.x)) { leave(b); return; } b.y = T0; b.vy = Math.abs(b.vy); }
+      else if (b.y > B) { if (through('bottom', b.x)) { leave(b); return; } b.y = B; b.vy = -Math.abs(b.vy); }
+      return;
+    }
+    // outside: if this step crossed into the box, see which wall it crossed and where
+    const L = r.x - R, Rr = r.x + r.w + R, T0 = r.y - R, B = r.y + r.h + R;
+    if (!(b.x > L && b.x < Rr && b.y > T0 && b.y < B)) return;
+    const dx = b.x - x0, dy = b.y - y0; let best = null;
+    const tryWall = (w, tc, along) => { if (tc >= 0 && tc <= 1.0001 && (!best || tc < best.tc)) best = { w, tc, along }; };
+    if (x0 <= L && dx > 0) { const tc = (L - x0) / dx; tryWall('left', tc, y0 + dy * tc); }
+    if (x0 >= Rr && dx < 0) { const tc = (Rr - x0) / dx; tryWall('right', tc, y0 + dy * tc); }
+    if (y0 <= T0 && dy > 0) { const tc = (T0 - y0) / dy; tryWall('top', tc, x0 + dx * tc); }
+    if (y0 >= B && dy < 0) { const tc = (B - y0) / dy; tryWall('bottom', tc, x0 + dx * tc); }
+    if (!best) { best = { w: Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'left' : 'right') : (dy > 0 ? 'top' : 'bottom'), tc: 0, along: 0 }; }
+    if (best.w === side && open && best.along > d0 + R && best.along < d1 - R && enter(s, b, t)) return;   // in through the door
+    // hit the outside of a wall: bounce off, no sound
+    b.x = x0 + dx * best.tc; b.y = y0 + dy * best.tc;
+    if (best.w === 'left') { b.x = L - .5; b.vx = -Math.abs(b.vx); } else if (best.w === 'right') { b.x = Rr + .5; b.vx = Math.abs(b.vx); }
+    else if (best.w === 'top') { b.y = T0 - .5; b.vy = -Math.abs(b.vy); } else { b.y = B + .5; b.vy = Math.abs(b.vy); }
   }
 
   // ---------- input ----------
-  let aim = { x: 0, y: -1 }, firing = null, fireAcc = 0, drag = null;
+  let aim = { x: -.7071, y: -.7071 }, firing = null, fireAcc = 0, drag = null;
   cv.addEventListener('pointerdown', (e) => {
     if (!ctx) return;
     const hit = [...T.stacks].reverse().find((s) => inRect(stackRect(s), e.clientX, e.clientY, 10));
@@ -199,8 +236,8 @@
     if (firing && firing.id === e.pointerId) firing = null;
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-  // slingshot: the cannon points away from your finger
-  function setAim(x, y) { const c = cannon(), dx = c.x - x, dy = c.y - y, d = Math.hypot(dx, dy); if (d > 18) aim = { x: dx / d, y: dy / d }; }
+  // the cannon (bottom-right corner) points at your finger
+  function setAim(x, y) { const c = cannon(), dx = x - c.x, dy = y - c.y, d = Math.hypot(dx, dy); if (d > 18) aim = { x: dx / d, y: dy / d }; }
 
   // ---------- edit panel ----------
   function chips(el, items, cur, on) {
@@ -217,6 +254,7 @@
         s.qual = 'custom'; setNotes(s, ns.sort((a, b) => a - b)); }; keys.appendChild(b); }
     chips($('dirs'), DIRS, s.dir, (v) => { s.dir = v; s.i = 0; changed(); });
     chips($('rates'), RATES, s.rate, (v) => { s.rate = v; s.next = 0; changed(); });
+    chips($('doors'), [['auto', 'Auto'], ['left', '← Left'], ['right', 'Right →'], ['top', '↑ Top'], ['bottom', '↓ Bottom']], s.door || 'auto', (v) => { s.door = v; changed(); });
     chips($('ranges'), [[1, '1 oct'], [2, '2'], [3, '3']], s.range, (v) => { s.range = v; changed(); });
     const snd = SOUNDS.concat(Object.keys(samples).map((k) => ['sample:' + k, '♪ ' + k.replace(/\.[^.]+$/, '').slice(0, 14)])).concat([['load', '＋ Your sample']]);
     chips($('sounds'), snd, s.sound || 'pluck', (v) => { if (v === 'load') return $('sampleFile').click(); s.sound = v; changed(); preview(s); });
@@ -229,7 +267,7 @@
       if (T.sel) { T.sel.sound = 'sample:' + f.name; changed(); preview(T.sel); } toast(`${f.name} loaded. It plays as C4 and is pitched for each note`); }
     catch (err) { toast('Could not read that file. Try a WAV or MP3'); }
   };
-  function setNotes(s, ns) { s.notes = ns; s.held = []; s.i = 0; changed(); }
+  function setNotes(s, ns) { for (const b of T.balls) if (b.inside === s) leave(b); s.notes = ns; s.held = []; s.i = 0; changed(); }
   function changed() { save(); renderEdit(); }
   $('gate').oninput = (e) => { if (T.sel) { T.sel.gate = +e.target.value; save(); } };
   $('hold').oninput = (e) => { if (T.sel) { T.sel.hold = +e.target.value; $('holdVal').textContent = T.sel.hold + 's'; save(); } };
@@ -277,12 +315,13 @@
       if (T.balls.length < 400) T.balls.push({ x: c.x + ax * 40, y: c.y + ay * 40, vx: ax * BALL_SPEED, vy: ay * BALL_SPEED, t0: t }); } }
     else fireAcc = 0;
     for (let i = T.balls.length - 1; i >= 0; i--) {
-      const b = T.balls[i]; b.x += b.vx * dt; b.y += b.vy * dt;
+      const b = T.balls[i], x0 = b.x, y0 = b.y; b.x += b.vx * dt; b.y += b.vy * dt;
       if (b.x < 4) { b.x = 4; b.vx = Math.abs(b.vx); } else if (b.x > W - 4) { b.x = W - 4; b.vx = -Math.abs(b.vx); }
       if (b.y < 4) { b.y = 4; b.vy = Math.abs(b.vy); } else if (b.y > H - 4) { b.y = H - 4; b.vy = -Math.abs(b.vy); }
-      const s = T.stacks.find((st) => inRect(stackRect(st), b.x, b.y, 4));
-      if (s) { capture(s, t); T.balls.splice(i, 1); continue; }
-      if (t - b.t0 > BALL_LIFE) T.balls.splice(i, 1);
+      if (b.inside && !T.stacks.includes(b.inside)) leave(b);
+      if (b.inside) collide(b, b.inside, x0, y0, t); else for (const st of T.stacks) { collide(b, st, x0, y0, t); if (b.inside) break; }
+      if (b.inside && t - b.tin > b.inside.hold) { burst(b.x, b.y, b.inside.col, t, 8); leave(b); T.balls.splice(i, 1); continue; }   // its hold is up: pop
+      if (!b.inside && t - b.t0 > BALL_LIFE) T.balls.splice(i, 1);
     }
     for (let i = T.sparks.length - 1; i >= 0; i--) { const p = T.sparks[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .92; p.vy *= .92; if (t - p.t0 > .5) T.sparks.splice(i, 1); }
     for (const s of T.stacks) s.fx = s.fx.filter((f) => t - f.at < .6);
@@ -301,7 +340,10 @@
     const vg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, 'rgba(74,14,109,.35)'); vg.addColorStop(1, 'rgba(16,1,34,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
     for (const s of T.stacks) drawStack(s, t);
     g.globalCompositeOperation = 'lighter';
-    for (const b of T.balls) glowDot(b.x, b.y, 4, '#FDE8B9', Math.min(1, (BALL_LIFE - (t - b.t0)) / 1));
+    for (const b of T.balls) {
+      if (b.inside) { const s = b.inside, act = s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = s.hold - (t - b.tin);
+        glowDot(b.x, b.y, act ? 6.5 : 4.5, act ? '#FFF4EA' : s.col, Math.min(1, left / .6) * (act ? 1 : .85)); }
+      else glowDot(b.x, b.y, 4, '#FDE8B9', Math.min(1, (BALL_LIFE - (t - b.t0)) / 1)); }
     for (const p of T.sparks) glowDot(p.x, p.y, 2.5, p.c, 1 - (t - p.t0) / .5);
     g.globalCompositeOperation = 'source-over';
     drawCannon(t);
@@ -309,8 +351,18 @@
   const soundName = (s) => { const v = s.sound || 'pluck'; if (v.startsWith('sample:')) return '♪ ' + v.slice(7).replace(/\.[^.]+$/, '').slice(0, 10); const x = SOUNDS.find((q) => q[0] === v); return x ? x[1].toLowerCase() : v; };
   function drawStack(s, t) {
     const r = stackRect(s), sel = T.sel === s, fl = Math.max(0, 1 - (t - s.flash) / .25);
-    g.fillStyle = rgba('#12022A', .82); rrect(r.x, r.y, r.w, r.h, 12); g.fill();
-    g.lineWidth = sel ? 3 : 2; g.strokeStyle = rgba(s.col, .6 + .4 * fl); g.shadowColor = s.col; g.shadowBlur = 14 + 16 * fl; g.stroke(); g.shadowBlur = 0;
+    g.fillStyle = rgba('#12022A', .82); g.fillRect(r.x, r.y, r.w, r.h);
+    // walls, with a gap for the door. A full stack shows its door closed (dashed).
+    const side = doorSide(s), [d0, d1] = doorSpan(s, r), shut = full(s);
+    g.lineWidth = sel ? 3.5 : 2.5; g.strokeStyle = rgba(s.col, .65 + .35 * fl); g.shadowColor = s.col; g.shadowBlur = 14 + 16 * fl; g.lineCap = 'round';
+    const wall = (x1, y1, x2, y2, w) => { g.beginPath();
+      if (w === side) { if (y1 === y2) { g.moveTo(x1, y1); g.lineTo(d0, y1); g.moveTo(d1, y1); g.lineTo(x2, y2); } else { g.moveTo(x1, y1); g.lineTo(x1, d0); g.moveTo(x1, d1); g.lineTo(x2, y2); } }
+      else { g.moveTo(x1, y1); g.lineTo(x2, y2); } g.stroke(); };
+    wall(r.x, r.y, r.x + r.w, r.y, 'top'); wall(r.x + r.w, r.y, r.x + r.w, r.y + r.h, 'right'); wall(r.x, r.y + r.h, r.x + r.w, r.y + r.h, 'bottom'); wall(r.x, r.y, r.x, r.y + r.h, 'left');
+    g.shadowBlur = 0;
+    { const horiz = side === 'top' || side === 'bottom', p = side === 'top' ? r.y : side === 'bottom' ? r.y + r.h : side === 'left' ? r.x : r.x + r.w;
+      g.lineWidth = 2; g.strokeStyle = shut ? rgba(s.col, .5) : rgba('#FDE8B9', .55 + .3 * Math.sin(t * 6)); g.setLineDash(shut ? [3, 4] : [1, 7]); g.beginPath();
+      if (horiz) { g.moveTo(d0, p); g.lineTo(d1, p); } else { g.moveTo(p, d0); g.lineTo(p, d1); } g.stroke(); g.setLineDash([]); g.lineCap = 'butt'; }
     if (sel) { g.setLineDash([4, 5]); g.strokeStyle = rgba('#FDE8B9', .8); rrect(r.x - 6, r.y - 6, r.w + 12, r.h + 12, 16); g.stroke(); g.setLineDash([]); }
     // the arpeggiator's current note, from the scheduled steps that have already sounded
     let act = null; for (const f of s.fx) if (f.at <= t && t - f.at < Math.max(.08, f.len)) act = f;
@@ -319,10 +371,6 @@
       g.fillStyle = hit ? rgba('#FFF4EA', .95) : on ? rgba(s.col, .25 + .45 * life) : 'rgba(255,255,255,.06)';
       rrect(r.x + 6, y + 3, r.w - 12, BAR_H - 6, 5); g.fill();
       g.fillStyle = hit ? '#210d32' : on ? '#FFF4EA' : 'rgba(255,244,234,.45)'; g.font = '700 10px system-ui, sans-serif'; g.textBaseline = 'middle'; g.fillText(nn(m), r.x + 11, y + BAR_H / 2);
-      if (on) { // the ball holding this note bobs at the bar's right end, and jumps out when its note plays
-        const jump = hit ? 1 - (t - act.at) / Math.max(.08, act.len) : 0, ox = r.x + r.w - 12 + (hit ? jump * (14 + 8 * act.o) : 0) + Math.sin(t * 5 + h.ph) * 1.5, oy = y + BAR_H / 2 + Math.cos(t * 4 + h.ph) * 1.5;
-        g.globalCompositeOperation = 'lighter'; glowDot(ox, oy, hit ? 5 : 3.5, hit ? '#FFF4EA' : s.col, .5 + .5 * life); g.globalCompositeOperation = 'source-over';
-      }
     });
     g.fillStyle = rgba(s.col, .95); g.font = '800 11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'bottom';
     const label = (s.qual === 'custom' ? 'custom' : NAMES[s.root] + ' ' + s.qual) + '  ' + DIR_ICON[s.dir] + ' ' + RATES.find((x) => x[0] === s.rate)[1] + (s.range > 1 ? ' ×' + s.range : '') + '  ' + soundName(s);
@@ -344,5 +392,5 @@
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  window.__toy = { T, PRESETS, applyPreset, aim: () => aim, sequence, heldIdx, capture };
+  window.__toy = { T, PRESETS, applyPreset, aim: () => aim, sequence, heldIdx, doorSide, cannon };
 })();
