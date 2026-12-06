@@ -1,8 +1,8 @@
-import { Analyzer, F_MIN, F_MAX, detectTempo } from './audio.js?v=11';
-import { GROUPS, PARAMS, PRESETS, defaults, isLookParam, addCopy, removeCopy, COPIES, COPYABLE, copyList, cloneId } from './params.js?v=11';
-import { Stage } from './scene.js?v=11';
-import { Timeline } from './timeline.js?v=11';
-import * as Exp from './export.js?v=11';
+import { Analyzer, F_MIN, F_MAX, detectTempo } from './audio.js?v=12';
+import { GROUPS, PARAMS, PRESETS, defaults, isLookParam, addCopy, removeCopy, COPIES, COPYABLE, copyList, cloneId } from './params.js?v=12';
+import { Stage } from './scene.js?v=12';
+import { Timeline } from './timeline.js?v=12';
+import * as Exp from './export.js?v=12';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -204,7 +204,7 @@ function frame(ts) {
   drawMeters();
   if (ui.built) { drawHz(); drawScrub(); }
   drawTimeline(t);
-  if (frameN % 5 === 0) syncControls();
+  if (frameN % 5 === 0) { syncControls(); updateBigTimeline(); }
   if (frameN % 15 === 0) { updateEditing(); if (ui.built) updateChipDots(); }
 }
 
@@ -555,22 +555,29 @@ function updateRange() {
 }
 
 // ---------------- timeline canvas ----------------
+// the same timeline can be drawn on more than one canvas: the small one in the panel and the big ⤢ pop-up
 const tl = $('#timeline');
+const tlCanvases = [tl];
 let dragMarker = null;
 function tlX(t, W) { return duration() ? (t / duration()) * W : 0; }
 function drawTimeline(tNow = now()) {
+  for (const c of tlCanvases) if (c.isConnected && c.offsetParent !== null) drawTl(c, tNow);
+}
+function drawTl(cv, tNow) {
   const dpr = window.devicePixelRatio || 1;
-  const W = tl.clientWidth, H = 76;
-  if (tl.width !== Math.round(W * dpr)) { tl.width = Math.round(W * dpr); tl.height = Math.round(H * dpr); }
-  const g = tl.getContext('2d');
+  const big = cv.dataset.big === '1';
+  const W = cv.clientWidth, H = cv.clientHeight || 76;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, W, H);
   if (!state.song) {
     g.fillStyle = '#8d87a8'; g.font = '12px Segoe UI, sans-serif';
-    g.fillText('Timeline: load a song to see it here', 12, 40);
+    g.fillText('Timeline: load a song to see it here', 12, H / 2 + 4);
     return;
   }
-  const top = 18, wh = H - top - 12, mid = top + wh / 2;
+  const flagH = big ? 34 : Math.min(18, H * 0.3);
+  const top = flagH + 4, wh = H - top - 8, mid = top + wh / 2;
   // in/out
   if (state.inPt != null || state.outPt != null) {
     const a = tlX(state.inPt ?? 0, W), b = tlX(state.outPt ?? duration(), W);
@@ -579,72 +586,135 @@ function drawTimeline(tNow = now()) {
   }
   // waveform
   const peaks = state.analyzer.overview(Math.max(100, Math.min(4000, Math.round(W))));
-  g.fillStyle = '#4b4470';
+  const px = tlX(tNow, W);
   for (let x = 0; x < W; x++) {
     const v = peaks[Math.floor((x / W) * peaks.length)] || 0;
-    const h = v * wh * 0.95;
+    const h = Math.max(1, v * wh * 0.95);
+    g.fillStyle = x < px ? '#8a6cff' : '#4b4470';
     g.fillRect(x, mid - h / 2, 1, h);
   }
-  // played part
-  const px = tlX(tNow, W);
-  g.save(); g.beginPath(); g.rect(0, 0, px, H); g.clip();
-  g.fillStyle = '#8a6cff';
-  for (let x = 0; x < px; x++) {
-    const v = peaks[Math.floor((x / W) * peaks.length)] || 0;
-    const h = v * wh * 0.95;
-    g.fillRect(x, mid - h / 2, 1, h);
-  }
-  g.restore();
   // moves ticks
   g.fillStyle = '#ff9b2b';
   for (const id of state.tl.laneIds()) for (const pt of state.tl.lanes[id]) g.fillRect(tlX(pt.t, W), H - 6, 1, 5);
-  // looks
-  g.font = '11px Segoe UI, sans-serif';
+  // looks: a flag per look, the part of the song each look covers is tinted
   const act = activeMarker();
-  for (const m of state.tl.markers) {
-    const x = tlX(m.t, W);
-    const on = m === act;
+  const ms = state.tl.markers;
+  g.font = (big ? '600 14px' : '11px') + ' Segoe UI, sans-serif';
+  ms.forEach((m, i) => {
+    const x = tlX(m.t, W), x2 = i + 1 < ms.length ? tlX(ms[i + 1].t, W) : W;
+    const on = m === act, drag = dragMarker && dragMarker.m === m;
+    if (on) { g.fillStyle = '#ff2bd614'; g.fillRect(x, top, x2 - x, H - top); }
     if (m.fade > 0) { g.fillStyle = '#ff2bd633'; g.fillRect(x, 0, tlX(m.t + m.fade, W) - x, H); }
-    g.fillStyle = on ? '#ff2bd6' : '#c58ad9';
-    g.fillRect(x, 0, 1.5, H);
-    g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 10, 0); g.lineTo(x + 10, 14); g.lineTo(x, 14); g.fill();
-    g.fillStyle = '#fff'; g.fillText(m.name, x + 13, 11);
-  }
+    g.fillStyle = drag ? '#ffd34d' : on ? '#ff2bd6' : '#c58ad9';
+    g.fillRect(x - (big ? 1 : 0.5), 0, big ? 3 : 1.5, H);
+    const want = big ? Math.max(60, g.measureText('⇔ ' + m.name).width + 14) : 10;
+    // near the end of the song (or the next look) the flag flips to the left of its line
+    const left = big && x2 - x < want && x > x2 - x;
+    const fw = big ? Math.min(want, Math.max(24, left ? x - 2 : x2 - x - 2)) : 10;
+    const fx = left ? x - fw : x;
+    g.beginPath(); g.roundRect ? g.roundRect(fx, 0, fw, flagH, big ? (left ? [8, 0, 0, 8] : [0, 8, 8, 0]) : 0) : g.rect(fx, 0, fw, flagH); g.fill();
+    g.fillStyle = big ? '#000' : '#fff';
+    if (big) { g.save(); g.beginPath(); g.rect(fx, 0, fw, flagH); g.clip(); g.fillText('⇔ ' + m.name, fx + 6, flagH / 2 + 5); g.restore(); }
+    else g.fillText(m.name, x + 13, 11);
+    if (drag) { g.fillStyle = '#ffd34d'; g.font = '600 13px Segoe UI, sans-serif'; g.fillText(fmt(m.t, true), Math.min(x + 6, W - 60), H - 10); g.font = (big ? '600 14px' : '11px') + ' Segoe UI, sans-serif'; }
+  });
   // playhead
   g.fillStyle = '#fff'; g.fillRect(px - 1, 0, 2, H);
 }
-function tlTime(e) {
-  const r = tl.getBoundingClientRect();
+function tlTime(cv, e) {
+  const r = cv.getBoundingClientRect();
   return Math.max(0, Math.min(duration(), ((e.clientX - r.left) / r.width) * duration()));
 }
-tl.addEventListener('pointerdown', (e) => {
-  if (!state.song) return;
-  const r = tl.getBoundingClientRect();
-  const y = e.clientY - r.top;
-  const t = tlTime(e);
-  if (y < 18) {
-    const tol = (12 / r.width) * duration();
-    const m = state.tl.markers.find((mm) => t >= mm.t - 2 * tol / 12 && t <= mm.t + tol);
-    if (m) { dragMarker = { m, moved: false }; tl.setPointerCapture(e.pointerId); return; }
+// flags are easy to grab: anywhere near the flag's line in the top part, the nearest one wins
+function hitMarker(cv, e) {
+  const r = cv.getBoundingClientRect();
+  const big = cv.dataset.big === '1';
+  const y = e.clientY - r.top, x = e.clientX - r.left;
+  const flagZone = big ? r.height * 0.6 : Math.max(26, r.height * 0.45);
+  if (y > flagZone) return null;
+  const reach = e.pointerType === 'mouse' ? 10 : 24;
+  let best = null, bd = Infinity;
+  for (const m of state.tl.markers) {
+    const mx = tlX(m.t, r.width);
+    const d = (x >= mx && x <= mx + (big ? 60 : 12)) || (big && x <= mx && x >= mx - 60 && y < 40) ? 0 : Math.abs(x - mx);
+    if (d < reach && d < bd) { bd = d; best = m; }
   }
-  seek(t);
-  dragMarker = { seeking: true };
-  tl.setPointerCapture(e.pointerId);
-});
-tl.addEventListener('pointermove', (e) => {
-  if (!dragMarker) return;
-  const t = tlTime(e);
-  if (dragMarker.seeking) { seek(t); return; }
-  dragMarker.moved = true;
-  dragMarker.m.t = t;
-  state.tl.sortMarkers();
-});
-tl.addEventListener('pointerup', () => {
-  if (dragMarker && dragMarker.m) {
-    if (dragMarker.moved) { renderLooks(); scheduleSave(); } else seek(dragMarker.m.t + 0.001);
+  return best;
+}
+function attachTl(cv) {
+  cv.style.touchAction = 'none'; // the browser must not scroll or zoom while a finger drags here
+  cv.addEventListener('pointerdown', (e) => {
+    if (!state.song) return;
+    e.preventDefault();
+    cv.setPointerCapture(e.pointerId);
+    const m = hitMarker(cv, e);
+    if (m) { dragMarker = { m, moved: false, cv, grab: tlTime(cv, e) - m.t }; drawTimeline(); return; }
+    seek(tlTime(cv, e));
+    dragMarker = { seeking: true, cv };
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (!dragMarker || dragMarker.cv !== cv) return;
+    e.preventDefault();
+    const t = tlTime(cv, e);
+    if (dragMarker.seeking) { seek(t); return; }
+    const nt = Math.max(0, Math.min(duration(), t - dragMarker.grab));
+    if (!dragMarker.moved && Math.abs(nt - dragMarker.m.t) < duration() * 0.002) return; // a tap is not a drag
+    dragMarker.moved = true;
+    dragMarker.m.t = nt;
+    state.tl.sortMarkers();
+    drawTimeline();
+  });
+  const end = () => {
+    if (!dragMarker || dragMarker.cv !== cv) return;
+    const d = dragMarker;
+    dragMarker = null;
+    if (d.m) {
+      if (d.moved) { renderLooks(); updateEditing(); scheduleSave(); toast(`${d.m.name} now starts at ${fmt(d.m.t, true)}.`); }
+      else seek(d.m.t + 0.001);
+    }
+    drawTimeline();
+  };
+  cv.addEventListener('pointerup', end);
+  cv.addEventListener('pointercancel', end);
+  cv.addEventListener('lostpointercapture', end);
+}
+attachTl(tl);
+{
+  const ex = document.createElement('button');
+  ex.className = 'btn small tlexpand'; ex.textContent = '⤢ Big'; ex.title = 'Open a big timeline to drag look flags easily';
+  ex.addEventListener('click', (e) => { e.stopPropagation(); openBigTimeline(); });
+  $('#tlWrap').appendChild(ex);
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeBigTimeline(); });
+// ⤢ big timeline pop-up: a large view so look flags are easy to grab and slide
+function openBigTimeline() {
+  let pop = document.getElementById('bigTl');
+  if (!pop) {
+    pop = document.createElement('div'); pop.id = 'bigTl';
+    pop.innerHTML = `<div class="bigbox"><div class="bighead"><b>Looks on the timeline</b><span class="hint">Drag a flag to move where that look starts. Tap anywhere else to jump there.</span><button class="btn small ghost" data-x>✕</button></div>
+      <canvas data-big="1"></canvas>
+      <div class="bigrow"><button class="btn" data-play>▶ Play</button><button class="btn primary" data-look>＋ Look here</button><span class="bigtime"></span><span class="bigedit"></span></div></div>`;
+    document.body.appendChild(pop);
+    const cv = pop.querySelector('canvas');
+    attachTl(cv); tlCanvases.push(cv);
+    pop.addEventListener('click', (e) => { if (e.target === pop) closeBigTimeline(); });
+    pop.querySelector('[data-x]').addEventListener('click', closeBigTimeline);
+    pop.querySelector('[data-play]').addEventListener('click', () => (state.playing ? pause() : play()));
+    pop.querySelector('[data-look]').addEventListener('click', () => { addLookHere(); drawTimeline(); });
   }
-  dragMarker = null;
-});
+  pop.classList.add('open');
+  updateBigTimeline();
+  requestAnimationFrame(() => drawTimeline());
+}
+function closeBigTimeline() { const p = document.getElementById('bigTl'); if (p) p.classList.remove('open'); }
+function updateBigTimeline() {
+  const p = document.getElementById('bigTl');
+  if (!p || !p.classList.contains('open')) return;
+  const m = activeMarker();
+  p.querySelector('[data-play]').textContent = state.playing ? '⏸ Pause' : '▶ Play';
+  p.querySelector('.bigtime').textContent = `${fmt(now(), true)} / ${fmt(duration())}`;
+  p.querySelector('.bigedit').innerHTML = `Editing <b>${m ? escapeHtml(m.name) : 'Start look'}</b>`;
+}
 
 // ---------------- meters ----------------
 const mc = $('#meters');

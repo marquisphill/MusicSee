@@ -1,5 +1,5 @@
 // Looks (full settings placed at points in the song) + Moves (single controls recorded while performing).
-import { PARAMS, blendValue, isLookParam } from './params.js?v=11';
+import { PARAMS, blendValue, isLookParam } from './params.js?v=12';
 
 export class Timeline {
   constructor() {

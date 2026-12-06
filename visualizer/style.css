@@ -65,7 +65,7 @@ main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 390px; min-
 .pad.rec.on { background: var(--rec); border-color: var(--rec); color: #fff; animation: blink 1.2s infinite; }
 
 #tlWrap { position: relative; }
-#timeline { width: 100%; display: block; border-radius: 8px; background: #0c0a14; border: 1px solid var(--line); cursor: pointer; }
+#timeline { width: 100%; height: 76px; display: block; border-radius: 8px; background: #0c0a14; border: 1px solid var(--line); cursor: pointer; }
 #editing { font-size: 12px; color: var(--muted); min-height: 16px; }
 #editing b { color: var(--accent2); }
 
@@ -368,3 +368,18 @@ body.mobile.hudHidden .lookbadge, body.painting .lookbadge { display: none !impo
 .tileacts { display: flex; gap: 4px; }
 .tileacts .btn { flex: 1; }
 .copyrow { gap: 6px; margin-bottom: 8px; }
+
+/* timeline: ⤢ big pop-up for dragging look flags */
+.tlexpand { position: absolute; right: 4px; bottom: 4px; padding: 2px 8px !important; font-size: 12px !important; opacity: .85; background: rgba(0,0,0,.55) !important; }
+#bigTl { display: none; }
+#bigTl.open { display: flex; position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.6); align-items: center; justify-content: center; padding: 10px; }
+#bigTl .bigbox { width: min(1100px, 100%); background: rgba(14,10,24,.96); border: 1px solid rgba(255,255,255,.2); border-radius: 16px; padding: 12px; color: var(--text); display: flex; flex-direction: column; gap: 10px; }
+#bigTl .bighead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#bigTl .bighead b { font-size: 16px; }
+#bigTl .bighead .hint { flex: 1; font-size: 12px; opacity: .75; }
+#bigTl canvas { width: 100%; height: min(240px, 38vh); display: block; border-radius: 10px; background: #0c0a14; border: 1px solid rgba(255,255,255,.2); touch-action: none; cursor: pointer; }
+#bigTl .bigrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#bigTl .bigrow .btn { min-height: 44px; }
+#bigTl .bigtime { font: 13px Consolas, monospace; opacity: .8; }
+#bigTl .bigedit { margin-left: auto; font-size: 13px; }
+#bigTl .bigedit b { color: #ffd34d; }
