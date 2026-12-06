@@ -1,5 +1,6 @@
 // Arp Cannon · MusicSee v3 toy
-// A cannon sits in the middle of the screen. Hold a finger anywhere and it fires balls the opposite way (slingshot); drag to aim.
+// A cannon rides an invisible rail along the bottom. Left thumb (left half of the screen): slide up/down to aim; it fires while that thumb is down.
+// Right thumb (right half): swipe left/right to slide the cannon along the rail.
 // Chord stacks sit around the screen. Each ball that lands in a stack holds one of its notes (lowest free note first) for a few seconds.
 // Every stack runs an arpeggiator over the notes that are held right now, like FL Studio's channel arpeggiator:
 // direction Up / Down / Up-Down / Up-Down with doubled ends / Random, Time (1/8, 1/16, 1/32), Gate (note length) and Range (octaves).
@@ -168,12 +169,13 @@
   const stackRect = (s) => { const h = stackH(s), cx = s.x * W, cy = s.y * H; return { x: cx - STACK_W / 2, y: cy - h / 2, w: STACK_W, h }; };
   const barY = (s, r, i) => r.y + r.h - 8 - (i + 1) * BAR_H;   // lowest note at the bottom
   const inRect = (r, x, y, pad = 0) => x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad;
-  // the cannon is fixed in the bottom-right corner
-  const cannon = () => ({ x: W - 58, y: H - 58 });
+  // the cannon rides an invisible rail along the bottom of the screen
+  let railX = .5; try { railX = +(localStorage.getItem('bhd.toy.rail') || .5); } catch (e) {}
+  const RAIL_PAD = 40, cannon = () => ({ x: clamp(railX * W, RAIL_PAD, W - RAIL_PAD), y: H - 46 });
   // each stack is a box with a door in one wall. "auto" puts the door on the wall that faces the cannon.
   function doorSide(s) {
     if (s.door && s.door !== 'auto') return s.door;
-    const c = cannon(), dx = c.x - s.x * W, dy = c.y - s.y * H; return Math.abs(dx) * .8 > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'bottom' : 'top');
+    const dx = W / 2 - s.x * W, dy = H - s.y * H; return Math.abs(dx) * .8 > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'bottom' : 'top');
   }
   const full = (s) => s.notes.every((_, i) => s.held[i]);
   // the door's span along its wall: [from, to] in screen px, on the x axis for top/bottom walls, the y axis for left/right walls
@@ -217,27 +219,41 @@
   }
 
   // ---------- input ----------
-  let aim = { x: -.7071, y: -.7071 }, firing = null, fireAcc = 0, drag = null;
+  // Two thumbs: the left half of the screen aims (slide up/down; fires while held), the right half moves (swipe left/right).
+  // Touches that start on a stack still pick it up / open its editor.
+  const AIM_MIN = -Math.PI + .12, AIM_MAX = -.12, AIM_GAIN = Math.PI / 260;   // a ~260 px slide sweeps the whole half-circle
+  let aimAng = -Math.PI / 2; try { aimAng = clamp(+(localStorage.getItem('bhd.toy.aim') || -Math.PI / 2), AIM_MIN, AIM_MAX); } catch (e) {}
+  let aim = { x: Math.cos(aimAng), y: Math.sin(aimAng) }, firing = null, mover = null, fireAcc = 0, drag = null;
+  function setAimAng(a) { aimAng = clamp(a, AIM_MIN, AIM_MAX); aim = { x: Math.cos(aimAng), y: Math.sin(aimAng) }; }
   cv.addEventListener('pointerdown', (e) => {
     if (!ctx) return;
     const hit = [...T.stacks].reverse().find((s) => inRect(stackRect(s), e.clientX, e.clientY, 10));
     if (hit && !drag) { drag = { id: e.pointerId, s: hit, ox: e.clientX - hit.x * W, oy: e.clientY - hit.y * H, sx: e.clientX, sy: e.clientY, moved: false }; cv.setPointerCapture(e.pointerId); return; }
-    if (!firing) { firing = { id: e.pointerId }; setAim(e.clientX, e.clientY); cv.setPointerCapture(e.pointerId); }
+    if (e.clientX < W / 2) { if (!firing) { firing = { id: e.pointerId, ly: e.clientY }; cv.setPointerCapture(e.pointerId); } }
+    else if (!mover) { mover = { id: e.pointerId, lx: e.clientX }; cv.setPointerCapture(e.pointerId); }
   });
   cv.addEventListener('pointermove', (e) => {
     if (drag && drag.id === e.pointerId) {
       if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8) drag.moved = true;
       if (drag.moved) { drag.s.x = clamp((e.clientX - drag.ox) / W, .05, .95); drag.s.y = clamp((e.clientY - drag.oy) / H, .1, .95); }
     }
-    if (firing && firing.id === e.pointerId) setAim(e.clientX, e.clientY);
+    // left thumb: slide up = swing the barrel to the right, slide down = to the left
+    if (firing && firing.id === e.pointerId) { setAimAng(aimAng - (e.clientY - firing.ly) * AIM_GAIN); firing.ly = e.clientY; }
+    // right thumb: the cannon follows your swipe along the rail
+    if (mover && mover.id === e.pointerId) { railX = clamp(railX + (e.clientX - mover.lx) / W, RAIL_PAD / W, 1 - RAIL_PAD / W); mover.lx = e.clientX; }
   });
   const up = (e) => {
     if (drag && drag.id === e.pointerId) { if (!drag.moved) select(drag.s); else save(); drag = null; }
-    if (firing && firing.id === e.pointerId) firing = null;
+    if (firing && firing.id === e.pointerId) { firing = null; try { localStorage.setItem('bhd.toy.aim', aimAng); } catch (err) {} }
+    if (mover && mover.id === e.pointerId) { mover = null; try { localStorage.setItem('bhd.toy.rail', railX); } catch (err) {} }
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-  // the cannon (bottom-right corner) points at your finger
-  function setAim(x, y) { const c = cannon(), dx = x - c.x, dy = y - c.y, d = Math.hypot(dx, dy); if (d > 18) aim = { x: dx / d, y: dy / d }; }
+  // keyboard on a computer: ← → move, ↑ ↓ aim, space fires
+  addEventListener('keydown', (e) => { if (!ctx || e.target.tagName === 'INPUT') return;
+    if (e.key === 'ArrowLeft') railX = clamp(railX - .02, 0, 1); else if (e.key === 'ArrowRight') railX = clamp(railX + .02, 0, 1);
+    else if (e.key === 'ArrowUp') setAimAng(aimAng + .06); else if (e.key === 'ArrowDown') setAimAng(aimAng - .06);
+    else if (e.key === ' ') { firing = firing || { id: 'key', ly: 0 }; e.preventDefault(); } });
+  addEventListener('keyup', (e) => { if (e.key === ' ' && firing && firing.id === 'key') firing = null; });
 
   // ---------- edit panel ----------
   function chips(el, items, cur, on) {
@@ -303,7 +319,7 @@
     ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9; master.connect(ctx.destination);
     try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1500))]); } catch (e) {}
     await Promise.race([Promise.all([loadPluck(), loadSamples()]), new Promise((r) => setTimeout(r, 4000))]);
-    realign(); $('title').hidden = true; $('bar').hidden = false; toast('Hold anywhere to fire. Drag to aim.');
+    realign(); $('title').hidden = true; $('bar').hidden = false; toast('Left thumb: slide up/down to aim and fire. Right thumb: swipe to move.');
   };
 
   // ---------- update ----------
@@ -392,5 +408,5 @@
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  window.__toy = { T, PRESETS, applyPreset, aim: () => aim, sequence, heldIdx, doorSide, cannon };
+  window.__toy = { T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon };
 })();
