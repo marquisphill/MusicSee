@@ -1,8 +1,8 @@
-import { Analyzer, F_MIN, F_MAX } from './audio.js?v=9';
-import { GROUPS, PARAMS, PRESETS, defaults, isLookParam } from './params.js?v=9';
-import { Stage } from './scene.js?v=9';
-import { Timeline } from './timeline.js?v=9';
-import * as Exp from './export.js?v=9';
+import { Analyzer, F_MIN, F_MAX, detectTempo } from './audio.js?v=10';
+import { GROUPS, PARAMS, PRESETS, defaults, isLookParam } from './params.js?v=10';
+import { Stage } from './scene.js?v=10';
+import { Timeline } from './timeline.js?v=10';
+import * as Exp from './export.js?v=10';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -91,6 +91,7 @@ async function loadSong(name, arrayBuffer) {
   try { buffer = await ctx.decodeAudioData(arrayBuffer); } catch (e) { toast(`Couldn't read that audio file (${e.message || e}).`); return; }
   pause();
   saveNow();
+  state.stems = [];
   state.song = { name, buffer };
   state.analyzer = new Analyzer(buffer);
   state.offset = 0;
@@ -106,6 +107,7 @@ async function loadSong(name, arrayBuffer) {
     toast(`Loaded ${name} with the look you saved for it.`);
   }
   refreshAll();
+  loadStoredStems(name);
 }
 
 // ---------------- params ----------------
@@ -180,7 +182,10 @@ new ResizeObserver(layout).observe($('#stage'));
 function step(t, dt, render = true) {
   const eff = computeEff(t);
   state.analyzer.update(Math.max(0, t), dt, eff);
-  stage.update(t, dt, state.analyzer, eff);
+  // only stems that some object listens to need analysing
+  const used = new Set(STEM_IDS.map((id) => eff[id]));
+  for (const st of state.stems) if (used.has(st.name)) st.analyzer.update(Math.max(0, t), dt, eff);
+  stage.update(t, dt, state.analyzer, eff, stemMap());
   if (render) stage.render();
 }
 
@@ -280,7 +285,7 @@ function buildControl(p) {
   } else if (p.type === 'select') {
     input = document.createElement('select');
     for (const [v, l] of p.options) input.add(new Option(l, v));
-    input.addEventListener('change', () => setParam(p.id, input.value));
+    input.addEventListener('change', () => { setParam(p.id, input.value); if (p.stem) renderStemList(); if (['tempoLock'].includes(p.id)) updateTempoInfo(); });
   } else if (p.type === 'toggle') {
     const sw = document.createElement('label');
     sw.className = 'switch';
@@ -801,7 +806,7 @@ async function finalRender() {
   const abort = new AbortController();
   state.renderAbort = abort;
   state.override = {}; state.touched.clear();
-  state.analyzer.reset(); stage.reset();
+  resetAnalyzers(); stage.reset();
   const dt = 1 / fps;
   for (let t = Math.max(0, start - 1); t < start - 1e-6; t += dt) step(t, dt, false); // warm up smoothing
   setBusy('Rendering final video…', 'Starting…', 0);
@@ -825,7 +830,7 @@ async function finalRender() {
     state.exporting = null;
     state.renderAbort = null;
     setBusy(null);
-    state.analyzer.reset();
+    resetAnalyzers();
     layout();
   }
 }
@@ -1009,16 +1014,16 @@ const OBJ_INFO = {
   image: 'Your picture, flat or as a 3D copy',
   title: 'Song title and artist name',
 };
-const SLOT_NAMES = ['Size', 'Spin', 'Hears', 'Beat sensitivity', 'Colour', 'Colour 2', 'Glow', 'Opacity'];
+const SLOT_NAMES = ['Size', 'Spin', 'Hears', 'Listens to', 'Beat on', 'Beat sensitivity', 'Colour', 'Colour 2', 'Glow', 'Opacity'];
 const COMMON = {
-  core: ['coreSize', 'coreSpin', 'HZ', 'coreBeatSens', 'coreColA', 'coreColB', 'coreGlow', null],
-  bars: ['barsRadius', 'barsSpin', 'HZ', 'barsBeatSens', 'barsColA', 'barsColB', 'barsGlow', null],
-  tunnel: ['tunRadius', 'tunSpin', 'HZ', 'tunBeatSens', 'tunColA', 'tunColB', 'tunGlow', null],
-  particles: ['partSpread', 'partSwirl', 'HZ', 'partBeatSens', 'partColA', 'partColB', 'partGlow', null],
-  terrain: ['terWidth', 'terSpin', 'HZ', 'terBeatSens', 'terColA', 'terColB', 'terGlow', null],
-  scope: ['scopeRadius', 'scopeSpin', 'HZ', 'scopeBeatSens', 'scopeCol', null, 'scopeGlow', null],
-  image: ['imgSize', 'imgSpin', 'HZ', 'imgBeatSens', null, null, 'objGlow', 'imgOpacity'],
-  title: ['titleSize', null, null, null, 'titleCol', null, null, 'titleOpacity'],
+  core: ['coreSize', 'coreSpin', 'HZ', 'coreSrc', 'coreGrid', 'coreBeatSens', 'coreColA', 'coreColB', 'coreGlow', null],
+  bars: ['barsRadius', 'barsSpin', 'HZ', 'barsSrc', 'barsGrid', 'barsBeatSens', 'barsColA', 'barsColB', 'barsGlow', null],
+  tunnel: ['tunRadius', 'tunSpin', 'HZ', 'tunSrc', 'tunGrid', 'tunBeatSens', 'tunColA', 'tunColB', 'tunGlow', null],
+  particles: ['partSpread', 'partSwirl', 'HZ', 'partSrc', 'partGrid', 'partBeatSens', 'partColA', 'partColB', 'partGlow', null],
+  terrain: ['terWidth', 'terSpin', 'HZ', 'terSrc', 'terGrid', 'terBeatSens', 'terColA', 'terColB', 'terGlow', null],
+  scope: ['scopeRadius', 'scopeSpin', 'HZ', 'scopeSrc', 'scopeGrid', 'scopeBeatSens', 'scopeCol', null, 'scopeGlow', null],
+  image: ['imgSize', 'imgSpin', 'HZ', 'imgSrc', 'imgGrid', 'imgBeatSens', null, null, 'objGlow', 'imgOpacity'],
+  title: ['titleSize', null, null, null, null, null, 'titleCol', null, null, 'titleOpacity'],
 };
 const g$ = (id) => GROUPS.find((g) => g.id === id);
 const TOOLS = [
@@ -1086,8 +1091,13 @@ function buildMobile() {
   const timeRow = mk('div', 'row'); timeRow.append($('#time'), $('#meters'));
   const projRow = mk('div', 'row'); projRow.append($('#saveProj'), $('#openProj').parentElement);
   const r1 = mk('div', 'row'); r1.append(fileLab, demo);
-  song.append(name, r1, restart, loop, timeRow, mk('p', 'hint', 'Projects keep every look and move for this song.'), projRow);
+  const stemLab = mk('label', 'btn big1', '<input id="stemIn" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac" multiple class="vh">🎚 Add stems');
+  const stemList = mk('div'); stemList.id = 'stemList';
+  song.append(name, r1, restart, loop, timeRow, mk('div', 'colhint own', 'Stems'), stemLab, stemList,
+    mk('p', 'hint', 'Projects keep every look and move for this song.'), projRow);
   park.appendChild(song);
+  $('#stemIn').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; addStems(f); });
+  renderStemList();
   restart.addEventListener('click', () => closeSheet());
 
   const pill = btn('chip ctlpill', '', () => { ui.open = !ui.open; updateTopBar(true); renderHud(); }, 'Show or hide the controls');
@@ -1456,6 +1466,167 @@ function drawScrub() {
   g.fillStyle = '#fff'; g.fillRect(px - dpr, 0, 2 * dpr, H);
 }
 
+// ---------------- stems: separate tracks (kick, bass, hats...) that objects can listen to ----------------
+state.stems = [];
+const stemMap = () => { const m = {}; for (const s of state.stems) m[s.name] = s.analyzer; return m; };
+const STEM_IDS = Object.keys(PARAMS).filter((id) => PARAMS[id].stem);
+function resetAnalyzers() { state.analyzer.reset(); for (const s of state.stems) s.analyzer.reset(); }
+function stemNameOf(file) { return file.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim().slice(0, 40) || 'stem'; }
+function refreshStemOptions() {
+  const opts = [['mix', 'Full mix'], ...state.stems.map((s) => [s.name, s.name])];
+  for (const id of STEM_IDS) {
+    PARAMS[id].options = opts;
+    const c = ctlEls[id];
+    if (!c) continue;
+    const v = state.base[id] || 'mix';
+    c.input.innerHTML = '';
+    for (const [val, label] of opts) c.input.add(new Option(label, val));
+    if (!opts.some(([val]) => val === v)) c.input.add(new Option(`${v} (not loaded)`, v));
+    c.input.value = v;
+  }
+  renderStemList();
+}
+function renderStemList() {
+  const box = document.getElementById('stemList');
+  if (!box) return;
+  box.replaceChildren();
+  if (!state.stems.length) { box.appendChild(mk('p', 'hint', 'No stems yet. Export the parts of this song from FL Studio (kick, snare, hats, bass, lead, vocals) and add them here. Then pick one under each object\'s “Listens to”.')); return; }
+  for (const s of state.stems) {
+    const users = STEM_IDS.filter((id) => state.base[id] === s.name).map((id) => GROUPS.find((g) => g.id === PARAMS[id].group).short);
+    const row = mk('div', 'stemrow', `<b>${escapeHtml(s.name)}</b><small>${users.length ? '→ ' + users.join(', ') : 'not used yet'}</small>`);
+    row.appendChild(btn('btn small ghost', '✕', () => removeStem(s.name), 'Remove this stem'));
+    box.appendChild(row);
+  }
+}
+async function addStems(files, persist = true) {
+  if (!state.song) { toast('Load the full song first, then add its stems.'); return; }
+  ensureAudio();
+  let added = 0;
+  for (const f of files) {
+    try {
+      const bytes = f instanceof Blob ? await f.arrayBuffer() : f.bytes;
+      const buffer = await ctx.decodeAudioData(bytes.slice(0));
+      const name = f.stemName || stemNameOf(f.name);
+      state.stems = state.stems.filter((s) => s.name !== name);
+      state.stems.push({ name, buffer, analyzer: new Analyzer(buffer), bytes });
+      added++;
+    } catch (e) { console.warn('stem', e); toast(`Couldn't read ${f.name || f.stemName}.`); }
+  }
+  if (!added) return;
+  autoAssignStems();
+  refreshStemOptions();
+  if (persist) saveStems();
+  toast(`${added} stem${added > 1 ? 's' : ''} added.`);
+}
+function removeStem(name) {
+  state.stems = state.stems.filter((s) => s.name !== name);
+  for (const id of STEM_IDS) if (state.base[id] === name) state.base[id] = 'mix';
+  refreshStemOptions(); saveStems(); scheduleSave();
+}
+// first guess from file names; anything the person already set is left alone
+function autoAssignStems() {
+  const rules = [['core', /kick|bd|808|sub/i], ['bars', /bass|808/i], ['part', /hat|hh|cymbal|ride|perc|shaker/i], ['scope', /vox|vocal|lead|synth|melod/i], ['img', /snare|clap|sd/i], ['ter', /bass|pad|chord/i], ['tun', /drum|kick/i]];
+  for (const [pre, re] of rules) {
+    const id = pre + 'Src';
+    if (state.base[id] && state.base[id] !== 'mix') continue;
+    const s = state.stems.find((x) => re.test(x.name));
+    if (s) state.base[id] = s.name;
+  }
+  scheduleSave();
+}
+// stems are kept per song in this browser (IndexedDB), so they come back with the song
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('musicsee-viz', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('stems');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    setTimeout(() => rej(new Error('timeout')), 3000);
+  });
+}
+async function saveStems() {
+  if (!state.song) return;
+  try {
+    const db = await idb();
+    const tx = db.transaction('stems', 'readwrite');
+    tx.objectStore('stems').put(state.stems.map((s) => ({ name: s.name, bytes: s.bytes })), state.song.name);
+  } catch {}
+}
+async function loadStoredStems(songName) {
+  state.stems = [];
+  refreshStemOptions();
+  try {
+    const db = await idb();
+    const list = await new Promise((res) => {
+      const r = db.transaction('stems').objectStore('stems').get(songName);
+      r.onsuccess = () => res(r.result || []); r.onerror = () => res([]);
+      setTimeout(() => res([]), 3000);
+    });
+    if (list.length && state.song && state.song.name === songName) {
+      await addStems(list.map((x) => ({ stemName: x.name, bytes: x.bytes })), false);
+    }
+  } catch {}
+}
+
+// ---------------- tempo tools: detect, tap, nudge ----------------
+const taps = [];
+function setTempo(bpm, bar1) {
+  if (bpm != null) state.base.bpm = Math.max(60, Math.min(200, Math.round(bpm * 100) / 100));
+  if (bar1 != null) { const T = 60 / state.base.bpm; state.base.bar1 = Math.round((((bar1 % (T * 4)) + T * 4) % (T * 4)) * 1000) / 1000; }
+  state.base.tempoLock = true;
+  syncControls(true); scheduleSave(); updateTempoInfo();
+}
+function updateTempoInfo() {
+  const el = document.getElementById('tempoInfo');
+  if (el) el.textContent = `${state.base.bpm.toFixed(2)} BPM · bar 1 at ${state.base.bar1.toFixed(3)} s · lock ${state.base.tempoLock ? 'on' : 'off'}`;
+}
+function buildTempoTools() {
+  const box = mk('div', 'tempotools'); box.id = 'tempoTools';
+  box.appendChild(mk('div', 'colhint', 'Tempo'));
+  const info = mk('div', 'tempoinfo'); info.id = 'tempoInfo'; box.appendChild(info);
+  const r1 = mk('div', 'row');
+  r1.append(
+    btn('btn', '🔍 Detect BPM', () => {
+      if (!state.song) { toast('Load a song first.'); return; }
+      toast('Listening for the tempo…');
+      setTimeout(() => {
+        const r = detectTempo(state.analyzer);
+        if (!r) { toast('Song too short to find a tempo.'); return; }
+        setTempo(r.bpm, r.offset);
+        toast(`Found ${r.bpm} BPM. If the pulses sit between beats, use ◀ ▶ to shift bar 1.`);
+      }, 30);
+    }, 'Find the BPM and the first beat from the song'),
+    btn('btn', '👆 Tap', () => {
+      const t = now();
+      if (taps.length && t - taps[taps.length - 1] > 2) taps.length = 0;
+      taps.push(t);
+      if (taps.length >= 4) {
+        const iv = []; for (let i = 1; i < taps.length; i++) iv.push(taps[i] - taps[i - 1]);
+        const avg = iv.reduce((x, y) => x + y, 0) / iv.length;
+        setTempo(60 / avg, t);
+        toast(`Tapped ${state.base.bpm.toFixed(1)} BPM`);
+      } else toast(`Tap on the beat while it plays… (${taps.length}/4)`);
+    }, 'Tap along with the beat while the song plays (4+ taps)'),
+  );
+  const r2 = mk('div', 'row');
+  const nudge = (label, fn, title) => btn('btn small', label, fn, title);
+  r2.append(
+    mk('span', 'lbl', 'BPM'),
+    nudge('−0.1', () => setTempo(state.base.bpm - 0.1, state.base.bar1)),
+    nudge('+0.1', () => setTempo(state.base.bpm + 0.1, state.base.bar1)),
+    mk('span', 'lbl', 'Bar 1'),
+    nudge('◀ beat', () => setTempo(null, state.base.bar1 - 60 / state.base.bpm), 'Move bar 1 one beat earlier'),
+    nudge('−10ms', () => setTempo(null, state.base.bar1 - 0.01)),
+    nudge('+10ms', () => setTempo(null, state.base.bar1 + 0.01)),
+    nudge('beat ▶', () => setTempo(null, state.base.bar1 + 60 / state.base.bpm), 'Move bar 1 one beat later'),
+  );
+  box.append(r1, r2, mk('p', 'hint', 'With Tempo lock on, every object pulses on the grid (pick per object under “Beat on”), only while its sound is playing.'));
+  const sound = GROUPS.find((g) => g.id === 'sound');
+  const det = [...$$('#controls details')].find((d) => d.querySelector('.ctl[data-id="tempoLock"]'));
+  if (det) det.querySelector('.body').appendChild(box);
+  updateTempoInfo();
+  void sound;
+}
+
 function recenter(g) {
   if (g.move) { setParam(g.move + 'MX', 0); setParam(g.move + 'MY', 0); }
   stage.resetSpin(g.id);
@@ -1487,7 +1658,7 @@ function renderHud() {
   // park everything first, so hidden pieces can still be found by the rest of the app
   for (const id in ctlEls) park.appendChild(ctlEls[id].row);
   for (const k in ui.pieces) park.appendChild(ui.pieces[k]);
-  for (const s of ['.presetbox', '#tab-timeline', '#tab-export', '#tab-help', '#hudColors', '#aspectSeg']) { const e = $(s); if (e) park.appendChild(e); }
+  for (const s of ['#tempoTools', '.presetbox', '#tab-timeline', '#tab-export', '#tab-help', '#hudColors', '#aspectSeg']) { const e = $(s); if (e) park.appendChild(e); }
   park.querySelectorAll('.ghostslot').forEach((e) => e.remove());
   L.replaceChildren(); R.replaceChildren();
   const sel = ui.sel;
@@ -1508,7 +1679,7 @@ function renderHud() {
       const r = id === 'HZ' ? rangeBar(g) : id && rowOf(id);
       if (r) { r.classList.add('slot'); cg.appendChild(r); }
       else {
-        const gh = mk('div', 'ctl ghostslot' + (i >= 4 && i <= 5 ? ' t-color' : ''), `<label><span>${SLOT_NAMES[i]}</span></label><span class="na">not for ${g.short}</span>`);
+        const gh = mk('div', 'ctl ghostslot' + (i >= 6 && i <= 7 ? ' t-color' : ''), `<label><span>${SLOT_NAMES[i]}</span></label><span class="na">not for ${g.short}</span>`);
         cg.appendChild(gh);
       }
     });
@@ -1538,11 +1709,15 @@ function renderHud() {
     };
     const rows = t.group ? t.group.params.filter((p) => ctlEls[p.id]).map((p) => ctlEls[p.id].row) : [];
     if (t.id === 'sound') {
-      const rest = rows.filter((r) => !['focusLo', 'focusHi', 'gain'].includes(r.dataset.id));
+      const TEMPO = ['tempoLock', 'bpm', 'bar1', 'gridMaster'];
+      const rest = rows.filter((r) => !['focusLo', 'focusHi', 'gain', ...TEMPO].includes(r.dataset.id));
+      const tg = mk('div', 'secgrid');
+      tg.append(...TEMPO.map((id) => rowOf(id)).filter(Boolean));
       const top = mk('div', 'secgrid');
       top.append(rangeBar(null, true), rowOf('gain'));
       const [a, b] = halves(rest);
-      L.append(hdr, mk('div', 'colhint', 'Sits on top of every object\'s own Hears range'), top, P.hearG);
+      L.append(hdr, mk('div', 'colhint', 'Sits on top of every object\'s own Hears range'), top, $('#tempoTools'), tg, P.hearG);
+      updateTempoInfo();
       (split ? R : L).append(a, b);
     } else if (t.id === 'master') {
       const [a, b] = halves(rows);
@@ -1679,6 +1854,8 @@ setHudColor(savedHud, false);
 
 // ---------------- boot ----------------
 buildControls();
+buildTempoTools();
+$('#stemInDesk').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; addStems(f); });
 applyMobile();
 buildPresetSelect();
 restore('(no song)');

@@ -347,3 +347,11 @@ body.mobile.split.scrubOpen #scrub { top: calc(110px + env(safe-area-inset-top))
 body.mobile.split #toast { top: 112px; }
 .chip.obj.on { background: rgba(0,229,255,.4); border-color: var(--accent2); }
 .songsheet .row input.grow { flex: 1; min-width: 0; min-height: 46px; font-size: 15px; }
+body.mobile .deskonly { display: none; }
+.stemrow { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,.1); }
+.stemrow b { font-size: 14px; }
+.stemrow small { opacity: .7; font-size: 12px; margin-right: auto; }
+.tempotools { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.tempotools .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.tempotools .lbl { font-size: 11px; opacity: .7; text-transform: uppercase; }
+.tempoinfo { font: 12px Consolas, monospace; opacity: .85; }

@@ -382,3 +382,66 @@ export class AnalyzerView {
     return this._wave;
   }
 }
+
+// ---- tempo: find BPM and the first beat from the song itself ----
+// onset envelope at 100 frames/s from low-passed energy, then a comb search over BPM and phase
+export function detectTempo(a, lo = 70, hi = 200) {
+  const sr = a.sr, x = a.mono, fps = 100, hop = Math.round(sr / fps);
+  const n = Math.floor(x.length / hop);
+  if (n < fps * 4) return null;
+  const env = new Float32Array(n);
+  // two one-pole low-passes (~200 Hz) keep kicks and bass, then frame energy in dB
+  const k = 1 - Math.exp((-2 * Math.PI * 200) / sr);
+  let y1 = 0, y2 = 0;
+  for (let f = 0; f < n; f++) {
+    let e = 0;
+    for (let i = f * hop, end = i + hop; i < end; i++) { y1 += (x[i] - y1) * k; y2 += (y1 - y2) * k; e += y2 * y2; }
+    env[f] = 10 * Math.log10(e / hop + 1e-9);
+  }
+  const on = new Float32Array(n);
+  for (let f = 1; f < n; f++) on[f] = Math.max(0, env[f] - env[f - 1]);
+  // also the full band: snares and hats help when the low end is sparse
+  let p = 0;
+  for (let f = 0; f < n; f++) {
+    let e = 0;
+    for (let i = f * hop, end = i + hop; i < end; i++) e += x[i] * x[i];
+    const d = 10 * Math.log10(e / hop + 1e-9);
+    if (f) on[f] += 0.5 * Math.max(0, d - p);
+    p = d;
+  }
+  const at = (t) => { const i = t * fps, j = Math.floor(i), fr = i - j; return j + 1 < n ? on[j] * (1 - fr) + on[j + 1] * fr : 0; };
+  const score = (bpm) => {
+    const T = 60 / bpm, beats = Math.floor((n / fps - 1) / T);
+    let best = 0, bestPh = 0;
+    for (let ph = 0; ph < T; ph += 0.01) {
+      let s = 0;
+      for (let b = 0; b < beats; b++) s += at(ph + b * T);
+      if (s > best) { best = s; bestPh = ph; }
+    }
+    return { s: best / Math.max(1, beats), ph: bestPh };
+  };
+  let best = null;
+  for (let bpm = lo; bpm <= hi; bpm += 0.5) { const r = score(bpm); if (!best || r.s > best.s) best = { bpm, ...r }; }
+  for (let bpm = best.bpm - 0.6; bpm <= best.bpm + 0.6; bpm += 0.02) { const r = score(bpm); if (r.s > best.s) best = { bpm, ...r }; }
+  // octave check: prefer the faster tempo when it explains the hits almost as well
+  if (best.bpm * 2 <= hi) { const r = score(best.bpm * 2); if (r.s > best.s * 0.8) best = { bpm: best.bpm * 2, ...r }; }
+  // refine the phase to 1 ms
+  const T = 60 / best.bpm, beats = Math.floor((n / fps - 1) / T);
+  let ph = best.ph, top = -1;
+  for (let q = best.ph - 0.015; q <= best.ph + 0.015; q += 0.001) {
+    let s = 0;
+    for (let b = 0; b < beats; b++) s += at(q + b * T);
+    if (s > top) { top = s; ph = q; }
+  }
+  ph = ((ph % T) + T) % T;
+  return { bpm: Math.round(best.bpm * 100) / 100, offset: Math.round(ph * 1000) / 1000 };
+}
+
+// pulse on a beat grid: 1 right on the grid line, fading with the beat fade speed
+export function gridPulse(t, bpm, offset, mult, decay) {
+  const T = (60 / bpm) * mult;
+  const ph = (t - offset) / T;
+  if (ph < 0) return { beat: 0, index: -1 };
+  const idx = Math.floor(ph);
+  return { beat: Math.exp(-(ph - idx) * T * decay), index: idx };
+}

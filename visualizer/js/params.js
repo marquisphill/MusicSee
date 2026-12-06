@@ -11,6 +11,10 @@ export const DRIVES = [
   ['mid', 'Mids'], ['highmid', 'High mids'], ['air', 'Air / hats'], ['beat', 'Beat hits'],
 ];
 
+// beat grid choices (tempo lock); 'master' follows the master setting, 'detect' finds beats in the sound
+export const GRID = [['master', 'Same as master'], ['detect', 'Detect from sound'], ['half', 'Every ½ beat'], ['beat', 'Every beat'], ['2', 'Every 2 beats'], ['bar', 'Every bar'], ['2bar', 'Every 2 bars']];
+export const GRID_MULT = { half: 0.5, beat: 1, '2': 2, bar: 4, '2bar': 8 };
+
 export const GROUPS = [
   {
     id: 'sound', short: 'Sound', title: 'Sound reaction', open: true,
@@ -25,6 +29,10 @@ export const GROUPS = [
       R('beatSens', 'Beat sensitivity', 0, 1, 0.01, 0.5),
       R('beatDecay', 'Beat fade speed', 2, 24, 0.5, 8),
       R('strobeRate', 'Strobe speed (Hz)', 1, 20, 0.5, 8),
+      T('tempoLock', 'Tempo lock: beats snap to the BPM grid', false, { global: true }),
+      R('bpm', 'BPM', 60, 200, 0.01, 120, { global: true }),
+      R('bar1', 'Bar 1 starts at (seconds)', 0, 4, 0.001, 0, { global: true }),
+      S('gridMaster', 'Master beat on (camera, flashes)', GRID.slice(1), 'beat'),
     ],
   },
   {
@@ -36,6 +44,8 @@ export const GROUPS = [
       R('coreMY', 'Move ↕', -15, 15, 0.01, 0),
       R('coreFLo', 'Hears from (Hz)', 20, 16000, 1, 20, { log: true }),
       R('coreFHi', 'Hears up to (Hz)', 20, 16000, 1, 16000, { log: true }),
+      S('coreSrc', 'Listens to', [['mix', 'Full mix']], 'mix', { global: true, stem: true }),
+      S('coreGrid', 'Beat on (tempo lock)', GRID, 'master'),
       R('coreBeatSens', 'Beat sensitivity', 0, 1, 0.01, 0.5),
       S('coreShape', 'Shape', [['sphere', 'Sphere'], ['torus', 'Torus'], ['knot', 'Knot'], ['cube', 'Cube'], ['crystal', 'Crystal']], 'sphere'),
       S('coreMode', 'Draw as', [['solid', 'Solid'], ['wire', 'Wireframe'], ['points', 'Points']], 'solid'),
@@ -62,6 +72,8 @@ export const GROUPS = [
       R('barsMY', 'Move ↕', -15, 15, 0.01, 0),
       R('barsFLo', 'Hears from (Hz)', 20, 16000, 1, 20, { log: true }),
       R('barsFHi', 'Hears up to (Hz)', 20, 16000, 1, 16000, { log: true }),
+      S('barsSrc', 'Listens to', [['mix', 'Full mix']], 'mix', { global: true, stem: true }),
+      S('barsGrid', 'Beat on (tempo lock)', GRID, 'master'),
       R('barsBeatSens', 'Beat sensitivity', 0, 1, 0.01, 0.5),
       R('barsCount', 'Bars', 16, 256, 1, 96),
       R('barsMorph', 'Shape: line → ring → spiral → helix', 0, 3, 0.01, 1),
@@ -89,6 +101,8 @@ export const GROUPS = [
       R('tunMY', 'Move ↕', -15, 15, 0.01, 0),
       R('tunFLo', 'Hears from (Hz)', 20, 16000, 1, 20, { log: true }),
       R('tunFHi', 'Hears up to (Hz)', 20, 16000, 1, 16000, { log: true }),
+      S('tunSrc', 'Listens to', [['mix', 'Full mix']], 'mix', { global: true, stem: true }),
+      S('tunGrid', 'Beat on (tempo lock)', GRID, 'master'),
       R('tunBeatSens', 'Beat sensitivity', 0, 1, 0.01, 0.5),
       R('tunSides', 'Sides (3 = triangle, 64 = circle)', 3, 64, 1, 6),
       R('tunRadius', 'Radius', 1, 12, 0.01, 4),
@@ -115,6 +129,8 @@ export const GROUPS = [
       R('partMY', 'Move ↕', -15, 15, 0.01, 0),
       R('partFLo', 'Hears from (Hz)', 20, 16000, 1, 20, { log: true }),
       R('partFHi', 'Hears up to (Hz)', 20, 16000, 1, 16000, { log: true }),
+      S('partSrc', 'Listens to', [['mix', 'Full mix']], 'mix', { global: true, stem: true }),
+      S('partGrid', 'Beat on (tempo lock)', GRID, 'master'),
       R('partBeatSens', 'Beat sensitivity', 0, 1, 0.01, 0.5),
       R('partCount', 'Count', 1000, 40000, 1000, 9000),
       S('partShape', 'Shape', [['shell', 'Shell'], ['sphere', 'Ball'], ['galaxy', 'Galaxy'], ['cube', 'Cube'], ['ring', 'Ring']], 'shell'),
@@ -137,6 +153,8 @@ export const GROUPS = [
       R('terMY', 'Move ↕', -15, 15, 0.01, 0),
       R('terFLo', 'Hears from (Hz)', 20, 16000, 1, 20, { log: true }),
       R('terFHi', 'Hears up to (Hz)', 20, 16000, 1, 16000, { log: true }),
+      S('terSrc', 'Listens to', [['mix', 'Full mix']], 'mix', { global: true, stem: true }),
+      S('terGrid', 'Beat on (tempo lock)', GRID, 'master'),
       R('terBeatSens', 'Beat sensitivity', 0, 1, 0.01, 0.5),
       R('terHeight', 'Height', 0, 8, 0.01, 2.5),
       R('terWidth', 'Width', 4, 80, 0.1, 24),
@@ -161,6 +179,8 @@ export const GROUPS = [
       R('scopeMY', 'Move ↕', -15, 15, 0.01, 0),
       R('scopeFLo', 'Hears from (Hz)', 20, 16000, 1, 20, { log: true }),
       R('scopeFHi', 'Hears up to (Hz)', 20, 16000, 1, 16000, { log: true }),
+      S('scopeSrc', 'Listens to', [['mix', 'Full mix']], 'mix', { global: true, stem: true }),
+      S('scopeGrid', 'Beat on (tempo lock)', GRID, 'master'),
       R('scopeBeatSens', 'Beat sensitivity', 0, 1, 0.01, 0.5),
       S('scopeShape', 'Shape', [['ring', 'Ring'], ['line', 'Line']], 'ring'),
       R('scopeRadius', 'Radius / width', 0.5, 12, 0.01, 3.4),
@@ -179,6 +199,8 @@ export const GROUPS = [
       R('imgMY', 'Move ↕', -15, 15, 0.01, 0),
       R('imgFLo', 'Hears from (Hz)', 20, 16000, 1, 20, { log: true }),
       R('imgFHi', 'Hears up to (Hz)', 20, 16000, 1, 16000, { log: true }),
+      S('imgSrc', 'Listens to', [['mix', 'Full mix']], 'mix', { global: true, stem: true }),
+      S('imgGrid', 'Beat on (tempo lock)', GRID, 'master'),
       R('imgBeatSens', 'Beat sensitivity', 0, 1, 0.01, 0.5),
       { id: 'imgData', label: 'Picture', type: 'image', def: 'assets/chillistick.jpg', global: true },
       S('imgStyle', 'Style', [['flat', 'Flat badge'], ['relief', '3D copy (solid, bends with the music)'], ['particles', '3D copy made of pixels (can burst apart)']], 'flat'),
