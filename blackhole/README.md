@@ -89,6 +89,6 @@ The files are placeholder plucks. Replace one with your own sound, recorded at t
 The small button beside R/L switches how you steer:
 
 - **✥ Trackpad** (default, Phill's pick): put your thumb anywhere on the screen and the hole moves by how far you drag, 1.6× your thumb's movement (`PAD_GAIN` in game.js), like a laptop trackpad. Nothing covers the hole and every direction is equally easy to reach. The R/L button hides in this mode.
-- **◎ Grip:** the swinging grip circle beside the hole.
+- **◎ Grip:** a grip circle under your thumb with the hole on an arm. The hole always points toward the nearest side of the screen: left half = hole sticks out left of the thumb, right half = right. Near the vertical middle the arm is level; lower it tilts down, higher it tilts up (up to 45°). Crossing the middle, the hole swings over the top of the thumb to the other side. No R/L setting is needed.
 
 The choice is remembered on the device.

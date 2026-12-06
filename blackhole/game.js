@@ -200,7 +200,7 @@
     // once the second hole has appeared it stays for the rest of the game
     if (S.hole2) { const h2 = S.hole2; h2.r = h.r; h2.neon = h.neon; h2.drag = null; h2.born = clock(); h2.a = 1; }
     if (opts.center) { h.x = 0; h.y = 0; }
-    S.phase = 'build'; S.banner = { text: lv.name, sub: i === 0 ? 'Hold the little circle and drag to move the black hole' : (opts.sub || 'Starts with one again'), t0: clock() };
+    S.phase = 'build'; S.banner = { text: lv.name, sub: i === 0 ? (ctrl === 'pad' ? 'Drag anywhere to steer the black hole' : 'Hold the little circle and drag to move the black hole') : (opts.sub || 'Starts with one again'), t0: clock() };
     spawnWave(); hud();
   }
   function waveCount(w) { return w === 0 ? 1 : w * 2; }
@@ -317,25 +317,30 @@
   function showPanel(title, body, small, btn) { $('panelTitle').textContent = title; $('panelBody').textContent = body; $('panelSmall').textContent = small; $('panelBtn').textContent = btn; $('panel').hidden = false; }
 
   // ---------- input: a small grip circle sits beside the hole, so your finger never covers the hole ----------
-  // The grip swings around the hole like an arm, depending on where the hole is on screen:
-  //   hole near the top    -> grip 45 degrees down-right ("rip state")
-  //   hole at mid height   -> grip straight out to the right (90 degrees)
-  //   hole near the bottom -> grip 45 degrees up-right
-  // Near the right-hand corners it folds further (straight down at top-right, straight up at bottom-right) so the hole can reach the edge.
-  // Left-handed mode mirrors all of it. The hand button in the corner switches sides.
-  const GRIP_R = 22;
+  // Phill's "point outward" arm (Dec 6): the hole always sits on the screen-edge side of your thumb.
+  //   hole on the left half  -> hole sticks out to the LEFT of the thumb; on the right half -> to the RIGHT
+  //   near the vertical middle the arm is horizontal; lower down it nudges down, higher up it nudges up (up to 45 degrees)
+  // Crossing the middle, the hole swings over the top of your thumb to the other side (never under it, so it stays visible).
+  // A small dead band around the middle stops it flipping back and forth.
+  const GRIP_R = 22, ARM_TILT = Math.PI / 4, FLIP_BAND = .05;
   let hand = 'right'; try { hand = localStorage.getItem('bhd.hand') || 'right'; } catch (e) {}
   function setHand(h) { hand = h; try { localStorage.setItem('bhd.hand', h); } catch (e) {}
     $('handBtn').textContent = h === 'right' ? 'R' : 'L'; $('handBtn').title = h === 'right' ? 'Right hand (tap for left)' : 'Left hand (tap for right)'; }
   const smooth = (k) => { k = Math.max(0, Math.min(1, k)); return k * k * (3 - 2 * k); };
-  // Offset from the hole's screen position to the grip's, in screen pixels.
+  // Where the arm wants to point (angle from thumb to hole, screen coords, y down), unwrapped so right = around 0 and left = around -PI:
+  // a straight line between them passes -PI/2 (straight up), so the swing goes over the thumb.
+  function armTarget(h) {
+    const sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z;
+    if (h.armSide == null) h.armSide = sx < W / 2 ? -1 : 1;
+    if (sx > W * (.5 + FLIP_BAND)) h.armSide = 1; else if (sx < W * (.5 - FLIP_BAND)) h.armSide = -1;
+    const tilt = ARM_TILT * Math.max(-1, Math.min(1, (sy - H / 2) / (H * .38)));   // + = down
+    return h.armSide > 0 ? tilt : -Math.PI - tilt;
+  }
+  function aimArm(h, dt) { const t = armTarget(h); if (h.armAng == null) h.armAng = t; h.armAng += (t - h.armAng) * Math.min(1, dt * 9); }
+  // Offset from the hole's screen position to the grip's, in screen pixels (the thumb is opposite the way the hole points).
   function gripOffset(sx, sy, hh = S.hole) {
-    const len = hh.r * cam.z + GRIP_R + 34, side = (hh.side || hand) === 'left' ? -1 : 1;
-    let ang = (Math.PI / 4) * (1 - 2 * smooth((sy - H * .12) / (H * .76)));   // +45 at the top, 0 in the middle, -45 at the bottom
-    const room = side > 0 ? W - sx : sx;                                        // space between the hole and the edge on the grip's side
-    const fold = smooth(1 - (room - len * .35) / (len * 1.5));                  // 0 away from the edge, 1 right at it
-    ang *= 1 + fold;                                                            // corners: swing toward straight down / straight up
-    return [Math.cos(ang) * len * side, Math.sin(ang) * len];
+    const len = hh.r * cam.z + GRIP_R + 34, a = hh.armAng == null ? armTarget(hh) : hh.armAng;
+    return [-Math.cos(a) * len, -Math.sin(a) * len];
   }
   function gripPos(h = S.hole) { const sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z, [ox, oy] = gripOffset(sx, sy, h); return [sx + ox, sy + oy]; }
   const allHoles = () => S.hole2 ? [S.hole, S.hole2] : [S.hole];
@@ -344,7 +349,7 @@
   let ctrl = 'pad'; try { ctrl = localStorage.getItem('bhd.steer') || 'pad'; } catch (e) {}   // Phill picked trackpad as the default
   function setCtrl(m) { ctrl = m; try { localStorage.setItem('bhd.steer', m); } catch (e) {}
     $('ctrlBtn').textContent = m === 'pad' ? '✥' : '◎'; $('ctrlBtn').title = m === 'pad' ? 'Trackpad steering: drag anywhere (tap for grip)' : 'Grip steering (tap for trackpad)';
-    $('handBtn').hidden = m === 'pad'; }
+    $('handBtn').hidden = true; }   // the arm picks its side by itself now
   cv.addEventListener('pointerdown', (e) => {
     if (!['build', 'dropwait', 'drop', 'clean'].includes(S.phase)) return;
     if (ctrl === 'pad') { const h = allHoles().find((hh) => !hh.drag); if (!h) return;
@@ -359,10 +364,12 @@
   cv.addEventListener('pointermove', (e) => { const h = allHoles().find((hh) => hh.drag && hh.drag.id === e.pointerId); if (!h) return;
     if (h.drag.pad) { const { hx, hy } = bounds(), dx = (e.clientX - h.drag.lx) * PAD_GAIN / cam.z, dy = (e.clientY - h.drag.ly) * PAD_GAIN / cam.z;
       h.drag.lx = e.clientX; h.drag.ly = e.clientY; h.x = Math.max(-hx, Math.min(hx, h.x + dx)); h.y = Math.max(-hy, Math.min(hy, h.y + dy)); return; }
-    const fx = e.clientX - h.drag.gx, fy = e.clientY - h.drag.gy; let sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z;
-    for (let i = 0; i < 8; i++) { const [ox, oy] = gripOffset(sx, sy, h); sx = sx + ((fx - ox) - sx) * .7; sy = sy + ((fy - oy) - sy) * .7; }
-    const [wx, wy] = toWorld(sx, sy), { hx, hy } = bounds();
-    h.x = Math.max(-hx, Math.min(hx, wx)); h.y = Math.max(-hy, Math.min(hy, wy)); });
+    h.drag.fx = e.clientX - h.drag.gx; h.drag.fy = e.clientY - h.drag.gy; placeHole(h); });
+  // The grip stays under the finger; the hole sits at the end of the arm (which keeps swinging as you move, see aimArm).
+  function placeHole(h) {
+    if (!h.drag || h.drag.pad || h.drag.fx == null) return;
+    const [ox, oy] = gripOffset(0, 0, h), [wx, wy] = toWorld(h.drag.fx - ox, h.drag.fy - oy), { hx, hy } = bounds();
+    h.x = Math.max(-hx, Math.min(hx, wx)); h.y = Math.max(-hy, Math.min(hy, wy)); }
   const up = (e) => { for (const hh of allHoles()) if (hh.drag && hh.drag.id === e.pointerId) hh.drag = null; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   $('optA').onclick = () => choose('a'); $('optB').onclick = () => choose('b');
@@ -455,6 +462,7 @@
     const holes = allHoles(), spots = S.spots;
     if (S.hole2) { const h2 = S.hole2; h2.x = Math.max(-hx, Math.min(hx, h2.x)); h2.y = Math.max(-hy, Math.min(hy, h2.y)); h2.flash = Math.max(0, h2.flash - dt * 3); }
     for (const sp of spots) moveSpot(sp, now, dt, hx, hy, vc);
+    for (const hh of holes) { aimArm(hh, dt); placeHole(hh); }
     for (const hh of holes) { hh.spotIdx = -1; if (canEat) spots.forEach((sp, i) => { if (Math.hypot(hh.x - sp.x, hh.y - sp.y) < sp.R * .22) hh.spotIdx = i; });
       hh.perfect = hh.spotIdx >= 0 ? Math.min(1, (hh.perfect || 0) + dt * 4) : Math.max(0, (hh.perfect || 0) - dt * 3); }
     const anyPerfect = holes.some((hh) => hh.spotIdx >= 0), double = holes.length > 1 && holes.every((hh) => hh.spotIdx >= 0);
@@ -713,7 +721,6 @@
     S.hole.x = 0; S.hole.y = 0; cam.z = cam.from = cam.to = cfg.levels[first].zoom;
     if (cfg.levels[first].element === 'crystal') S.hole.neon = true;
     startLevel(first, { instant: true, center: true }); S.lastT = clock(); music.start(ctx.currentTime + .08);
-    if (ctrl === 'pad') toast('Drag anywhere to steer the hole');
   };
   $('panelBtn').onclick = () => {
     $('panel').hidden = true; S.dots = []; S.sucked = []; S.streams = []; S.shards = [];
