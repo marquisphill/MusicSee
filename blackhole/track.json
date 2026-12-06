@@ -33,7 +33,7 @@
       "bonus": 30,
       "timer": 120,
       "zoom": 1,
-      "zoomTo": 0.6,
+      "zoomTo": 0.8,
       "decisions": [
         {
           "kind": "yesno",
@@ -63,8 +63,8 @@
       "burst": 200,
       "bonus": 40,
       "timer": 140,
-      "zoom": 0.6,
-      "zoomTo": 0.36,
+      "zoom": 0.8,
+      "zoomTo": 0.62,
       "decisions": [
         {
           "kind": "lietruth",
@@ -94,8 +94,8 @@
       "burst": 200,
       "bonus": 40,
       "timer": 150,
-      "zoom": 0.22,
-      "zoomTo": 0.14,
+      "zoom": 0.4,
+      "zoomTo": 0.3,
       "decisions": [
         {
           "kind": "gostay",

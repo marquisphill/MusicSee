@@ -139,7 +139,7 @@
   function startLevel(i, opts = {}) {
     S.L = i; S.lv = cfg.levels[i]; const lv = S.lv;
     if (params.get('fast')) lv.wavesToDrop = Math.min(lv.wavesToDrop, 3);
-    S.wave = 0; S.released = 0; S.captured = 0; S.timeLeft = lv.timer; S.dots = []; S.sucked = []; S.elements = []; S.decision = null; S.decided = [];
+    S.spot = null; S.wave = 0; S.released = 0; S.captured = 0; S.timeLeft = lv.timer; S.dots = []; S.sucked = []; S.elements = []; S.decision = null; S.decided = [];
     hideDecision();
     if (Math.abs(cam.z - lv.zoom) > .001) { if (opts.instant) cam.z = cam.from = cam.to = lv.zoom; else zoomTo(lv.zoom, 1); }
     const h = S.hole; h.r = holeRadius(lv); h.neon = lv.element === 'crystal';
@@ -150,8 +150,10 @@
   function waveCount(w) { return w === 0 ? 1 : w * 2; }
   function newTarget() { const prev = S.target; S.target = pick(DOT_COLS.filter((c) => c !== prev)); toast(`Catch ${COL_NAME[S.target]}`, false, S.target); hud(); }
   const decoyCol = () => pick(DOT_COLS.filter((c) => c !== S.target));
-  const isTarget = (d) => d.c === S.target && !d.dying;
-  const targetsLeft = () => { let n = 0; for (const d of S.dots) if (isTarget(d)) n++; return n; };
+  // After the drop, a dot shows the target colour only while the spotlight is on it.
+  const colOf = (d) => (S.spot && d.lit) ? S.target : d.c;
+  const isTarget = (d) => colOf(d) === S.target && !d.dying;
+  const targetsLeft = () => { let n = 0; for (const d of S.dots) if (S.spot ? !d.dying : isTarget(d)) n++; return n; };
   // Leftover decoys fade away when a wave or level is done, so the next one starts clean.
   function fadeDecoys() { const t = clock(); for (const d of S.dots) if (!d.dying) d.dying = t; }
   function spawnWave() {
@@ -166,7 +168,7 @@
       while (safe && tries < 30 && Math.hypot(x - h.x, y - h.y) < h.r * 6); }
     if (vx == null) { const a = Math.random() * 7, v = cruise(lv) * rnd(.7, 1.2); vx = Math.cos(a) * v; vy = Math.sin(a) * v; }
     const d = { x, y, vx, vy, r, c: col || pick(DOT_COLS), born: clock(), spin: rnd(-2, 2), kind: lv.element };
-    S.dots.push(d); if (d.c === S.target) { S.released++; S.totalReleased++; }
+    S.dots.push(d); if (S.spot || d.c === S.target) { S.released++; S.totalReleased++; }
     if (S.fx.length < 80) S.fx.push({ x, y, t0: clock(), c: d.c, s: r / 5, life: .5 });
     return d;
   }
@@ -198,16 +200,19 @@
     zoomTo(lv.zoomTo, 1.8);
     const { hx, hy } = { hx: W / 2 / lv.zoomTo, hy: H / 2 / lv.zoomTo };
     const v = cruise(lv);
-    // the base burst: half blasts out of the black hole, half pops into existence across the new universe
+    // the base burst: half blasts out of the black hole, half pops into existence across the new universe.
+    // Every dot comes in a decoy colour; the spotlight paints the ones it touches in the colour to catch.
     fadeDecoys(); newTarget();
+    const R = Math.min(W, H) * .17 / lv.zoomTo, sa = Math.random() * 7;
+    S.spot = { x: h.x + Math.cos(sa) * R * 2.2, y: h.y + Math.sin(sa) * R * 2.2, vx: 0, vy: 0, R, tx: 0, ty: 0, next: 0, perfect: 0, lastPerfect: -9 };
     for (let i = 0; i < lv.burst; i++) {
-      const col = i % 4 < 2 ? S.target : decoyCol();
+      const col = decoyCol();
       if (i % 2) { const a = Math.random() * 7, sp = v * rnd(2.5, 6); spawnDot(h.x + Math.cos(a) * h.r * 1.4, h.y + Math.sin(a) * h.r * 1.4, false, Math.cos(a) * sp, Math.sin(a) * sp, col); }
       else spawnDot(rnd(-hx * .95, hx * .95), rnd(-hy * .95, hy * .95), true, null, null, col);
     }
-    // each visual element earned by a right answer explodes into bonus dots of the colour to catch
+    // each visual element earned by a right answer explodes into bonus dots
     for (const el of S.elements) {
-      for (let i = 0; i < lv.bonus; i++) { const a = Math.random() * 7, sp = v * rnd(2, 5.5); spawnDot(el.x, el.y, false, Math.cos(a) * sp, Math.sin(a) * sp, S.target); }
+      for (let i = 0; i < lv.bonus; i++) { const a = Math.random() * 7, sp = v * rnd(2, 5.5); spawnDot(el.x, el.y, false, Math.cos(a) * sp, Math.sin(a) * sp, decoyCol()); }
       for (let i = 0; i < 26; i++) { const a = i / 26 * 7 + rnd(-.1, .1), sp = el.s * rnd(3, 7); S.shards.push({ x: el.x, y: el.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, c: pick(el.cols), t0: clock(), s: el.s * .12, rot: Math.random() * 7 }); }
       for (let i = 0; i < 4; i++) S.fx.push({ x: el.x, y: el.y, t0: clock() + i * .07, c: el.cols[i], s: el.s / 8, life: 1.1 });
     }
@@ -290,17 +295,28 @@
     h.x = Math.max(-hx, Math.min(hx, h.x)); h.y = Math.max(-hy, Math.min(hy, h.y)); h.flash = Math.max(0, h.flash - dt * 3);
 
     const pullR = h.r * (h.neon ? 3.6 : 4.2), vc = cruise(lv), canEat = h.a > .5 && S.phase !== 'transition';
+    const sp = S.spot; if (sp) moveSpot(sp, now, dt, hx, hy, vc);
+    const perfect = sp && canEat && Math.hypot(h.x - sp.x, h.y - sp.y) < sp.R * .22;
+    if (sp) { sp.perfect = perfect ? Math.min(1, sp.perfect + dt * 4) : Math.max(0, sp.perfect - dt * 3);
+      if (perfect && now - sp.lastPerfect > 4) toast('Perfect: dead centre!', false, S.target); if (perfect) sp.lastPerfect = now; }
     for (let i = S.dots.length - 1; i >= 0; i--) {
       const d = S.dots[i]; const dx = h.x - d.x, dy = h.y - d.y, dist = Math.hypot(dx, dy);
       if (d.dying) { d.x += d.vx * dt; d.y += d.vy * dt; if (now - d.dying > .5) S.dots.splice(i, 1); continue; }
-      // only the colour to catch feels the pull; decoys get swallowed only if they fly right into the hole
-      if (canEat && dist < pullR && d.c === S.target) { const f = Math.pow(1 - dist / pullR, 1.4) * vc * 9 + vc * .6; d.vx += dx / dist * f * dt; d.vy += dy / dist * f * dt; }
-      else { const sp = Math.hypot(d.vx, d.vy) || 1, k = 1 + (vc / sp - 1) * Math.min(1, dt * .9); d.vx *= k; d.vy *= k; }
+      let held = false;
+      if (sp) { // the spotlight cluster: dots near it gather into a ring that travels with it
+        const ex = sp.x - d.x, ey = sp.y - d.y, ed = Math.hypot(ex, ey) || 1; d.lit = ed < sp.R;
+        if (ed < sp.R * 2) { held = true; const pull = (ed - sp.R * .6) / sp.R * vc * 2.2;
+          d.vx += ex / ed * pull * dt + (sp.vx - d.vx) * dt * .9 + (-ey / ed) * vc * .5 * dt; d.vy += ey / ed * pull * dt + (sp.vy - d.vy) * dt * .9 + (ex / ed) * vc * .5 * dt; } }
+      const tgt = colOf(d) === S.target;
+      // only the colour to catch feels the pull. Dead centre of the spotlight: every lit dot streams in, fast
+      if (canEat && tgt && perfect) { const f = vc * 14; d.vx += dx / dist * f * dt; d.vy += dy / dist * f * dt; d.vx *= .97; d.vy *= .97; }
+      else if (canEat && dist < pullR && tgt) { const f = Math.pow(1 - dist / pullR, 1.4) * vc * 9 + vc * .6; d.vx += dx / dist * f * dt; d.vy += dy / dist * f * dt; }
+      else if (!held) { const s2 = Math.hypot(d.vx, d.vy) || 1, k = 1 + (vc / s2 - 1) * Math.min(1, dt * .9); d.vx *= k; d.vy *= k; }
       d.x += d.vx * dt; d.y += d.vy * dt;
       if (d.x < -hx + d.r) { d.x = -hx + d.r; d.vx = Math.abs(d.vx); bounce(d); } else if (d.x > hx - d.r) { d.x = hx - d.r; d.vx = -Math.abs(d.vx); bounce(d); }
       if (d.y < -hy + d.r) { d.y = -hy + d.r; d.vy = Math.abs(d.vy); bounce(d); } else if (d.y > hy - d.r) { d.y = hy - d.r; d.vy = -Math.abs(d.vy); bounce(d); }
-      if (canEat && dist < h.r * .85) { S.dots.splice(i, 1); S.sucked.push({ a: Math.atan2(-dy, -dx), d: dist, c: d.c, r: d.r, t0: now, kind: d.kind });
-        if (d.c === S.target) { S.captured++; h.flash = 1; }
+      if (canEat && dist < h.r * .85 && (tgt || !sp)) { S.dots.splice(i, 1); S.sucked.push({ a: Math.atan2(-dy, -dx), d: dist, c: d.c, r: d.r, t0: now, kind: d.kind });
+        if (tgt) { S.captured++; h.flash = 1; }
         else wrongColour(d, now);
         hudSoon(); }
     }
@@ -316,10 +332,21 @@
       maybeDecision();
       if (S.wave >= lv.wavesToDrop) { S.phase = 'dropwait'; fadeDecoys(); toast('Here comes the drop'); } else spawnWave();
     }
-    if (S.phase === 'clean' && !targetsLeft() && !S.sucked.length && !cam.dur) { fadeDecoys(); levelDone(); }
+    if (S.phase === 'clean' && !targetsLeft() && !S.sucked.length && !cam.dur) { S.spot = null; fadeDecoys(); levelDone(); }
     if (S.phase === 'transition') { const tr = S.transition, k = (now - tr.t0) / tr.dur; h.a = k < .4 ? 1 - k / .4 : Math.min(1, (k - .55) / .35);
       if (k > .5 && !h.neon) { h.x = 0; h.y = 0; h.neon = true; h.r = holeRadius(cfg.levels[tr.next]); }
       if (k >= 1) { h.a = 1; startLevel(tr.next, { sub: 'New black hole. Catch the crystals' }); } }
+  }
+  // The spotlight drifts around the universe. Every few seconds it picks a new place to head for:
+  // usually where the most dots still are, sometimes somewhere random, so you have to follow it.
+  function moveSpot(sp, now, dt, hx, hy, vc) {
+    if (now > sp.next) { sp.next = now + rnd(2.5, 4.5); let cx = 0, cy = 0, n = 0;
+      for (const d of S.dots) if (!d.dying) { cx += d.x; cy += d.y; n++; }
+      if (n && Math.random() < .6) { sp.tx = cx / n + rnd(-hx, hx) * .3; sp.ty = cy / n + rnd(-hy, hy) * .3; } else { sp.tx = rnd(-hx, hx) * .7; sp.ty = rnd(-hy, hy) * .7; }
+      sp.R = Math.min(W, H) * (S.dots.length < 30 ? .22 : .17) / cam.z; }
+    const ax = (sp.tx - sp.x) * 1.2 - sp.vx * 1.6, ay = (sp.ty - sp.y) * 1.2 - sp.vy * 1.6; sp.vx += ax * dt; sp.vy += ay * dt;
+    const v = Math.hypot(sp.vx, sp.vy), max = vc * .8 * (1 - .5 * sp.perfect); if (v > max) { sp.vx *= max / v; sp.vy *= max / v; }
+    sp.x = Math.max(-hx + sp.R * .6, Math.min(hx - sp.R * .6, sp.x + sp.vx * dt)); sp.y = Math.max(-hy + sp.R * .6, Math.min(hy - sp.R * .6, sp.y + sp.vy * dt));
   }
   // Swallowing the wrong colour costs 2 seconds, and the hole spits out two more decoys: the dots multiply.
   function wrongColour(d, now) {
@@ -346,9 +373,9 @@
     for (const el of S.elements) drawElement(el, now, pulse);
     drawHole(now, pulse, px);
     for (const d of S.dots) {
-      const a = Math.min(1, (now - d.born) * 4) * (d.dying ? Math.max(0, 1 - (now - d.dying) / .5) : 1) * (d.c === S.target || d.dying ? 1 : .8);
-      const t = TYPE_OF[d.c] || DOT_TYPES[0], spin = t.shape === 'circle' ? 0 : now * d.spin * .5;
-      shape(d.x, d.y, d.r * (d.kind === 'crystal' ? 1 : 1.15) * (1 + .1 * pulse), d.c, t.shape, a, spin, d.kind === 'crystal');
+      const c = colOf(d), lit = c === S.target, a = Math.min(1, (now - d.born) * 4) * (d.dying ? Math.max(0, 1 - (now - d.dying) / .5) : 1) * (lit || d.dying ? 1 : .7);
+      const t = TYPE_OF[c] || DOT_TYPES[0], spin = t.shape === 'circle' ? 0 : now * d.spin * .5;
+      shape(d.x, d.y, d.r * (d.kind === 'crystal' ? 1 : 1.15) * (1 + .1 * pulse) * (S.spot && lit ? 1.2 : 1), c, t.shape, a, spin, d.kind === 'crystal');
     }
     const h = S.hole;
     for (const s of S.sucked) { const k = (now - s.t0) / .45, x = h.x + Math.cos(s.a) * s.d, y = h.y + Math.sin(s.a) * s.d; glow(x, y, s.r * (1 - k), s.c, 1 - k); }
@@ -366,6 +393,7 @@
     if (h.a <= .01) return;
     if (S.phase === 'transition' && !h.neon) return;
     drawHoleBody(h.x, h.y, h.r * (1 + .04 * pulse + .1 * h.flash), h.a, h.neon, now, pulse, px);
+    if (S.spot && S.spot.perfect > .01) { const k = (now * 2) % 1; ring(h.x, h.y, h.r * (1.25 + k * .8), S.target, S.spot.perfect * (1 - k), 3 * px); ring(h.x, h.y, h.r * 1.15, S.target, S.spot.perfect * .9, 2.5 * px); }
     // countdown to the drop: an arc that fills around the hole
     if ((S.phase === 'dropwait' || S.phase === 'drop') && music.cur) {
       const left = S.phase === 'drop' ? S.dropAt - now : music.cur.end - now, total = chopSec(cfg) * (S.lv.build.len || 1);
