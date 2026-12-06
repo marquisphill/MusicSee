@@ -197,7 +197,7 @@ function frame(ts) {
   frameN++;
   $('#time').textContent = `${fmt(t, true)} / ${fmt(duration())}`;
   drawMeters();
-  if (ui.built) drawHz();
+  if (ui.built) { drawHz(); drawScrub(); }
   drawTimeline(t);
   if (frameN % 5 === 0) syncControls();
   if (frameN % 15 === 0) { updateEditing(); if (ui.built) updateChipDots(); }
@@ -1006,7 +1006,7 @@ const TOOLS = [
   { id: 'camera', short: 'Camera', icon: '◎', tip: 'Distance, orbit, shake, roll', group: g$('camera') },
   { id: 'fx', short: 'Colour & FX', icon: '✺', tip: 'Background, bloom, trails, hue, flash', group: g$('fx') },
   { id: 'presets', short: 'Presets', icon: '★', tip: 'Start from a ready-made look' },
-  { id: 'timeline', short: 'Timeline & moves', icon: '⏱', tip: 'Looks, REC MOVES, flash and strobe pads' },
+  { id: 'timeline', short: 'Timeline & moves', icon: '🎬', tip: 'Looks, REC MOVES, flash and strobe pads' },
   { id: 'export', short: 'Video shape & export', icon: '⤓', tip: '16:9, 9:16, 1:1 and video files' },
   { id: 'hudtext', short: 'HUD text colour', icon: 'Aa', tip: 'Colour of this text' },
   { id: 'help', short: 'Help', icon: '?', tip: 'How it all works' },
@@ -1036,10 +1036,12 @@ function buildMobile() {
   toolB.id = 'toolsBtn';
   const master = btn('chip icon', '〰', () => select('sound'), 'Master frequency control for every object');
   master.id = 'masterBtn';
+  const scrubB = btn('chip icon', '⏱', () => toggleScrub(), 'Song position: drag to jump anywhere');
+  scrubB.id = 'scrubBtn';
   const allB = btn('chip icon', '◇', () => select('master'), 'All objects: master move, size, spin, glow, tint');
   allB.id = 'allBtn';
   const hide = $('#hudHideBtn'); hide.className = 'chip icon'; hide.innerHTML = '👁'; hide.title = 'Hide HUD: only the visual';
-  tools.append(master, allB, songB, play, toolB, hide);
+  tools.append(master, allB, songB, scrubB, play, toolB, hide);
   bar.append(add, tools, objs);
 
   // pop-up sheet
@@ -1314,6 +1316,72 @@ function paintStroke(e) {
   if (hits < 0 && !ui.paint.warned) { ui.paint.warned = true; toast('Turn this object on to paint it.'); }
 }
 
+// ---------------- song scrubber: small waveform pop-up, drag to jump, keeps playing ----------------
+function buildScrub() {
+  const box = mk('div'); box.id = 'scrub';
+  box.innerHTML = `<div class="srow"><button id="scrubPlay" class="btn small">▶</button><span id="scrubTime" class="mono">0:00 / 0:00</span>
+    <span class="grow"></span><button id="scrubPin" class="btn small ghost" title="Sticky: keep the waveform on screen, even with the HUD hidden">📌 Sticky</button><button id="scrubClose" class="btn small ghost">✕</button></div><canvas id="scrubWave"></canvas>`;
+  document.body.appendChild(box);
+  $('#scrubClose').addEventListener('click', () => { setScrubPin(false); toggleScrub(false); });
+  $('#scrubPin').addEventListener('click', () => setScrubPin(!ui.scrubPin));
+  $('#scrubPlay').addEventListener('click', () => $('#playBtn').click());
+  const cv = $('#scrubWave');
+  const tAt = (e) => { const r = cv.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * duration(); };
+  cv.addEventListener('pointerdown', (e) => {
+    if (!state.song) return;
+    e.preventDefault();
+    try { cv.setPointerCapture(e.pointerId); } catch {}
+    ui.scrubT = tAt(e);
+  });
+  cv.addEventListener('pointermove', (e) => { if (ui.scrubT != null) ui.scrubT = tAt(e); });
+  const end = (e) => {
+    if (ui.scrubT == null) return;
+    seek(tAt(e));
+    ui.scrubT = null;
+  };
+  cv.addEventListener('pointerup', end);
+  cv.addEventListener('pointercancel', () => { ui.scrubT = null; });
+}
+function setScrubPin(on) {
+  ui.scrubPin = on;
+  document.body.classList.toggle('scrubPinned', on);
+  const b = $('#scrubPin'); if (b) b.classList.toggle('on', on);
+  try { localStorage.setItem(LS + 'scrubPin', on ? '1' : ''); } catch {}
+}
+function toggleScrub(force) {
+  if (!document.getElementById('scrub')) buildScrub();
+  ui.scrub = force ?? !ui.scrub;
+  if (!ui.scrub && ui.scrubPin) setScrubPin(false);
+  document.body.classList.toggle('scrubOpen', ui.scrub);
+  $('#scrubBtn').classList.toggle('on', ui.scrub);
+}
+function drawScrub() {
+  if (!ui.scrub) return;
+  const cv = $('#scrubWave'), dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+  if (!W || !H) return;
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, W, H);
+  const D = duration();
+  const t = ui.scrubT ?? now();
+  $('#scrubTime').textContent = `${fmt(t)} / ${fmt(D)}`;
+  $('#scrubPlay').textContent = state.playing ? '❚❚' : '▶';
+  if (!state.song) return;
+  const bw = 3 * dpr, gap = 1 * dpr, n = Math.floor(W / (bw + gap));
+  const peaks = state.analyzer.overview(n);
+  const px = D ? (t / D) * W : 0, live = D ? (now() / D) * W : 0;
+  let mx = 1e-6; for (let i = 0; i < n; i++) mx = Math.max(mx, peaks[i]);
+  for (let i = 0; i < n; i++) {
+    const x = i * (bw + gap);
+    // loud masters peak near the top everywhere: a steep curve brings the song's shape back
+    const h = Math.max(2 * dpr, (0.12 + 0.88 * Math.pow(peaks[i] / mx, 4)) * (H - 4 * dpr));
+    g.fillStyle = x < px ? '#ff5a1f' : x < live ? 'rgba(255,90,31,.45)' : 'rgba(255,255,255,.55)';
+    g.fillRect(x, (H - h) / 2, bw, h);
+  }
+  g.fillStyle = '#fff'; g.fillRect(px - dpr, 0, 2 * dpr, H);
+}
+
 function recenter(g) {
   if (g.move) { setParam(g.move + 'MX', 0); setParam(g.move + 'MY', 0); }
   stage.resetSpin(g.id);
@@ -1442,6 +1510,8 @@ function applyMobile() {
   document.body.classList.toggle('mobile', m);
   if (m) {
     buildMobile();
+    let pin = false; try { pin = !!localStorage.getItem(LS + 'scrubPin'); } catch {}
+    if (pin) { toggleScrub(true); setScrubPin(true); }
     renderHud();
     window.addEventListener('resize', () => { renderHud(); });
   }
