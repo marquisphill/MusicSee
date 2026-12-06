@@ -9,9 +9,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { RGBShiftShader } from 'three/addons/shaders/RGBShiftShader.js';
-import { SPEC_BINS, F_MIN, F_MAX, gridPulse } from './audio.js?v=14';
-import { applyMaster, GRID_MULT, COPIES, copyView, TYPE_PRE } from './params.js?v=14';
-import { SideLayer } from './side.js?v=14';
+import { SPEC_BINS, F_MIN, F_MAX, gridPulse } from './audio.js?v=15';
+import { applyMaster, GRID_MULT, COPIES, copyView, TYPE_PRE } from './params.js?v=15';
+import { SideLayer } from './side.js?v=15';
 
 const NOISE = /* glsl */ `
 vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
@@ -1035,6 +1035,7 @@ export class Stage {
   addCopy(gid, type) {
     if (this.copies[gid]) return;
     let layer, spec = null, scene = this.scene, depth = [];
+    if (type === 'roll') return; // piano roll lanes are drawn by the 2D layer
     switch (type) {
       case 'core': spec = this._specTex(); layer = new CoreLayer(spec); depth = [layer.mesh]; break;
       case 'bars': layer = new BarsLayer(); depth = [layer.boxes, layer.orbs]; break;
@@ -1075,8 +1076,9 @@ export class Stage {
     const raw = p;
     p = applyMaster(p);
     // categories: the side scroller swaps the 3D objects for a 2D game map and player
-    const side = p.category === 'side';
+    const side = p.category === 'side' || p.category === 'piano';
     if (side) p = { ...p, coreOn: false, barsOn: false, tunOn: false, partOn: false, terOn: false, scopeOn: false, imgOn: false };
+    if (side) p = p.category === 'piano' ? { ...p, plOn: false } : { ...p, rollOn: false };
     for (const gid in this.copies) this.copies[gid].mover.visible = !side;
     // each copy sees its own values under the original names, with the master on top
     const cps = [];
@@ -1165,7 +1167,13 @@ export class Stage {
       if (!this.side) this.side = new SideLayer(cam);
       const aMap = hear('map'), aPl = hear('pl');
       if (p.plStyle === 'picture') this.side.loadPicture(p.imgData);
-      this.side.update(t, dt, aMap, aPl, p, beatOf('map', aMap), beatOf('pl', aPl), cam, px);
+      // piano roll lanes: the first lane plus its copies, each with its own settings
+      const lanes = [];
+      if (p.category === 'piano') {
+        if (p.rollOn) lanes.push(p);
+        for (const gid in COPIES) if (COPIES[gid].type === 'roll') { const q = applyMaster(copyView(raw, gid)); if (q.rollOn) lanes.push(q); }
+      }
+      this.side.update(t, dt, aMap, aPl, p, beatOf('map', aMap), beatOf('pl', aPl), cam, px, lanes, this.midi || {});
     } else if (this.side) this.side.setVisible(false);
     this.syncPaint();
 
