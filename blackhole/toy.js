@@ -391,16 +391,22 @@
   function bounceSeg(b, ax, ay, bx, by) {
     const ex = bx - ax, ey = by - ay, L2 = ex * ex + ey * ey, tt = clamp(((b.x - ax) * ex + (b.y - ay) * ey) / L2, 0, 1), qx = ax + ex * tt, qy = ay + ey * tt;
     let nx = b.x - qx, ny = b.y - qy; const d = Math.hypot(nx, ny); if (d >= BALL_R || d === 0) return; nx /= d; ny /= d;
-    const vn = b.vx * nx + b.vy * ny; if (vn < 0) { b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny; } b.x = qx + nx * BALL_R; b.y = qy + ny * BALL_R;
+    const vn = b.vx * nx + b.vy * ny; b.x = qx + nx * BALL_R; b.y = qy + ny * BALL_R; if (vn < 0) { b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny; return true; } return false;
   }
   function inPoly(s, x, y) { let c = false; const v = s.verts; for (let i = 0, j = v.length - 1; i < v.length; j = i++) { const xi = v[i][0] + s.x, yi = v[i][1] + s.y, xj = v[j][0] + s.x, yj = v[j][1] + s.y;
     if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
-  // A ball gets in: it plays ONE note, the next one in the stack's arpeggio cycle (by its mode), then it's trapped inside for good.
-  function gEnter(s, b, t) {
-    s.got++; G.landed++; b.inside = s; b.tin = t;
+  // A ball gets in and is trapped for good. Every time a trapped ball hits a wall of its shape, it plays one sound:
+  // the next note of the shape's chord, in the order its mode gives (Up, Down, Up-Down...). Chaotic bounces = chaotic melody.
+  const HIT_GAP = .045;   // at most one hit sound per shape every 45 ms, so 30 balls don't turn into a wall of noise
+  function gHit(s, b, t) {
+    if (t - (s.lastHit || 0) < HIT_GAP) return; s.lastHit = t;
     const seq = sequence(s, s.notes.map((_, i) => i)), n = s.dir === 'random' ? seq[Math.floor(Math.random() * seq.length)] : seq[s.i % seq.length]; s.i++;
-    if (!T.muted) voice(s.sound, n.m, t + .005, .3);
-    b.note = n.i; s.fx.push({ at: t, i: n.i, o: n.o, len: .18 }); s.flash = t; burst(b.x, b.y, s.col, t, 4); gHud();
+    if (!T.muted) voice(s.sound, n.m, t + .005, .25);
+    b.note = n.i; b.hitAt = t; s.fx.push({ at: t, i: n.i, o: n.o, len: .12 });
+  }
+  function gEnter(s, b, t) {
+    s.got++; G.landed++; b.inside = s; b.tin = t; b.note = -1;
+    s.flash = t; burst(b.x, b.y, s.col, t, 4); gHud();
     if (s.got >= s.need) gClear(s, t);
   }
   function gClear(s, t) {
@@ -438,8 +444,9 @@
         if (b.x < 4) { b.x = 4; b.vx = Math.abs(b.vx); } else if (b.x > W - 4) { b.x = W - 4; b.vx = -Math.abs(b.vx); }
         if (b.y < 4) { b.y = 4; b.vy = Math.abs(b.vy); } else if (b.y > H - 4) { b.y = H - 4; b.vy = -Math.abs(b.vy); }
         if (b.inside) {   // trapped: the opening is a wall from the inside, so it bounces around forever until the stack is satisfied
-          const st = b.inside; for (const [P, Q] of st.segs) bounceSeg(b, st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]);
-          bounceSeg(b, st.x + st.door[0][0], st.y + st.door[0][1], st.x + st.door[1][0], st.y + st.door[1][1]);
+          const st = b.inside; let hit = false; for (const [P, Q] of st.segs) hit = bounceSeg(b, st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]) || hit;
+          hit = bounceSeg(b, st.x + st.door[0][0], st.y + st.door[0][1], st.x + st.door[1][0], st.y + st.door[1][1]) || hit;
+          if (hit) gHit(st, b, t);
           if (!inPoly(st, b.x, b.y)) { b.x += (st.x - b.x) * .3; b.y += (st.y - b.y) * .3; }   // safety: never let it slip out
           continue; }
         for (const st of G.stacks) { if (Math.abs(b.x - st.x) > st.R + 8 || Math.abs(b.y - st.y) > st.R + 8) continue;
@@ -502,7 +509,7 @@
     if (G.on) for (const s of G.stacks) drawShape(s, t); else for (const s of T.stacks) drawStack(s, t);
     g.globalCompositeOperation = 'lighter';
     for (const b of T.balls) {
-      if (b.inside) { const s = b.inside, act = s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = G.on ? 9 : s.hold - (t - b.tin);
+      if (b.inside) { const s = b.inside, act = G.on ? (t - (b.hitAt || -9) < .12 ? {} : null) : s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = G.on ? 9 : s.hold - (t - b.tin);
         glowDot(b.x, b.y, act ? 6.5 : 4.5, act ? '#FFF4EA' : s.col, Math.min(1, left / .6) * (act ? 1 : .85)); }
       else glowDot(b.x, b.y, 4, '#FDE8B9', Math.min(1, (BALL_LIFE - (t - b.t0)) / 1)); }
     for (const p of T.sparks) glowDot(p.x, p.y, 2.5, p.c, 1 - (t - p.t0) / .5);
