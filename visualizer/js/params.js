@@ -1,0 +1,266 @@
+// Every control in the builder is a param. The UI, looks, timeline moves and presets all come from this list.
+
+const R = (id, label, min, max, step, def, x = {}) => ({ id, label, type: 'range', min, max, step, def, ...x });
+const S = (id, label, options, def, x = {}) => ({ id, label, type: 'select', options, def, ...x });
+const T = (id, label, def, x = {}) => ({ id, label, type: 'toggle', def, ...x });
+const C = (id, label, def, x = {}) => ({ id, label, type: 'color', def, ...x });
+const X = (id, label, def, x = {}) => ({ id, label, type: 'text', def, global: true, ...x });
+
+export const DRIVES = [
+  ['all', 'Everything'], ['sub', 'Sub'], ['bass', 'Bass'], ['lowmid', 'Low mids'],
+  ['mid', 'Mids'], ['highmid', 'High mids'], ['air', 'Air / hats'], ['beat', 'Beat hits'],
+];
+
+export const GROUPS = [
+  {
+    id: 'sound', title: 'Sound reaction', open: true,
+    hint: 'How the song is heard. The focus window decides which frequencies any visual can react to.',
+    params: [
+      R('focusLo', 'Focus from (Hz)', 20, 16000, 1, 20, { log: true }),
+      R('focusHi', 'Focus to (Hz)', 20, 16000, 1, 16000, { log: true }),
+      R('gain', 'Sensitivity (dB)', -24, 24, 0.5, 0),
+      R('tilt', 'High boost (dB/oct)', -3, 8, 0.5, 3),
+      R('smooth', 'Smoothing', 0, 0.97, 0.01, 0.55),
+      S('beatSrc', 'Beat follows', [['kick', 'Kick'], ['snare', 'Snare / clap'], ['hats', 'Hats'], ['any', 'Anything']], 'kick'),
+      R('beatSens', 'Beat sensitivity', 0, 1, 0.01, 0.5),
+      R('beatDecay', 'Beat fade speed', 2, 24, 0.5, 8),
+      R('strobeRate', 'Strobe speed (Hz)', 1, 20, 0.5, 8),
+    ],
+  },
+  {
+    id: 'core', title: 'Core shape', open: true,
+    hint: 'A 3D object that warps with the spectrum. Spikes = how far it bends.',
+    params: [
+      T('coreOn', 'Show', true),
+      S('coreShape', 'Shape', [['sphere', 'Sphere'], ['torus', 'Torus'], ['knot', 'Knot'], ['cube', 'Cube'], ['crystal', 'Crystal']], 'sphere'),
+      S('coreMode', 'Draw as', [['solid', 'Solid'], ['wire', 'Wireframe'], ['points', 'Points']], 'solid'),
+      R('coreSize', 'Size', 0.2, 4, 0.01, 1.3),
+      R('coreSpikes', 'Spikes', 0, 3, 0.01, 0.9),
+      R('coreNoise', 'Roughness', 0.2, 8, 0.01, 1.8),
+      R('coreSpec', 'Noise ↔ spectrum', 0, 1, 0.01, 0.5),
+      S('coreDrive', 'Reacts to', DRIVES, 'bass'),
+      R('coreBeat', 'Beat bump', 0, 1, 0.01, 0.25),
+      R('coreSpin', 'Spin', -3, 3, 0.01, 0.3),
+      R('coreFlow', 'Flow speed', 0, 4, 0.01, 0.6),
+      R('corePoint', 'Point size', 0.5, 10, 0.1, 2.5),
+      C('coreColA', 'Colour A', '#1a0b3d'),
+      C('coreColB', 'Colour B', '#ff2bd6'),
+      R('coreGlow', 'Edge glow', 0, 4, 0.01, 1),
+    ],
+  },
+  {
+    id: 'bars', title: 'Spectrum bars',
+    hint: 'One bar per frequency. Morph bends the row from a line into a ring, spiral and helix.',
+    params: [
+      T('barsOn', 'Show', true),
+      R('barsCount', 'Bars', 16, 256, 1, 96),
+      R('barsMorph', 'Shape: line → ring → spiral → helix', 0, 3, 0.01, 1),
+      R('barsRadius', 'Radius', 0.5, 10, 0.01, 2.6),
+      R('barsHeight', 'Height', 0, 8, 0.01, 2.2),
+      R('barsWidth', 'Thickness', 0.05, 1, 0.01, 0.55),
+      R('barsOut', 'Point up ↔ outward', 0, 1, 0.01, 1),
+      T('barsMirror', 'Mirror', false),
+      S('barsStyle', 'Style', [['box', 'Bars'], ['sphere', 'Orbs']], 'box'),
+      T('barsZoom', 'Spread over focus only', true),
+      R('barsSpin', 'Spin', -2, 2, 0.01, 0.1),
+      R('barsTilt', 'Tilt', -90, 90, 1, 0),
+      R('barsY', 'Height offset', -6, 6, 0.01, 0),
+      C('barsColA', 'Low colour', '#00e5ff'),
+      C('barsColB', 'High colour', '#ff2bd6'),
+      R('barsGlow', 'Glow', 0, 5, 0.01, 1.6),
+    ],
+  },
+  {
+    id: 'tunnel', title: 'Tunnel',
+    hint: 'Rings fly at the camera carrying the spectrum. Sides changes the ring from a triangle to a circle.',
+    params: [
+      T('tunOn', 'Show', false),
+      R('tunSides', 'Sides (3 = triangle, 64 = circle)', 3, 64, 1, 6),
+      R('tunRadius', 'Radius', 1, 12, 0.01, 4),
+      R('tunDepth', 'Length', 10, 150, 1, 70),
+      R('tunRings', 'Rings', 8, 96, 1, 48),
+      R('tunSpeed', 'Speed', 0, 60, 0.1, 14),
+      R('tunBoost', 'Speed kick from sound', 0, 5, 0.01, 1.5),
+      R('tunAmp', 'Ripple', 0, 3, 0.01, 0.8),
+      R('tunTwist', 'Twist', -0.5, 0.5, 0.001, 0.06),
+      R('tunSpin', 'Spin', -2, 2, 0.01, 0.15),
+      S('tunStyle', 'Draw as', [['lines', 'Lines'], ['dots', 'Dots']], 'lines'),
+      S('tunDrive', 'Reacts to', DRIVES, 'bass'),
+      C('tunColA', 'Colour near', '#ff2bd6'),
+      C('tunColB', 'Colour far', '#00e5ff'),
+      R('tunGlow', 'Glow', 0, 5, 0.01, 1.5),
+    ],
+  },
+  {
+    id: 'particles', title: 'Particles',
+    hint: 'A cloud of points that bursts outward on beats.',
+    params: [
+      T('partOn', 'Show', true),
+      R('partCount', 'Count', 1000, 40000, 1000, 9000),
+      S('partShape', 'Shape', [['shell', 'Shell'], ['sphere', 'Ball'], ['galaxy', 'Galaxy'], ['cube', 'Cube'], ['ring', 'Ring']], 'shell'),
+      R('partSpread', 'Spread', 1, 40, 0.1, 9),
+      R('partSize', 'Size', 0.2, 12, 0.1, 2),
+      R('partExplode', 'Burst on beat', 0, 3, 0.01, 0.5),
+      R('partSwirl', 'Swirl', -3, 3, 0.01, 0.15),
+      S('partDrive', 'Reacts to', DRIVES, 'air'),
+      C('partColA', 'Colour A', '#ffffff'),
+      C('partColB', 'Colour B', '#7a5cff'),
+      R('partGlow', 'Glow', 0, 5, 0.01, 1.2),
+    ],
+  },
+  {
+    id: 'terrain', title: 'Terrain',
+    hint: 'The spectrum over time, scrolling away like a landscape.',
+    params: [
+      T('terOn', 'Show', false),
+      R('terHeight', 'Height', 0, 8, 0.01, 2.5),
+      R('terWidth', 'Width', 4, 80, 0.1, 24),
+      R('terDepth', 'Depth', 4, 120, 0.1, 40),
+      R('terRows', 'Rows', 16, 96, 1, 56),
+      R('terRate', 'Scroll speed', 2, 60, 0.5, 20),
+      R('terY', 'Floor height', -12, 6, 0.01, -2.5),
+      S('terStyle', 'Draw as', [['lines', 'Lines'], ['grid', 'Grid'], ['dots', 'Dots']], 'lines'),
+      C('terColA', 'Low colour', '#2b1cff'),
+      C('terColB', 'Peak colour', '#ff2bd6'),
+      R('terGlow', 'Glow', 0, 5, 0.01, 1.4),
+    ],
+  },
+  {
+    id: 'scope', title: 'Waveform',
+    hint: 'The raw sound wave drawn as a ring or a line.',
+    params: [
+      T('scopeOn', 'Show', false),
+      S('scopeShape', 'Shape', [['ring', 'Ring'], ['line', 'Line']], 'ring'),
+      R('scopeRadius', 'Radius / width', 0.5, 12, 0.01, 3.4),
+      R('scopeAmp', 'Wave height', 0, 5, 0.01, 1.2),
+      R('scopeSpin', 'Spin', -2, 2, 0.01, 0),
+      C('scopeCol', 'Colour', '#ffffff'),
+      R('scopeGlow', 'Glow', 0, 5, 0.01, 1.5),
+    ],
+  },
+  {
+    id: 'title', title: 'Title text',
+    hint: 'Song and artist name burned into the video.',
+    params: [
+      T('titleOn', 'Show', false),
+      X('titleText', 'Song title', 'Buzz Town'),
+      X('artistText', 'Artist', 'Phill'),
+      S('titleFont', 'Font', [['sans', 'Clean'], ['wide', 'Wide'], ['serif', 'Serif'], ['mono', 'Mono']], 'wide', { global: true }),
+      S('titlePos', 'Position', [['bottom', 'Bottom'], ['center', 'Centre'], ['top', 'Top']], 'bottom'),
+      R('titleSize', 'Size', 0.2, 2.5, 0.01, 1),
+      R('titlePulse', 'Beat pulse', 0, 1, 0.01, 0.2),
+      R('titleOpacity', 'Opacity', 0, 1, 0.01, 1),
+      C('titleCol', 'Colour', '#ffffff'),
+    ],
+  },
+  {
+    id: 'camera', title: 'Camera',
+    hint: 'Where you watch from, and how hard the camera reacts.',
+    params: [
+      R('camDist', 'Distance', 2, 50, 0.01, 9),
+      R('camHeight', 'Height', -20, 20, 0.01, 3.2),
+      R('camOrbit', 'Orbit speed', -2, 2, 0.01, 0.12),
+      R('camOrbitReact', 'Orbit kick from sound', 0, 5, 0.01, 0.6),
+      R('camFov', 'Lens (field of view)', 15, 120, 1, 55),
+      R('camPunch', 'Zoom punch on beat', 0, 0.6, 0.01, 0.12),
+      R('camShake', 'Shake on beat', 0, 1, 0.01, 0.1),
+      R('camRoll', 'Roll', -180, 180, 1, 0),
+    ],
+  },
+  {
+    id: 'fx', title: 'Colour & FX',
+    hint: 'Glow, trails, colour shifting and flashes for the whole picture.',
+    params: [
+      C('bgCol', 'Background', '#05030a'),
+      R('fog', 'Fog', 0, 0.12, 0.001, 0.02),
+      R('hue', 'Hue shift', -180, 180, 1, 0),
+      R('hueDrift', 'Hue drift (°/s)', -90, 90, 0.5, 0),
+      R('hueBeat', 'Hue jump on beat', 0, 120, 1, 0),
+      R('sat', 'Saturation', 0, 2, 0.01, 1.1),
+      R('exposure', 'Brightness', 0.2, 3, 0.01, 1),
+      R('bloom', 'Bloom', 0, 3, 0.01, 0.8),
+      R('bloomReact', 'Bloom pump on beat', 0, 3, 0.01, 0.4),
+      R('bloomRadius', 'Bloom size', 0, 1, 0.01, 0.5),
+      R('bloomThresh', 'Bloom threshold', 0, 1, 0.01, 0.3),
+      R('trails', 'Trails', 0, 0.97, 0.01, 0),
+      R('rgb', 'Colour split', 0, 0.02, 0.0001, 0.0008),
+      R('rgbBeat', 'Colour split on beat', 0, 0.03, 0.0001, 0.003),
+      R('vignette', 'Vignette', 0, 1, 0.01, 0.55),
+      R('beatFlash', 'Flash on beat', 0, 1, 0.01, 0),
+      T('invert', 'Invert', false),
+    ],
+  },
+  {
+    id: 'pads', title: 'Pads', hidden: true,
+    params: [
+      T('flashPad', 'Flash', false, { momentary: true, global: true, pad: true }),
+      T('strobePad', 'Strobe', false, { momentary: true, global: true, pad: true }),
+    ],
+  },
+];
+
+export const PARAMS = {};
+for (const g of GROUPS) for (const p of g.params) { p.group = g.id; PARAMS[p.id] = p; }
+
+export function defaults() {
+  const o = {};
+  for (const id in PARAMS) o[id] = PARAMS[id].def;
+  return o;
+}
+
+export const isLookParam = (id) => PARAMS[id] && !PARAMS[id].global;
+
+// ---- value helpers ----
+function hexToRgb(h) {
+  const n = parseInt(h.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function rgbToHex([r, g, b]) {
+  return '#' + [r, g, b].map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+}
+export function blendValue(id, a, b, k) {
+  const p = PARAMS[id];
+  if (!p || k <= 0) return a;
+  if (k >= 1) return b;
+  if (p.type === 'range') return a + (b - a) * k;
+  if (p.type === 'color') {
+    const A = hexToRgb(a), B = hexToRgb(b);
+    return rgbToHex(A.map((v, i) => v + (B[i] - v) * k));
+  }
+  return k < 0.5 ? a : b;
+}
+
+// ---- built-in looks ----
+const P = (name, vibe, o) => ({ name, vibe, params: o });
+export const PRESETS = [
+  P('Neon Core', 'All-round starting point', {}),
+  P('Sub Pressure', 'Heavy bass, only the low end moves things', {
+    focusLo: 20, focusHi: 250, gain: 4, coreShape: 'cube', coreMode: 'wire', coreSpikes: 1.4, coreDrive: 'sub',
+    coreColA: '#2a0000', coreColB: '#ff3b1f', barsMorph: 1, barsOut: 1, barsColA: '#ff3b1f', barsColB: '#ffd21f',
+    barsCount: 64, partOn: false, camPunch: 0.3, camShake: 0.35, bgCol: '#070000', bloom: 0.9, bloomReact: 0.9, beatFlash: 0.12, partGlow: 0.8,
+  }),
+  P('Warp Tunnel', 'Fast, driving, forward motion', {
+    tunOn: true, tunSides: 6, tunSpeed: 22, coreSize: 0.7, coreMode: 'wire', partOn: false, barsOn: false,
+    camDist: 6, camOrbit: 0, camHeight: 0, trails: 0.6, bloom: 1.0, hueDrift: 8, camFov: 75,
+  }),
+  P('Galaxy Drift', 'Slow, spacey, ambient', {
+    partOn: true, partShape: 'galaxy', partCount: 30000, partSpread: 16, partSwirl: 0.35, partSize: 1.6,
+    partColA: '#ffd9a8', partColB: '#4b6bff', coreMode: 'points', coreSize: 0.9, coreColB: '#ffd9a8', barsOn: false,
+    camHeight: 7, camDist: 16, camOrbit: 0.05, smooth: 0.85, bloom: 0.8, partGlow: 0.9, camPunch: 0.03, camShake: 0,
+  }),
+  P('Terrain Run', 'Synthwave road trip', {
+    terOn: true, terStyle: 'lines', coreOn: false, barsOn: false, partOn: true, partShape: 'shell', partSpread: 30,
+    partSize: 1, scopeOn: true, scopeShape: 'ring', scopeRadius: 2.2, scopeCol: '#ffb000', camDist: 9, camHeight: 1.2,
+    camOrbit: 0, bgCol: '#0b0220', terColA: '#3a1cff', terColB: '#ff2bd6', fog: 0.035,
+  }),
+  P('Crystal Shards', 'Sharp, glitchy, bright', {
+    coreShape: 'crystal', coreSpikes: 2.2, coreSpec: 1, coreNoise: 3, coreColA: '#00141a', coreColB: '#7df9ff',
+    barsStyle: 'sphere', barsMorph: 2.2, barsColA: '#7df9ff', barsColB: '#ffffff', rgb: 0.003, rgbBeat: 0.012,
+    bloom: 1.1, hueBeat: 25, beatFlash: 0.08, coreGlow: 0.6, coreSize: 1.1,
+  }),
+  P('Hat Sparkle', 'Only the top end: hats, air, shimmer', {
+    focusLo: 4000, focusHi: 16000, beatSrc: 'hats', partCount: 20000, partSize: 1.4, partExplode: 1.2, partDrive: 'air',
+    coreMode: 'points', coreDrive: 'air', barsOn: true, barsMorph: 0, barsHeight: 3, barsMirror: true, barsOut: 0, barsY: -2.5,
+    bgCol: '#02040a', partColB: '#9ff0ff', partGlow: 0.8, bloom: 0.8,
+  }),
+];
