@@ -94,3 +94,16 @@ The small button beside the mute button switches how you steer:
 The older arm rules (rip-state swing, outward-pointing arm) are still in game.js behind `LEASH = false`.
 
 The choice is remembered on the device.
+
+## v3 toy: Arp Cannon (toy.html)
+
+Not a game: a toy built on FL Studio's channel arpeggiator. A cannon sits in the middle of the screen. Hold a finger anywhere and it fires a stream of balls the opposite way (slingshot); keep the finger down and drag to aim. Balls bounce off the edges and fade after 6 s.
+
+Chord stacks sit around the screen (4 to start: C maj ↑, A min ↓, F maj7 ↑↓, G sus4 ↑↓ doubled ends). Each ball that lands in a stack holds one note, lowest free note first, for the stack's Hold time (4 s default); once every note is held, more balls top up the note closest to letting go. One ball plays just the root, three play the triad, and so on. Each stack arpeggiates only the notes that are held right now:
+
+- **Mode:** Up, Down, Up-Down, Up-Down with doubled ends, Random (FL's five)
+- **Time:** 1/8, 1/16, 1/32 of a beat; all stacks share one clock (BPM slider, 175 default), so they stay in time
+- **Range:** 1 to 3 octaves (the held notes repeat an octave up, then two)
+- **Gate:** note length; **Hold:** how long a ball keeps its note
+
+Tap a stack to edit it: root + chord type (maj, min, 7, maj7, m7, sus2, sus4, add9), or tap notes on the 2-octave keyboard to build your own (up to 6). Hold and drag a stack to move it. ＋ Stack adds the next diatonic chord of C major. The layout saves on the device. One pluck voice for now: `sounds/toy-pluck-C4.wav` (record your own at C4 and keep the name; it is pitched for every note).

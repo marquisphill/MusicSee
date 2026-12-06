@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Arp Cannon · MusicSee toy</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="toy.css">
+</head>
+<body class="toy">
+<canvas id="cv"></canvas>
+
+<section id="title" class="overlay">
+  <div class="card">
+    <p class="eyebrow">MusicSee · v3 toy</p>
+    <h1>Arp <em>Cannon</em></h1>
+    <p>Hold your finger anywhere and the cannon in the middle fires the other way, like a slingshot. Drag to aim while it fires. Every ball that lands in a chord stack holds one of its notes, and the stack arpeggiates whatever is held, like FL Studio's arpeggiator. Tap a stack to change it, or hold and drag it to move it.</p>
+    <button id="startBtn" class="primary">Start ▸</button>
+    <p class="links"><a href="index.html">♫ Song game</a> · <a href="plucks.html">♪ Pluck game</a></p>
+  </div>
+</section>
+
+<header id="bar" hidden>
+  <button id="addBtn" class="pill">＋ Stack</button>
+  <label class="bpm">BPM <input id="bpm" type="range" min="70" max="200" step="1" value="175"><b id="bpmVal">175</b></label>
+  <button id="clearBtn" class="pill ghost">Clear</button>
+  <button id="muteBtn" class="icon" aria-pressed="false" title="Mute">♪</button>
+</header>
+
+<section id="edit" hidden>
+  <div class="row"><span class="lab">Chord</span><div id="roots" class="chips"></div></div>
+  <div class="row"><span class="lab"></span><div id="quals" class="chips"></div></div>
+  <div class="row"><span class="lab">Notes</span><div id="keys" class="keys"></div></div>
+  <div class="row"><span class="lab">Mode</span><div id="dirs" class="chips"></div></div>
+  <div class="row"><span class="lab">Time</span><div id="rates" class="chips"></div><span class="lab">Range</span><div id="ranges" class="chips"></div></div>
+  <div class="row"><span class="lab">Gate</span><input id="gate" type="range" min="0.1" max="1" step="0.05"><span class="lab">Hold</span><input id="hold" type="range" min="1" max="12" step="0.5"><b id="holdVal"></b></div>
+  <div class="row end"><button id="delBtn" class="pill ghost">Delete stack</button><button id="doneBtn" class="pill">Done</button></div>
+</section>
+<div id="toast" role="status"></div>
+
+<script src="toy.js"></script>
+</body>
+</html>

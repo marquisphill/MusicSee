@@ -1,0 +1,254 @@
+// Arp Cannon · MusicSee v3 toy
+// A cannon sits in the middle of the screen. Hold a finger anywhere and it fires balls the opposite way (slingshot); drag to aim.
+// Chord stacks sit around the screen. Each ball that lands in a stack holds one of its notes (lowest free note first) for a few seconds.
+// Every stack runs an arpeggiator over the notes that are held right now, like FL Studio's channel arpeggiator:
+// direction Up / Down / Up-Down / Up-Down with doubled ends / Random, Time (1/8, 1/16, 1/32), Gate (note length) and Range (octaves).
+// All stacks share one clock, so they always play in time together. One pluck sound for now (sounds/toy-pluck-C4.wav).
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const cv = $('cv'), g = cv.getContext('2d');
+  let W = 0, H = 0, DPR = 1;
+  function resize() { DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; }
+  addEventListener('resize', resize); resize();
+
+  const COLS = ['#FD80C3', '#47ACFE', '#FDC626', '#AC4FFB', '#FEAC83', '#F525C4'];
+  const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const QUALS = { maj: [0, 4, 7], min: [0, 3, 7], '7': [0, 4, 7, 10], maj7: [0, 4, 7, 11], m7: [0, 3, 7, 10], sus2: [0, 2, 7], sus4: [0, 5, 7], add9: [0, 4, 7, 14] };
+  const DIRS = [['up', '↑ Up'], ['down', '↓ Down'], ['updown', '↑↓ Up-Down'], ['updown2', '↑↓ Doubled ends'], ['random', '? Random']];
+  const DIR_ICON = { up: '↑', down: '↓', updown: '↑↓', updown2: '↑↓²', random: '?' };
+  const RATES = [[2, '1/8'], [4, '1/16'], [8, '1/32']];   // steps per beat
+  const MAXN = 6, KEY_LO = 60, KEY_N = 24;                  // up to 6 notes per stack; note keyboard C4..B5
+  const BAR_H = 24, STACK_W = 70, FIRE_RATE = 16, BALL_SPEED = 560, BALL_LIFE = 6;
+  const nn = (m) => NAMES[m % 12] + (Math.floor(m / 12) - 1);
+  const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  // ---------- state ----------
+  const chordNotes = (root, qual) => QUALS[qual].map((iv) => KEY_LO + root + iv).filter((m) => m < KEY_LO + KEY_N).sort((a, b) => a - b);
+  let nextId = 1;
+  function makeStack(o) {
+    const s = Object.assign({ x: .5, y: .3, root: 0, qual: 'maj', dir: 'up', rate: 4, range: 1, gate: .6, hold: 4, col: COLS[0] }, o);
+    s.id = nextId++; if (!s.notes) s.notes = chordNotes(s.root, s.qual);
+    s.held = []; s.i = 0; s.next = 0; s.fx = []; s.flash = 0; return s;
+  }
+  const DEFAULT_STACKS = [
+    { x: .22, y: .3, root: 0, qual: 'maj', dir: 'up', col: COLS[0] },
+    { x: .78, y: .3, root: 9, qual: 'min', dir: 'down', col: COLS[1] },
+    { x: .26, y: .76, root: 5, qual: 'maj7', dir: 'updown', col: COLS[2] },
+    { x: .74, y: .76, root: 7, qual: 'sus4', dir: 'updown2', rate: 2, col: COLS[3] },
+  ];
+  const T = { bpm: 175, stacks: [], balls: [], sparks: [], sel: null, muted: false };
+  function save() {
+    try { localStorage.setItem('bhd.toy', JSON.stringify({ bpm: T.bpm, stacks: T.stacks.map(({ x, y, root, qual, notes, dir, rate, range, gate, hold, col }) => ({ x, y, root, qual, notes, dir, rate, range, gate, hold, col })) })); } catch (e) {}
+  }
+  function load() {
+    let d = null; try { d = JSON.parse(localStorage.getItem('bhd.toy') || 'null'); } catch (e) {}
+    T.bpm = (d && d.bpm) || 175; T.stacks = ((d && d.stacks && d.stacks.length) ? d.stacks : DEFAULT_STACKS).map(makeStack);
+  }
+  load();
+
+  // ---------- audio ----------
+  let ctx = null, master = null, pluckBuf = null, t0 = 0;
+  const now = () => ctx ? ctx.currentTime : performance.now() / 1000;
+  async function loadPluck() { try { const r = await fetch('sounds/toy-pluck-C4.wav'); if (r.ok) pluckBuf = await ctx.decodeAudioData(await r.arrayBuffer()); } catch (e) {} }
+  function pluck(m, when, len) {
+    const gn = ctx.createGain(), rate = Math.pow(2, (m - 60) / 12); gn.connect(master);
+    gn.gain.setValueAtTime(.42, when); gn.gain.setValueAtTime(.42, when + len); gn.gain.linearRampToValueAtTime(0, when + len + .05);
+    let src;
+    if (pluckBuf) { src = ctx.createBufferSource(); src.buffer = pluckBuf; src.playbackRate.value = rate; }
+    else { src = ctx.createOscillator(); src.type = 'triangle'; src.frequency.value = 261.63 * rate; }
+    src.connect(gn); src.start(when); src.stop(when + len + .06);
+  }
+  const stepDur = (s) => 60 / T.bpm / s.rate;
+  function realign() { t0 = now() + .05; for (const s of T.stacks) s.next = 0; }
+
+  // ---------- the arpeggiator ----------
+  // Only notes held by a ball right now are in the sequence. With Range > 1 the held notes repeat an octave up, then two.
+  const heldIdx = (s, when) => s.notes.map((_, i) => i).filter((i) => s.held[i] && s.held[i].exp > when);
+  function sequence(s, idx) {
+    const L = []; for (let o = 0; o < s.range; o++) for (const i of idx) L.push({ m: s.notes[i] + 12 * o, i, o });
+    if (s.dir === 'down') return L.reverse();
+    if (s.dir === 'updown') return L.length > 2 ? L.concat(L.slice(1, -1).reverse()) : L;
+    if (s.dir === 'updown2') return L.concat(L.slice().reverse());
+    return L;
+  }
+  function step(s, when) {
+    const idx = heldIdx(s, when); if (!idx.length) { s.i = 0; return; }
+    const seq = sequence(s, idx), n = s.dir === 'random' ? seq[Math.floor(Math.random() * seq.length)] : seq[s.i % seq.length]; s.i++;
+    if (!T.muted) pluck(n.m, when, Math.max(.03, stepDur(s) * s.gate));
+    s.fx.push({ at: when, i: n.i, o: n.o, len: stepDur(s) * s.gate });
+  }
+  function schedule() {
+    if (!ctx) return; const t = now();
+    for (const s of T.stacks) {
+      const d = stepDur(s); if (!s.next || s.next < t - .2) s.next = t0 + Math.ceil((t - t0) / d) * d;
+      while (s.next < t + .12) { step(s, s.next); s.next += d; }
+    }
+  }
+
+  // ---------- geometry ----------
+  const stackH = (s) => s.notes.length * BAR_H + 16;
+  const stackRect = (s) => { const h = stackH(s), cx = s.x * W, cy = s.y * H; return { x: cx - STACK_W / 2, y: cy - h / 2, w: STACK_W, h }; };
+  const barY = (s, r, i) => r.y + r.h - 8 - (i + 1) * BAR_H;   // lowest note at the bottom
+  const inRect = (r, x, y, pad = 0) => x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad;
+  const cannon = () => ({ x: W / 2, y: H / 2 });
+
+  // a ball lands: it holds the lowest note that isn't held yet; if every note is held, it tops up the one closest to letting go
+  function capture(s, t) {
+    let k = s.notes.findIndex((_, i) => !(s.held[i] && s.held[i].exp > t));
+    if (k < 0) { k = 0; for (let i = 1; i < s.notes.length; i++) if (s.held[i].exp < s.held[k].exp) k = i; }
+    const fresh = !(s.held[k] && s.held[k].exp > t);
+    s.held[k] = { exp: t + s.hold, t0: fresh ? t : s.held[k].t0, ph: Math.random() * 7 }; s.flash = t;
+    const r = stackRect(s); for (let j = 0; j < 6; j++) { const a = Math.random() * 7; T.sparks.push({ x: r.x + r.w - 10, y: barY(s, r, k) + BAR_H / 2, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, t0: t, c: s.col }); }
+  }
+
+  // ---------- input ----------
+  let aim = { x: 0, y: -1 }, firing = null, fireAcc = 0, drag = null;
+  cv.addEventListener('pointerdown', (e) => {
+    if (!ctx) return;
+    const hit = [...T.stacks].reverse().find((s) => inRect(stackRect(s), e.clientX, e.clientY, 10));
+    if (hit && !drag) { drag = { id: e.pointerId, s: hit, ox: e.clientX - hit.x * W, oy: e.clientY - hit.y * H, sx: e.clientX, sy: e.clientY, moved: false }; cv.setPointerCapture(e.pointerId); return; }
+    if (!firing) { firing = { id: e.pointerId }; setAim(e.clientX, e.clientY); cv.setPointerCapture(e.pointerId); }
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (drag && drag.id === e.pointerId) {
+      if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8) drag.moved = true;
+      if (drag.moved) { drag.s.x = clamp((e.clientX - drag.ox) / W, .05, .95); drag.s.y = clamp((e.clientY - drag.oy) / H, .1, .95); }
+    }
+    if (firing && firing.id === e.pointerId) setAim(e.clientX, e.clientY);
+  });
+  const up = (e) => {
+    if (drag && drag.id === e.pointerId) { if (!drag.moved) select(drag.s); else save(); drag = null; }
+    if (firing && firing.id === e.pointerId) firing = null;
+  };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  // slingshot: the cannon points away from your finger
+  function setAim(x, y) { const c = cannon(), dx = c.x - x, dy = c.y - y, d = Math.hypot(dx, dy); if (d > 18) aim = { x: dx / d, y: dy / d }; }
+
+  // ---------- edit panel ----------
+  function chips(el, items, cur, on) {
+    el.innerHTML = ''; for (const [v, label] of items) { const b = document.createElement('button'); b.className = 'chip' + (v === cur ? ' on' : ''); b.textContent = label; b.onclick = () => on(v); el.appendChild(b); }
+  }
+  function renderEdit() {
+    const s = T.sel; if (!s) return;
+    chips($('roots'), NAMES.map((n, i) => [i, n]), s.qual === 'custom' ? -1 : s.root, (v) => { s.root = v; if (s.qual === 'custom') s.qual = 'maj'; setNotes(s, chordNotes(s.root, s.qual)); });
+    chips($('quals'), ['maj', 'min', '7', 'maj7', 'm7', 'sus2', 'sus4', 'add9'].map((q) => [q, q]).concat([['custom', 'custom']]), s.qual, (v) => { if (v === 'custom') return; s.qual = v; setNotes(s, chordNotes(s.root, s.qual)); });
+    const keys = $('keys'); keys.innerHTML = '';
+    for (let k = 0; k < KEY_N; k++) { const m = KEY_LO + k, b = document.createElement('button'), black = [1, 3, 6, 8, 10].includes(m % 12);
+      b.className = 'key' + (black ? ' black' : '') + (s.notes.includes(m) ? ' on' : ''); b.textContent = m % 12 === 0 ? nn(m) : ''; b.title = nn(m);
+      b.onclick = () => { let ns = s.notes.slice(); if (ns.includes(m)) { if (ns.length > 1) ns = ns.filter((x) => x !== m); } else if (ns.length < MAXN) ns.push(m); else return toast('Up to 6 notes per stack');
+        s.qual = 'custom'; setNotes(s, ns.sort((a, b) => a - b)); }; keys.appendChild(b); }
+    chips($('dirs'), DIRS, s.dir, (v) => { s.dir = v; s.i = 0; changed(); });
+    chips($('rates'), RATES, s.rate, (v) => { s.rate = v; s.next = 0; changed(); });
+    chips($('ranges'), [[1, '1 oct'], [2, '2'], [3, '3']], s.range, (v) => { s.range = v; changed(); });
+    $('gate').value = s.gate; $('hold').value = s.hold; $('holdVal').textContent = s.hold + 's';
+  }
+  function setNotes(s, ns) { s.notes = ns; s.held = []; s.i = 0; changed(); }
+  function changed() { save(); renderEdit(); }
+  $('gate').oninput = (e) => { if (T.sel) { T.sel.gate = +e.target.value; save(); } };
+  $('hold').oninput = (e) => { if (T.sel) { T.sel.hold = +e.target.value; $('holdVal').textContent = T.sel.hold + 's'; save(); } };
+  function select(s) { T.sel = s; $('edit').hidden = !s; renderEdit(); }
+  $('doneBtn').onclick = () => select(null);
+  $('delBtn').onclick = () => { if (!T.sel) return; T.stacks = T.stacks.filter((x) => x !== T.sel); select(null); save(); };
+  // new stacks cycle through the diatonic chords of C major: C, Dm, Em, F, G, Am
+  const DIATONIC = [[0, 'maj'], [2, 'min'], [4, 'min'], [5, 'maj'], [7, 'maj'], [9, 'min']];
+  let addN = 0;
+  $('addBtn').onclick = () => {
+    const [root, qual] = DIATONIC[addN % DIATONIC.length], a = Math.random() * 7;
+    const s = makeStack({ x: clamp(.5 + Math.cos(a) * .3, .1, .9), y: clamp(.5 + Math.sin(a) * .28, .18, .85), root, qual, col: COLS[(T.stacks.length) % COLS.length] });
+    addN++; T.stacks.push(s); s.next = 0; save(); select(s); toast(`${NAMES[root]}${qual === 'min' ? 'm' : ''} added: hold and drag it anywhere`);
+  };
+  let clearArm = 0;
+  $('clearBtn').onclick = () => { const t = performance.now();
+    if (t - clearArm < 2500) { T.stacks = []; T.balls = []; select(null); save(); $('clearBtn').textContent = 'Clear'; clearArm = 0; return; }
+    clearArm = t; $('clearBtn').textContent = 'Tap again to clear'; setTimeout(() => { if (performance.now() - clearArm >= 2400) $('clearBtn').textContent = 'Clear'; }, 2600); };
+  $('bpm').value = T.bpm; $('bpmVal').textContent = T.bpm;
+  $('bpm').oninput = (e) => { T.bpm = +e.target.value; $('bpmVal').textContent = T.bpm; realign(); save(); };
+  $('muteBtn').onclick = () => { T.muted = !T.muted; $('muteBtn').setAttribute('aria-pressed', T.muted); };
+  let toastT = 0; function toast(m) { const el = $('toast'); el.textContent = m; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); }
+
+  $('startBtn').onclick = async () => {
+    ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9; master.connect(ctx.destination);
+    try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1500))]); } catch (e) {}
+    await Promise.race([loadPluck(), new Promise((r) => setTimeout(r, 4000))]);
+    realign(); $('title').hidden = true; $('bar').hidden = false; toast('Hold anywhere to fire. Drag to aim.');
+  };
+
+  // ---------- update ----------
+  let last = performance.now() / 1000;
+  function update(dt, t) {
+    schedule();
+    const c = cannon();
+    if (firing) { fireAcc += dt * FIRE_RATE; while (fireAcc >= 1) { fireAcc--; const sp = (Math.random() - .5) * .12, ax = aim.x * Math.cos(sp) - aim.y * Math.sin(sp), ay = aim.x * Math.sin(sp) + aim.y * Math.cos(sp);
+      if (T.balls.length < 400) T.balls.push({ x: c.x + ax * 40, y: c.y + ay * 40, vx: ax * BALL_SPEED, vy: ay * BALL_SPEED, t0: t }); } }
+    else fireAcc = 0;
+    for (let i = T.balls.length - 1; i >= 0; i--) {
+      const b = T.balls[i]; b.x += b.vx * dt; b.y += b.vy * dt;
+      if (b.x < 4) { b.x = 4; b.vx = Math.abs(b.vx); } else if (b.x > W - 4) { b.x = W - 4; b.vx = -Math.abs(b.vx); }
+      if (b.y < 4) { b.y = 4; b.vy = Math.abs(b.vy); } else if (b.y > H - 4) { b.y = H - 4; b.vy = -Math.abs(b.vy); }
+      const s = T.stacks.find((st) => inRect(stackRect(st), b.x, b.y, 4));
+      if (s) { capture(s, t); T.balls.splice(i, 1); continue; }
+      if (t - b.t0 > BALL_LIFE) T.balls.splice(i, 1);
+    }
+    for (let i = T.sparks.length - 1; i >= 0; i--) { const p = T.sparks[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .92; p.vy *= .92; if (t - p.t0 > .5) T.sparks.splice(i, 1); }
+    for (const s of T.stacks) s.fx = s.fx.filter((f) => t - f.at < .6);
+  }
+
+  // ---------- draw ----------
+  function glowDot(x, y, r, col, a) {
+    const gr = g.createRadialGradient(x, y, 0, x, y, r * 3); gr.addColorStop(0, rgba(col, a)); gr.addColorStop(.35, rgba(col, a * .35)); gr.addColorStop(1, rgba(col, 0));
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r * 3, 0, 7); g.fill();
+    g.fillStyle = rgba('#FFF4EA', a); g.beginPath(); g.arc(x, y, r * .55, 0, 7); g.fill();
+  }
+  function rrect(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+  function draw(t) {
+    g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'source-over';
+    g.fillStyle = '#100122'; g.fillRect(0, 0, W, H);
+    const vg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, 'rgba(74,14,109,.35)'); vg.addColorStop(1, 'rgba(16,1,34,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
+    for (const s of T.stacks) drawStack(s, t);
+    g.globalCompositeOperation = 'lighter';
+    for (const b of T.balls) glowDot(b.x, b.y, 4, '#FDE8B9', Math.min(1, (BALL_LIFE - (t - b.t0)) / 1));
+    for (const p of T.sparks) glowDot(p.x, p.y, 2.5, p.c, 1 - (t - p.t0) / .5);
+    g.globalCompositeOperation = 'source-over';
+    drawCannon(t);
+  }
+  function drawStack(s, t) {
+    const r = stackRect(s), sel = T.sel === s, fl = Math.max(0, 1 - (t - s.flash) / .25);
+    g.fillStyle = rgba('#12022A', .82); rrect(r.x, r.y, r.w, r.h, 12); g.fill();
+    g.lineWidth = sel ? 3 : 2; g.strokeStyle = rgba(s.col, .6 + .4 * fl); g.shadowColor = s.col; g.shadowBlur = 14 + 16 * fl; g.stroke(); g.shadowBlur = 0;
+    if (sel) { g.setLineDash([4, 5]); g.strokeStyle = rgba('#FDE8B9', .8); rrect(r.x - 6, r.y - 6, r.w + 12, r.h + 12, 16); g.stroke(); g.setLineDash([]); }
+    // the arpeggiator's current note, from the scheduled steps that have already sounded
+    let act = null; for (const f of s.fx) if (f.at <= t && t - f.at < Math.max(.08, f.len)) act = f;
+    s.notes.forEach((m, i) => {
+      const y = barY(s, r, i), h = s.held[i], on = h && h.exp > t, life = on ? clamp((h.exp - t) / .8, 0, 1) : 0, hit = act && act.i === i;
+      g.fillStyle = hit ? rgba('#FFF4EA', .95) : on ? rgba(s.col, .25 + .45 * life) : 'rgba(255,255,255,.06)';
+      rrect(r.x + 6, y + 3, r.w - 12, BAR_H - 6, 5); g.fill();
+      g.fillStyle = hit ? '#210d32' : on ? '#FFF4EA' : 'rgba(255,244,234,.45)'; g.font = '700 10px system-ui, sans-serif'; g.textBaseline = 'middle'; g.fillText(nn(m), r.x + 11, y + BAR_H / 2);
+      if (on) { // the ball holding this note bobs at the bar's right end, and jumps out when its note plays
+        const jump = hit ? 1 - (t - act.at) / Math.max(.08, act.len) : 0, ox = r.x + r.w - 12 + (hit ? jump * (14 + 8 * act.o) : 0) + Math.sin(t * 5 + h.ph) * 1.5, oy = y + BAR_H / 2 + Math.cos(t * 4 + h.ph) * 1.5;
+        g.globalCompositeOperation = 'lighter'; glowDot(ox, oy, hit ? 5 : 3.5, hit ? '#FFF4EA' : s.col, .5 + .5 * life); g.globalCompositeOperation = 'source-over';
+      }
+    });
+    g.fillStyle = rgba(s.col, .95); g.font = '800 11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'bottom';
+    const label = (s.qual === 'custom' ? 'custom' : NAMES[s.root] + ' ' + s.qual) + '  ' + DIR_ICON[s.dir] + ' ' + RATES.find((x) => x[0] === s.rate)[1] + (s.range > 1 ? ' ×' + s.range : '');
+    g.fillText(label, r.x + r.w / 2, r.y - 6); g.textAlign = 'left';
+  }
+  function drawCannon(t) {
+    const c = cannon(), on = !!firing, ang = Math.atan2(aim.y, aim.x);
+    g.save(); g.translate(c.x, c.y); g.rotate(ang);
+    g.fillStyle = '#2a0f48'; g.strokeStyle = on ? '#FDE8B9' : '#AC4FFB'; g.lineWidth = 2.5; g.shadowColor = on ? '#FDE8B9' : '#AC4FFB'; g.shadowBlur = on ? 22 : 12;
+    rrect(4, -10, 40, 20, 6); g.fill(); g.stroke();
+    g.beginPath(); g.arc(0, 0, 24, 0, 7); g.fill(); g.stroke(); g.shadowBlur = 0;
+    g.fillStyle = on ? '#FDE8B9' : '#FD80C3'; g.beginPath(); g.arc(0, 0, 7 + (on ? Math.sin(t * 40) * 1.5 : 0), 0, 7); g.fill();
+    g.restore();
+  }
+  function frame() {
+    const tt = performance.now() / 1000, dt = Math.min(.05, tt - last); last = tt;
+    if (ctx) update(dt, now());
+    draw(now());
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  window.__toy = { T, aim: () => aim, sequence, heldIdx, capture };
+})();
