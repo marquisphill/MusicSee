@@ -152,7 +152,7 @@ export const GROUPS = [
       R('imgSpin', 'Spin', -2, 2, 0.01, 0),
       R('imgRing', 'Glow ring', 0, 3, 0.01, 1),
       C('imgRingCol', 'Ring colour', '#ff2bd6'),
-      R('imgOpacity', 'Opacity', 0, 1, 0.01, 1),
+      R('imgOpacity', 'Opacity (flat and 3D)', 0, 1, 0.01, 1),
       S('objFace', '3D: facing', [['camera', 'Always faces you'], ['world', 'Stays in the scene (camera moves round it)']], 'camera'),
       R('objDetail', '3D: detail', 40, 400, 1, 220),
       S('objKey', '3D: drop background', [['none', 'Keep everything (exact copy)'], ['black', 'Drop black'], ['white', 'Drop white']], 'none'),

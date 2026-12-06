@@ -1,8 +1,8 @@
-import { Analyzer, F_MIN, F_MAX } from './audio.js';
-import { GROUPS, PARAMS, PRESETS, defaults, isLookParam } from './params.js';
-import { Stage } from './scene.js';
-import { Timeline } from './timeline.js';
-import * as Exp from './export.js';
+import { Analyzer, F_MIN, F_MAX } from './audio.js?v=7';
+import { GROUPS, PARAMS, PRESETS, defaults, isLookParam } from './params.js?v=7';
+import { Stage } from './scene.js?v=7';
+import { Timeline } from './timeline.js?v=7';
+import * as Exp from './export.js?v=7';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
