@@ -136,11 +136,12 @@ Shapes cascade down from the top without end. Any that touch the cannon end the 
 - **Early stacks** need only 3 to 5 balls. They grow after the first few clears (`gNeed`).
 - **Escaping:** balls can fall back out of a shape's opening and land somewhere else. A ball that pops straight back into the same shape doesn't count twice, and a ball stuck inside fizzles out after 7 s.
 - **Fire rate:** a steady 1.5 balls/s (`G_RATE`). Every 3rd clear gives a 10 s boost at 6/s, and clearing a sweet spot gives 10 s at 10/s. ⚡ in the game bar counts the boost down.
-- **Sweet spots (endless):** every so often a group of shapes falls in that was designed on the fly around one shot.
-  - The shot bounces off a sweet spot, either a side wall or a ◆ bumper, straight into the first shape's opening. When that shape is cleared, the same shot runs on to the next one.
-  - The rail zone shows as soon as the group starts falling. Move the cannon there (it snaps on and follows the zone as it drifts). Once you have held the zone for 2.5 s (`SPOT_DELAY`) and the shapes are on screen, the sweet spot circle appears. Aim at it, and near the right angle the aim locks on and the laser turns gold. While the cannon is in the zone it is invincible.
-  - Clear every shape in the group for turbo fire.
-  - Groups grow from 1 to 3 shapes as you go. The shot is designed in the falling shapes' own frame and the aim leads for the fall, so balls really land.
-  - Code: `sweetDesign`, `sweetSpawn`, `sweetStep`, `sweetControls` in toy.js.
+- **Sweet spots v2 (endless; Phill's answers to 8 questions):**
+  - A purple zone appears on the rail first. Hold it for 4 s (`ZONE_LEAD`) and a group of 2 shapes slides in from the top. The groups grow to 5 shapes as you go. If you never get into the zone, the group comes anyway after 6 s (`ZONE_FORCE`), with no circles.
+  - Group shapes are the usual triangle, square, pentagon and hexagon, with the opening on whichever edge the shot needs.
+  - Once you've held the zone for 2.5 s (`SPOT_DELAY`) and the shapes are fully on screen, circles mark every bank shot that works right now. A shot bounces off a side wall or off the outside of another group shape and goes into an opening.
+  - Shots are re-solved every frame (`bankShots`), so the circles ride down with the cascade. Some shots chain: clear one shape and the same line runs on into the next.
+  - Near a circle's angle the aim locks on and the laser turns gold. Clear the whole group for 10 s of turbo fire. The cannon is invincible while it's in the zone.
+  - The generator (`sweetDesign`) places shapes along real bank-shot lines and only keeps a layout if every shape can be reached, either straight away or after the shapes in front of it are cleared.
 - **Laser in game mode** now shows the path relative to the falling shapes, which is where balls actually land.
 - **Sustain** (🔊 pop-up): sets how long ball notes ring. At the lowest setting each new hit on a shape cuts off the last one, so there's no ringing over. Turn it up for overlapping, resonant notes (localStorage `bhd.toy.gsus`).
