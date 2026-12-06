@@ -81,3 +81,5 @@ A second version with no song. The song's bar grid still runs silently, so waves
 The files are placeholder plucks. Replace one with your own sound, recorded at the scale's first note, under the same name; the game pitches it up for the other notes. Scales live in `steps` (semitones) in `DOT_TYPES` in game.js. Each shape plucks at most every 35 ms, with 14 voices at once, so a storm sounds like a flurry, not a wall.
 
 **Two spotlights, two shapes:** once the second black hole is in play, the left spotlight (the second hole's) gets its own target shape, announced in the centre and shown on the HUD as "catch ▲ yellow + ■ blue". Each hole only eats its own shape, so two melodies play at once. The song version (index.html) keeps one shape for both spotlights.
+
+**Ring chords:** while the thumb ring around the spotlight exists (12+ ring dots), `sounds/ring-chords.wav` loops: C - Am - F - G, one bar each, 4 bars at 175 BPM. It starts on the next bar of the silent grid, gets louder as the ring gets denser, and fades out when the ring splits into two spotlights. Replace the file with your own loop (any length; 4 bars at 175 BPM keeps it on the grid).

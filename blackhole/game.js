@@ -97,6 +97,26 @@
   async function loadPlucks() {
     await Promise.all(DOT_TYPES.map(async (t) => { try { const r = await within(5000, fetch(t.sound)); if (r && r.ok) plucks[t.c] = await ctx.decodeAudioData(await r.arrayBuffer()); } catch (e) {} }));
   }
+  // While the thumb ring exists, a chord loop plays (sounds/ring-chords.wav: C - Am - F - G, one bar each, 4 bars at 175 BPM).
+  // It starts on the next bar of the silent grid, gets louder as the ring gets denser, and fades out when the ring splits or is gone.
+  const chords = { buf: null, src: null, gain: null, on: false };
+  async function loadChords() { try { const r = await within(8000, fetch('sounds/ring-chords.wav')); if (r && r.ok) chords.buf = await ctx.decodeAudioData(await r.arrayBuffer()); } catch (e) {} }
+  function chordsTick(now) {
+    if (!PLUCK || !ctx || !chords.buf) return;
+    let ringN = 0; for (const d of S.dots) if (d.ring && !d.dying) ringN++;
+    const want = ringN >= 12 || (chords.on && ringN > 0);
+    if (want && !chords.on) {
+      const bar = beatSec() * 4, c = music.cur, at = c ? c.start + Math.ceil((now - c.start) / bar - .02) * bar : now + .05;
+      const g = ctx.createGain(), src = ctx.createBufferSource(); g.gain.value = 0; g.connect(master);
+      src.buffer = chords.buf; src.loop = true; src.connect(g); src.start(Math.max(now + .02, at));
+      chords.src = src; chords.gain = g; chords.on = true;
+    }
+    if (chords.on) {
+      const level = want ? .35 + .5 * Math.min(1, ringN / 400) : 0;          // denser ring = fuller chords
+      chords.gain.gain.setTargetAtTime(level, ctx.currentTime, want ? .25 : .35);
+      if (!want) { const src = chords.src; try { src.stop(ctx.currentTime + 1.6); } catch (e) {} chords.src = chords.gain = null; chords.on = false; }
+    }
+  }
   function pluck(c) {
     if (!PLUCK || !ctx || muted) return; const now = ctx.currentTime, t = TYPE_OF[c] || DOT_TYPES[0];
     if (now - (lastPluck[c] || 0) < .035 || pluckVoices > 14) return;       // a storm swallows hundreds at once: keep it a flurry, not a wall
@@ -637,7 +657,7 @@
   // ---------- loop ----------
   function frame() {
     const now = clock(), dt = Math.min(.05, Math.max(0, now - (S.lastT || now))); S.lastT = now;
-    if (ctx && S.phase !== 'title') music.tick(now);
+    if (ctx && S.phase !== 'title') { music.tick(now); chordsTick(now); }
     update(now, dt); draw(now); if (S.lv) hudTimer();
     requestAnimationFrame(frame);
   }
@@ -665,7 +685,7 @@
     ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.connect(ctx.destination); const resumed = ctx.resume();
     if (!ready) await within(30000, loading);
     await within(2000, resumed);
-    if (PLUCK) await within(6000, loadPlucks());
+    if (PLUCK) await within(8000, Promise.all([loadPlucks(), loadChords()]));
     if (songBytes) { try { buffer = await ctx.decodeAudioData(songBytes.slice(0)); } catch (e) { buffer = null; songLabel = 'Could not read that song file: placeholder beat'; } }
     $('title').hidden = true; $('hud').hidden = false;
     const first = Math.max(0, Math.min(cfg.levels.length - 1, (parseInt(params.get('level'), 10) || 1) - 1));
@@ -682,5 +702,5 @@
   $('muteBtn').onclick = () => { muted = !muted; if (master) master.gain.value = muted ? 0 : 1; $('muteBtn').setAttribute('aria-pressed', muted); };
 
   addEventListener('resize', resize); resize(); requestAnimationFrame(frame);
-  window.__bhd = { isTarget, S, cam, cfg: () => cfg, explode, choose, gripPos, splitRing };
+  window.__bhd = { isTarget, S, cam, cfg: () => cfg, explode, choose, gripPos, splitRing, spew };
 })();
