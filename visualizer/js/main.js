@@ -235,7 +235,8 @@ function buildControls() {
     const body = document.createElement('div');
     body.className = 'body';
     if (g.hint) body.innerHTML = `<p class="ghint">${g.hint}</p>`;
-    for (const p of g.params) body.appendChild(buildControl(p));
+    // no Move sliders: objects are moved only by dragging (pinch = size); the values still save and record
+    for (const p of g.params) if (!/M[XY]$/.test(p.id)) body.appendChild(buildControl(p));
     det.appendChild(body);
     root.appendChild(det);
     g._dot = sum.querySelector('.on-dot');
@@ -425,6 +426,8 @@ function applyLook(params) {
 $('#presetSel').addEventListener('change', (e) => {
   const v = e.target.value;
   if (!v) return;
+  // a preset starts framed: camera orbit and spins lined up again
+  for (const g of ['camera', 'core', 'bars', 'tunnel', 'particles', 'scope', 'image', 'terrain']) stage.resetSpin(g);
   if (v.startsWith('b:')) { const p = PRESETS[+v.slice(2)]; applyLook(p.params); toast(`Look: ${p.name}`); }
   else { const n = v.slice(2); applyLook(userPresets()[n]); toast(`Look: ${n}`); }
   e.target.value = '';
@@ -1006,21 +1009,21 @@ const OBJ_INFO = {
   image: 'Your picture, flat or as a 3D copy',
   title: 'Song title and artist name',
 };
-const SLOT_NAMES = ['Move ↔', 'Move ↕', 'Size', 'Spin', 'Hears', 'Beat sensitivity', 'Colour', 'Colour 2', 'Glow', 'Opacity'];
+const SLOT_NAMES = ['Size', 'Spin', 'Hears', 'Beat sensitivity', 'Colour', 'Colour 2', 'Glow', 'Opacity'];
 const COMMON = {
-  core: ['coreMX', 'coreMY', 'coreSize', 'coreSpin', 'HZ', 'coreBeatSens', 'coreColA', 'coreColB', 'coreGlow', null],
-  bars: ['barsMX', 'barsMY', 'barsRadius', 'barsSpin', 'HZ', 'barsBeatSens', 'barsColA', 'barsColB', 'barsGlow', null],
-  tunnel: ['tunMX', 'tunMY', 'tunRadius', 'tunSpin', 'HZ', 'tunBeatSens', 'tunColA', 'tunColB', 'tunGlow', null],
-  particles: ['partMX', 'partMY', 'partSpread', 'partSwirl', 'HZ', 'partBeatSens', 'partColA', 'partColB', 'partGlow', null],
-  terrain: ['terMX', 'terMY', 'terWidth', 'terSpin', 'HZ', 'terBeatSens', 'terColA', 'terColB', 'terGlow', null],
-  scope: ['scopeMX', 'scopeMY', 'scopeRadius', 'scopeSpin', 'HZ', 'scopeBeatSens', 'scopeCol', null, 'scopeGlow', null],
-  image: ['imgMX', 'imgMY', 'imgSize', 'imgSpin', 'HZ', 'imgBeatSens', null, null, 'objGlow', 'imgOpacity'],
-  title: ['titleMX', 'titleMY', 'titleSize', null, null, null, 'titleCol', null, null, 'titleOpacity'],
+  core: ['coreSize', 'coreSpin', 'HZ', 'coreBeatSens', 'coreColA', 'coreColB', 'coreGlow', null],
+  bars: ['barsRadius', 'barsSpin', 'HZ', 'barsBeatSens', 'barsColA', 'barsColB', 'barsGlow', null],
+  tunnel: ['tunRadius', 'tunSpin', 'HZ', 'tunBeatSens', 'tunColA', 'tunColB', 'tunGlow', null],
+  particles: ['partSpread', 'partSwirl', 'HZ', 'partBeatSens', 'partColA', 'partColB', 'partGlow', null],
+  terrain: ['terWidth', 'terSpin', 'HZ', 'terBeatSens', 'terColA', 'terColB', 'terGlow', null],
+  scope: ['scopeRadius', 'scopeSpin', 'HZ', 'scopeBeatSens', 'scopeCol', null, 'scopeGlow', null],
+  image: ['imgSize', 'imgSpin', 'HZ', 'imgBeatSens', null, null, 'objGlow', 'imgOpacity'],
+  title: ['titleSize', null, null, null, 'titleCol', null, null, 'titleOpacity'],
 };
 const g$ = (id) => GROUPS.find((g) => g.id === id);
 const TOOLS = [
   { id: 'sound', short: 'Master sound', icon: '〰', tip: 'Master frequency range, sensitivity, beat', group: g$('sound') },
-  { id: 'master', short: 'All objects', icon: '◇', tip: 'Move, size, spin, glow and tint every object at once', group: g$('master') },
+  { id: 'master', short: 'All objects', icon: '◇', tip: 'Drag / pinch to move and size everything; spin, glow, tint', group: g$('master') },
   { id: 'camera', short: 'Camera', icon: '◎', tip: 'Distance, orbit, shake, roll', group: g$('camera') },
   { id: 'fx', short: 'Colour & FX', icon: '✺', tip: 'Background, bloom, trails, hue, flash', group: g$('fx') },
   { id: 'presets', short: 'Presets', icon: '★', tip: 'Start from a ready-made look' },
@@ -1505,7 +1508,7 @@ function renderHud() {
       const r = id === 'HZ' ? rangeBar(g) : id && rowOf(id);
       if (r) { r.classList.add('slot'); cg.appendChild(r); }
       else {
-        const gh = mk('div', 'ctl ghostslot' + (i >= 6 && i <= 7 ? ' t-color' : ''), `<label><span>${SLOT_NAMES[i]}</span></label><span class="na">not for ${g.short}</span>`);
+        const gh = mk('div', 'ctl ghostslot' + (i >= 4 && i <= 5 ? ' t-color' : ''), `<label><span>${SLOT_NAMES[i]}</span></label><span class="na">not for ${g.short}</span>`);
         cg.appendChild(gh);
       }
     });
@@ -1543,7 +1546,7 @@ function renderHud() {
       (split ? R : L).append(a, b);
     } else if (t.id === 'master') {
       const [a, b] = halves(rows);
-      L.append(hdr, mk('div', 'colhint', 'Sits on top of every object\'s own controls'), a);
+      L.append(hdr, mk('div', 'colhint', 'Sits on top of every object\'s own controls. While this is open, drag the visual to move everything and pinch to size everything.'), a);
       (split ? R : L).append(b);
     } else if (t.group) {
       const [a, b] = halves(rows);
@@ -1600,7 +1603,10 @@ $('#unhideBtn').addEventListener('click', () => setHudHidden(false));
 // drag objects with a finger, pinch to resize
 const pointers = new Map();
 let gesture = null;
+const MASTER_DRAG = { id: 'master', short: 'All objects', move: 'all', size: 'allSize' };
 function dragGroup() {
+  // with the All objects panel open, a drag moves everything and a pinch sizes everything
+  if (ui.sel === 'master') return MASTER_DRAG;
   const g = GROUPS.find((x) => x.id === (OBJECTS.some((o) => o.id === ui.sel) ? ui.sel : ui.obj) && x.move);
   if (g) return g;
   if (state.eff.imgOn) return GROUPS.find((x) => x.id === 'image');

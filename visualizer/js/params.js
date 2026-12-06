@@ -337,6 +337,42 @@ export function blendValue(id, a, b, k) {
 // ---- built-in looks ----
 const P = (name, vibe, o) => ({ name, vibe, params: o });
 export const PRESETS = [
+  P('★ Bass Heart', 'Core beats only on the kick and sub; the ring sparkles on the hats', {
+    coreShape: 'sphere', coreMode: 'solid', coreSize: 1.15, coreSpikes: 1.1, coreSpec: 0.35, coreNoise: 1.6, coreFLo: 30, coreFHi: 160, coreBeatSens: 0.6,
+    coreColA: '#3a0010', coreColB: '#ff2b6a', coreGlow: 1.2, coreSpin: 0.15, coreBeat: 0.5,
+    barsOn: true, barsMorph: 1, barsCount: 128, barsRadius: 2.6, barsHeight: 1.1, barsWidth: 0.5, barsFLo: 3000, barsFHi: 16000, barsColA: '#b0124a', barsColB: '#ff6fa6', barsGlow: 0.7, barsSpin: 0.08, barsTilt: 18,
+    partOn: true, partShape: 'shell', partSpread: 22, partCount: 12000, partSize: 1.1, partFLo: 6000, partFHi: 16000, partColA: '#ff7ab0', partColB: '#ffffff', partGlow: 0.7,
+    bgCol: '#060004', bloom: 0.6, bloomThresh: 0.45, vignette: 0.45, camOrbit: 0.04, camPunch: 0.12, camShake: 0.05, trails: 0.35, hueDrift: 0,
+  }),
+  P('★ Cat in the Ring', 'Your picture sits inside a ring of bars that crosses in front of it', {
+    imgOn: true, imgStyle: 'relief', objKey: 'black', imgSize: 0.42, imgSpin: 0, imgInRing: true, imgZ: 0, objWave: 0.5, objBurst: 0.35, imgFLo: 40, imgFHi: 200,
+    coreOn: false, barsOn: true, barsMorph: 1, barsCount: 160, barsRadius: 2.5, barsHeight: 0.9, barsWidth: 0.45, barsTilt: 16, barsY: 0, barsSpin: 0.12,
+    barsFLo: 60, barsFHi: 4000, barsColA: '#00e5ff', barsColB: '#ff2bd6', barsGlow: 1,
+    partOn: true, partShape: 'sphere', partSpread: 26, partCount: 9000, partSize: 0.9, partFLo: 5000, partFHi: 16000, partColA: '#7df9ff', partColB: '#ffffff', partGlow: 0.5,
+    bgCol: '#000000', bloom: 0.6, bloomThresh: 0.5, sat: 1, vignette: 0.2, rgb: 0, rgbBeat: 0, camDist: 7.5, camHeight: 1.6, camOrbit: 0, camOrbitReact: 0, camShake: 0, hueDrift: 0,
+  }),
+  P('★ Aurora Valley', 'Rolling neon hills under a gold waveform halo', {
+    coreOn: false, barsOn: false, terOn: true, terStyle: 'grid', terFLo: 30, terFHi: 500, terColA: '#00ffc8', terColB: '#7b2bff', terHeight: 2.2, terSpin: 0, terFollow: true,
+    scopeOn: true, scopeShape: 'ring', scopeRadius: 2.4, scopeAmp: 1.2, scopeFLo: 300, scopeFHi: 5000, scopeCol: '#ffcc55', scopeGlow: 1.2, scopeMY: 1.4,
+    partOn: true, partShape: 'galaxy', partSpread: 40, partCount: 16000, partSize: 1, partFLo: 4000, partFHi: 16000, partColA: '#bff8ff', partColB: '#b48cff', partGlow: 0.6, partMY: 6,
+    bgCol: '#030014', fog: 0.03, camDist: 9, camHeight: 1.4, camOrbit: 0, bloom: 0.9, bloomThresh: 0.25, vignette: 0.5, trails: 0.3,
+  }),
+  P('★ Liquid Chrome', 'A glossy knot that flows with the mids, trailing light', {
+    coreShape: 'knot', coreMode: 'solid', coreSize: 1.0, coreSpikes: 0.7, coreSpec: 0.8, coreNoise: 2.4, coreFLo: 200, coreFHi: 3000, coreColA: '#0a1a3a', coreColB: '#4fc3ff', coreGlow: 0.7, coreSpin: 0.25,
+    barsOn: true, barsMorph: 2, barsCount: 180, barsRadius: 2.8, barsHeight: 0.8, barsStyle: 'sphere', barsFLo: 1500, barsFHi: 12000, barsColA: '#3b5bff', barsColB: '#b8e8ff', barsGlow: 0.6, barsSpin: 0.1,
+    partOn: false, bgCol: '#02030a', bloom: 0.55, bloomThresh: 0.5, trails: 0.5, hueDrift: 4, camOrbit: 0.08, camHeight: 0.8, vignette: 0.4,
+  }),
+  P('★ Neon Highway', 'Synthwave drive: hills race at you under a sun of bars that pumps on the kick', {
+    coreOn: false, terOn: true, terStyle: 'lines', terFLo: 40, terFHi: 250, terColA: '#ff2bd6', terColB: '#00e5ff', terHeight: 1.6, terRate: 30, terSpin: 0,
+    barsOn: true, barsMorph: 1, barsCount: 120, barsRadius: 2.0, barsHeight: 0.9, barsWidth: 0.5, barsTilt: 90, barsMirror: true, barsY: 0, barsMY: 1.8, barsFLo: 40, barsFHi: 200, barsBeatSens: 0.6, barsColA: '#ff2bd6', barsColB: '#ffd34d',
+    partOn: true, partShape: 'shell', partSpread: 34, partCount: 8000, partSize: 0.8, partColA: '#ffffff', partColB: '#ff9bf0', partGlow: 0.5,
+    bgCol: '#0b0220', fog: 0.035, camDist: 9, camHeight: 1.1, camOrbit: 0, bloom: 0.7, bloomThresh: 0.4, rgb: 0.001, rgbBeat: 0.003, vignette: 0.55,
+  }),
+  P('★ Golden Hour', 'Warm, slow and soft: drifting dust around a glowing seed', {
+    coreShape: 'sphere', coreMode: 'points', coreSize: 1.0, corePoint: 1.2, coreSpikes: 0.8, coreFLo: 60, coreFHi: 400, coreColA: '#a8501a', coreColB: '#ffcf80', coreGlow: 0.5, coreSpin: 0.08,
+    barsOn: false, partOn: true, partShape: 'galaxy', partCount: 26000, partSpread: 14, partSwirl: 0.2, partSize: 1.5, partFLo: 2000, partFHi: 16000, partColA: '#ffd9a8', partColB: '#ff7a2b', partGlow: 1.1,
+    smooth: 0.85, bgCol: '#080300', bloom: 0.55, bloomThresh: 0.45, camDist: 12, camHeight: 4, camOrbit: 0.03, camShake: 0, camPunch: 0.02, vignette: 0.5, trails: 0.5, hueDrift: 0,
+  }),
   P('Neon Core', 'All-round starting point', {}),
   P('Sub Pressure', 'Heavy bass, only the low end moves things', {
     focusLo: 20, focusHi: 250, gain: 4, coreShape: 'cube', coreMode: 'wire', coreSpikes: 1.4, coreDrive: 'sub',
