@@ -158,7 +158,7 @@ function layout() {
   if (h > H) { h = H; w = (H * aw) / ah; }
   // on phones the preview fills the whole screen area; a dashed frame shows what the video will keep
   const guide = $('#frameGuide');
-  const fill = document.body.classList.contains('mobile') && !state.exporting;
+  const fill = false; // the real video shape is shown, centred, with black around it
   if (fill) {
     guide.style.width = `${Math.floor(w)}px`; guide.style.height = `${Math.floor(h)}px`;
     guide.style.left = `${Math.floor((W - w) / 2) + 1}px`; guide.style.top = `${Math.floor((wrap.clientHeight - h) / 2)}px`;
@@ -907,7 +907,7 @@ function applyMobile() {
   document.body.classList.toggle('mobile', m);
   if (m && !homes) {
     homes = [];
-    const hud = $('#hud'), top = $('#hudTop');
+    const hud = $('#hudScroll'), top = $('#hudTop');
     const move = (sel, parent) => { const el = $(sel); homes.push([el, el.parentNode, el.nextSibling]); parent.appendChild(el); };
     move('#transport', top);
     for (const sel of ['#pads', '#tlWrap', '#editing', '#top', '#hudColors', '#panel']) move(sel, hud);
