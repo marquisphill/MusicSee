@@ -9,8 +9,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { RGBShiftShader } from 'three/addons/shaders/RGBShiftShader.js';
-import { SPEC_BINS, F_MIN, F_MAX, gridPulse } from './audio.js?v=11';
-import { applyMaster, GRID_MULT, COPIES, copyView, TYPE_PRE } from './params.js?v=11';
+import { SPEC_BINS, F_MIN, F_MAX, gridPulse } from './audio.js?v=13';
+import { applyMaster, GRID_MULT, COPIES, copyView, TYPE_PRE } from './params.js?v=13';
+import { SideLayer } from './side.js?v=13';
 
 const NOISE = /* glsl */ `
 vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
@@ -1027,6 +1028,7 @@ export class Stage {
     this.orbit = 0; this.hue = 0; this.hueKick = 0; this.flashEnv = 0; this.lastBeatCount = -1;
     for (const l of [this.core, this.bars, this.tunnel, this.particles, this.terrain, this.scope]) l.reset();
     for (const gid in this.copies || {}) { const l = this.copies[gid].layer; if (l.reset) l.reset(); }
+    if (this.side) this.side.reset();
   }
 
   // ---- copies (Duplicate) ----
@@ -1072,9 +1074,13 @@ export class Stage {
   update(t, dt, a, p, stems = {}) {
     const raw = p;
     p = applyMaster(p);
+    // categories: the side scroller swaps the 3D objects for a 2D game map and player
+    const side = p.category === 'side';
+    if (side) p = { ...p, coreOn: false, barsOn: false, tunOn: false, partOn: false, terOn: false, scopeOn: false, imgOn: false };
+    for (const gid in this.copies) this.copies[gid].mover.visible = !side;
     // each copy sees its own values under the original names, with the master on top
     const cps = [];
-    for (const gid in this.copies) if (COPIES[gid]) cps.push([gid, this.copies[gid], applyMaster(copyView(raw, gid))]);
+    if (!side) for (const gid in this.copies) if (COPIES[gid]) cps.push([gid, this.copies[gid], applyMaster(copyView(raw, gid))]);
     const ringWanted = p.imgInRing !== false || cps.some(([, c, q]) => c.type === 'image' && q.imgOn && q.imgInRing !== false);
     const DEPTH_ON = { core: 'coreOn', bars: 'barsOn', tunnel: 'tunOn', terrain: 'terOn', scope: 'scopeOn' };
     this.ringDepth = ringWanted && (p.barsOn || p.coreOn || p.tunOn || p.terOn || p.scopeOn || cps.some(([, c, q]) => DEPTH_ON[c.type] && q[DEPTH_ON[c.type]]));
@@ -1155,6 +1161,12 @@ export class Stage {
     const imgBeat = beatOf('img', aImg);
     this.image.update(dt, p, imgBeat, this.overlayCam, cam);
     this.imageObj.update(dt, aImg, p, imgBeat, this.core.uniforms.uPx.value, cam);
+    if (side) {
+      if (!this.side) this.side = new SideLayer(cam);
+      const aMap = hear('map'), aPl = hear('pl');
+      if (p.plStyle === 'picture') this.side.loadPicture(p.imgData);
+      this.side.update(t, dt, aMap, aPl, p, beatOf('map', aMap), beatOf('pl', aPl), cam, px);
+    } else if (this.side) this.side.setVisible(false);
     this.syncPaint();
 
     // colour & fx
