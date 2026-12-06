@@ -150,10 +150,12 @@
   function startLevel(i, opts = {}) {
     S.L = i; S.lv = cfg.levels[i]; const lv = S.lv;
     if (params.get('fast')) lv.wavesToDrop = Math.min(lv.wavesToDrop, 3);
-    S.spots = []; S.storm = null; S.hole2 = null; S.hole.side = null; S.wave = 0; S.released = 0; S.captured = 0; S.timeLeft = lv.timer; S.dots = []; S.sucked = []; S.streams = []; S.elements = []; S.decision = null; S.decided = [];
+    S.spots = []; S.storm = null; S.wave = 0; S.released = 0; S.captured = 0; S.timeLeft = lv.timer; S.dots = []; S.sucked = []; S.streams = []; S.elements = []; S.decision = null; S.decided = [];
     hideDecision();
     if (Math.abs(cam.z - lv.zoom) > .001) { if (opts.instant) cam.z = cam.from = cam.to = lv.zoom; else zoomTo(lv.zoom, 1); }
     const h = S.hole; h.r = holeRadius(lv); h.neon = lv.element === 'crystal';
+    // once the second hole has appeared it stays for the rest of the game
+    if (S.hole2) { const h2 = S.hole2; h2.r = h.r; h2.neon = h.neon; h2.drag = null; h2.born = clock(); h2.a = 1; }
     if (opts.center) { h.x = 0; h.y = 0; }
     S.phase = 'build'; S.banner = { text: lv.name, sub: i === 0 ? 'Hold the little circle and drag to move the black hole' : (opts.sub || 'Starts with one again'), t0: clock() };
     spawnWave(); hud();
@@ -215,8 +217,11 @@
     // Every dot comes in a decoy colour; the spotlight paints the ones it touches in the colour to catch.
     fadeDecoys(); newTarget();
     const R = Math.min(W, H) * .17 / lv.zoomTo, sa = Math.random() * 7;
-    S.spots = [{ x: h.x + Math.cos(sa) * R * 2.2, y: h.y + Math.sin(sa) * R * 2.2, vx: 0, vy: 0, R, tx: 0, ty: 0, next: 0 }];
-    S.storm = { t0: clock(), perf: 0, phase: 'A', lastPerfect: -9 };
+    if (S.hole2) { const { hx: bx } = { hx: W / 2 / lv.zoomTo }; // two holes: two spotlights from the start, one per half
+      S.spots = [-1, 1].map((half) => ({ x: half * bx * .45, y: 0, vx: 0, vy: 0, R, tx: half * bx * .45, ty: 0, next: clock() + 1, half }));
+      S.storm = { t0: clock(), perf: 0, phase: 'B', lastPerfect: -9 }; }
+    else { S.spots = [{ x: h.x + Math.cos(sa) * R * 2.2, y: h.y + Math.sin(sa) * R * 2.2, vx: 0, vy: 0, R, tx: 0, ty: 0, next: 0 }];
+      S.storm = { t0: clock(), perf: 0, phase: 'A', lastPerfect: -9 }; }
     for (let i = 0; i < lv.burst; i++) {
       const col = decoyCol();
       if (i % 2) { const a = Math.random() * 7, sp = v * rnd(2.5, 6); spawnDot(h.x + Math.cos(a) * h.r * 1.4, h.y + Math.sin(a) * h.r * 1.4, false, Math.cos(a) * sp, Math.sin(a) * sp, col); }
@@ -328,18 +333,28 @@
   // ---------- first storm extras: the thumb ring, then two spotlights and two black holes ----------
   // If you stayed dead centre for at least half of the storm so far, new dots spew out of your thumb (the grip)
   // on the arp notes and settle into a ring around the hole that keeps getting denser.
+  // The particles shoot far out of the thumb, away from the hole, then swing round to join a wide ring around the spotlight.
   function spew(n, now) {
-    const h = S.hole; let ring = 0; for (const d of S.dots) if (d.ring) ring++; if (ring > 500) return;
+    const h = S.hole; let ring = 0; for (const d of S.dots) if (d.ring) ring++; if (ring > 900) return;
     const [gsx, gsy] = gripPos(h), [gx, gy] = toWorld(gsx, gsy), base = Math.atan2(gy - h.y, gx - h.x), vc = cruise(S.lv);
-    for (let i = 0; i < n; i++) { const a = base + rnd(-.6, .6), sp = vc * rnd(2, 4);
-      const d = spawnDot(gx, gy, false, Math.cos(a) * sp, Math.sin(a) * sp, S.target); d.ring = true; d.ra = base + rnd(-.4, .4); d.rj = Math.random(); d.fly = now; d.born = now; }
+    for (let i = 0; i < n; i++) { const a = base + rnd(-.5, .5), sp = vc * rnd(6, 10);
+      const d = spawnDot(gx, gy, false, Math.cos(a) * sp, Math.sin(a) * sp, S.target); d.ring = true; d.ra = base + rnd(-.5, .5); d.rj = Math.random(); d.fly = now; d.born = now; }
   }
-  function ringDot(d, now, dt, i) {
-    const h = S.hole; d.ra += dt * (1.2 + d.rj * .7);
-    const rr = h.r * (1.9 + d.rj * 1.4), tx = h.x + Math.cos(d.ra) * rr, ty = h.y + Math.sin(d.ra) * rr;
-    const flying = now - d.fly < .35; if (flying) { d.x += d.vx * dt; d.y += d.vy * dt; d.vx *= .9; d.vy *= .9; }
-    const k = Math.min(1, dt * (flying ? 3 : 8)); d.x += (tx - d.x) * k; d.y += (ty - d.y) * k;
-    if (Math.random() < dt * .04) stream(d, h, now); // a few here and there get sucked in
+  function ringDot(d, now, dt) {
+    const h = S.hole, sp = S.spots[0] || h; d.ra += dt * (.9 + d.rj * .6);
+    const R = sp.R || h.r * 3, rr = R * (1.05 + d.rj * .45), tx = sp.x + Math.cos(d.ra) * rr, ty = sp.y + Math.sin(d.ra) * rr;
+    const flying = now - d.fly < .6; if (flying) { d.x += d.vx * dt; d.y += d.vy * dt; const damp = Math.exp(-dt * 3.5); d.vx *= damp; d.vy *= damp; }
+    const k = Math.min(1, dt * (flying ? 1.2 * (now - d.fly) / .6 : 6)); d.x += (tx - d.x) * k; d.y += (ty - d.y) * k;
+    if (Math.random() < dt * .03) stream(d, h, now); // a few here and there get sucked in
+  }
+  // For the first few loops of every storm, new particles keep forming inside each spotlight as the holes eat them,
+  // so the cluster never runs dry. After that they stop forming and the storm dwindles.
+  function replenish(now) {
+    const st = S.storm, lv = S.lv; if (!st || (now - st.t0) > chopSec(cfg) * (lv.stormLoops || 4)) return;
+    const vc = cruise(lv), want = Math.round(28 / Math.max(.5, S.spots.length));
+    S.spots.forEach((sp, i) => { let lit = 0; for (const d of S.dots) if (!d.dying && !d.ring && d.lit && d.si === i) lit++;
+      for (let k = 0; k < Math.min(6, want - lit); k++) { const a = Math.random() * 7, rr = Math.sqrt(Math.random()) * sp.R * .9;
+        const d = spawnDot(sp.x + Math.cos(a) * rr, sp.y + Math.sin(a) * rr, false, sp.vx + rnd(-.3, .3) * vc, sp.vy + rnd(-.3, .3) * vc, decoyCol()); d.lit = true; d.si = i; } });
   }
   // When the storm's music loops, the ring splits into two spotlights, one roaming each half of the screen, and a second hole appears.
   function splitRing(now) {
@@ -375,6 +390,8 @@
     // "in the cluster" = hole within half the spotlight's radius of its centre. Time spent there earns the thumb spew.
     const inCluster = canEat && holes.some((hh) => spots.some((sp) => Math.hypot(hh.x - sp.x, hh.y - sp.y) < sp.R * .5));
     if (st && st.phase === 'A' && inCluster) st.perf += dt;
+    // how centred the main hole is in its spotlight: 1 = dead centre, 0 = at half the radius or further. More centred = denser ring
+    const centred = spots.length ? Math.max(0, 1 - Math.min(...spots.map((sp) => Math.hypot(h.x - sp.x, h.y - sp.y) / (sp.R * .5)))) : 0;
     const spewing = lv.twin && st && st.phase === 'A' && inCluster && now - st.t0 > 1.5 && st.perf / (now - st.t0) >= .3;
     if (spewing && !st.spewSaid) { st.spewSaid = true; toast('Your thumb is making particles!', false, S.target); }
     S.surge *= Math.exp(-dt * 9);
@@ -382,7 +399,8 @@
       S.surge = Math.max(S.surge, k / 9);
       if (canEat && hit.m >= 3) for (const hh of holes)
         launch(hh, hh.spotIdx >= 0 ? Math.round((2 + hit.m / 2.5) * (1 + S.dots.length / 250) * (double ? 1.5 : 1)) : (1 + (hit.m >= 7 ? 1 : 0)) * (spots.length ? 2 : 1), pullR, now);
-      if (spewing && hit.m >= 3) spew(3 + Math.round(hit.m / 2), now); }
+      if (spewing && hit.m >= 3) spew(Math.round((1 + hit.m / 4) * (1 + 7 * Math.pow(centred, 1.5))), now);
+      if (S.spots.length && hit.m >= 2) replenish(now); }
     const mv = .55 + 1.1 * S.surge;   // dots move in bursts on the beat
     for (let i = S.dots.length - 1; i >= 0; i--) {
       const d = S.dots[i];
@@ -424,9 +442,9 @@
       maybeDecision();
       if (S.wave >= lv.wavesToDrop) { S.phase = 'dropwait'; fadeDecoys(); toast('Here comes the storm'); } else spawnWave();
     }
-    if (S.phase === 'clean' && !targetsLeft() && !S.sucked.length && !S.streams.length && !cam.dur) { S.spots = []; S.storm = null; S.hole2 = null; S.hole.side = null; fadeDecoys(); levelDone(); }
+    if (S.phase === 'clean' && !targetsLeft() && !S.sucked.length && !S.streams.length && !cam.dur) { S.spots = []; S.storm = null; fadeDecoys(); levelDone(); }
     if (S.phase === 'transition') { const tr = S.transition, k = (now - tr.t0) / tr.dur; h.a = k < .4 ? 1 - k / .4 : Math.min(1, (k - .55) / .35);
-      if (k > .5 && !h.neon) { h.x = 0; h.y = 0; h.neon = true; h.r = holeRadius(cfg.levels[tr.next]); }
+      if (k > .5 && !h.neon) { h.x = 0; h.y = 0; h.neon = true; h.r = holeRadius(cfg.levels[tr.next]); if (S.hole2) { S.hole2.x = -W / 4 / cam.to; S.hole2.y = 0; h.x = W / 4 / cam.to; } }
       if (k >= 1) { h.a = 1; startLevel(tr.next, { sub: 'New black hole. Catch the crystals' }); } }
   }
   // The spotlight drifts around the universe. Every few seconds it picks a new place to head for:
@@ -466,7 +484,7 @@
     g.lineWidth = 3 * px; g.strokeStyle = rgba(P.violet, .1 + .2 * pulse); g.strokeRect(-hx + px, -hy + px, hx * 2 - 2 * px, hy * 2 - 2 * px);
 
     for (const el of S.elements) drawElement(el, now, pulse);
-    if (S.hole2) { const h2 = S.hole2, k = Math.min(1, (now - h2.born) / .5); drawHoleBody(h2.x, h2.y, h2.r * k * (1 + .04 * pulse + .1 * h2.flash), k, h2.neon, now, pulse, px); }
+    if (S.hole2 && S.phase !== 'transition') { const h2 = S.hole2, k = Math.min(1, (now - h2.born) / .5); drawHoleBody(h2.x, h2.y, h2.r * k * (1 + .04 * pulse + .1 * h2.flash), k, h2.neon, now, pulse, px); }
     drawHole(now, pulse, px);
     const crowd = S.dots.length > 300; // in a big storm, skip spinning to keep it smooth
     g.globalCompositeOperation = 'source-over';
@@ -493,7 +511,7 @@
     for (const f of S.fx) { const k = (now - f.t0) / f.life; if (k < 0) continue;
       for (let i = 0; i < 3; i++) { const kk = k - i * .16; if (kk <= 0) continue; ring(f.x, f.y, (6 + 60 * kk) * f.s, f.c, (1 - kk) * .8, (2.2 - i * .5) * px); } }
     g.globalCompositeOperation = 'source-over';
-    drawGrip(now, pulse, S.hole); if (S.hole2) drawGrip(now, pulse, S.hole2);
+    drawGrip(now, pulse, S.hole); if (S.hole2 && S.phase !== 'transition') drawGrip(now, pulse, S.hole2);
     drawScreenUI(now, pulse);
   }
 
@@ -618,7 +636,7 @@
   };
   $('panelBtn').onclick = () => {
     $('panel').hidden = true; S.dots = []; S.sucked = []; S.streams = []; S.shards = [];
-    if (S.phase === 'done') { music.stopAll(); S.totalReleased = 0; S.dust = []; S.hole.neon = false; S.hole.x = S.hole.y = 0; zoomTo(cfg.levels[0].zoom, 1.2); startLevel(0, { center: true }); music.start(ctx.currentTime + .08); return; }
+    if (S.phase === 'done') { music.stopAll(); S.totalReleased = 0; S.dust = []; S.hole2 = null; S.hole.side = null; S.hole.neon = false; S.hole.x = S.hole.y = 0; zoomTo(cfg.levels[0].zoom, 1.2); startLevel(0, { center: true }); music.start(ctx.currentTime + .08); return; }
     S.totalReleased -= S.released; zoomTo(S.lv.zoom, .8); startLevel(S.L, { sub: 'Try again' });
   };
   setHand(hand); $('handBtn').onclick = () => setHand(hand === 'right' ? 'left' : 'right');
