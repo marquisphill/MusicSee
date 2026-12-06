@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Black Hole Dots · MusicSee</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<section id="title" class="overlay">
+  <div class="card">
+    <p class="eyebrow">MusicSee · offshoot</p>
+    <h1>Black Hole <em>Dots</em></h1>
+    <p>Hold near the black hole and sweep your thumb to scoop up every dot of the colour shown on the hole. Wrong colours cost time and multiply. Each wave brings more. Answer right and something explodes in the storm.</p>
+    <button id="startBtn" class="primary">Start ▸</button>
+    <small id="songLabel">Looking for a song…</small>
+    <p class="links"><a href="chop.html">✂ Chop a song for the game</a> · <a href="plucks.html">♪ Pluck version</a> · <a href="toy.html">◎ Arp Cannon toy</a> · <a href="../">Back to the album game</a></p>
+  </div>
+</section>
+
+<header id="hud" hidden>
+  <div class="stat"><b id="hLevel">Level 1</b><span id="hWave"></span></div>
+  <div class="timer"><div class="bar"><div id="hTimeFill"></div></div><span id="hTime"></span></div>
+  <div class="stat right"><span class="catch">catch <i id="hTarget"></i> <em id="hTargetName"></em> <b id="hLoose">0</b></span><span>released <b id="hReleased">0</b></span></div>
+  <button id="ctrlBtn" class="icon small" aria-label="Switch steering">◎</button>
+  <button id="handBtn" class="icon small" aria-label="Switch hand">R</button>
+  <button id="muteBtn" class="icon" aria-pressed="false" title="Mute">♪</button>
+</header>
+
+<div id="decide" hidden>
+  <button id="optA" class="opt a"></button>
+  <button id="optB" class="opt b"></button>
+</div>
+<div id="toast" role="status"></div>
+
+<section id="panel" class="overlay" hidden>
+  <div class="card">
+    <h2 id="panelTitle"></h2>
+    <p id="panelBody"></p>
+    <small id="panelSmall"></small>
+    <button id="panelBtn" class="primary"></button>
+  </div>
+</section>
+
+<script src="shared.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

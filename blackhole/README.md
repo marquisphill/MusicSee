@@ -1,0 +1,131 @@
+# Black Hole Dots
+
+An offshoot of the Born in Town album game, in the same neon look. It lives only in this folder and doesn't touch the album game.
+
+Play: `blackhole/index.html` · Chop a song: `blackhole/chop.html`
+
+## How it plays
+
+- Full screen is the universe. One dot bounces off the walls. The black hole starts in the middle.
+- Hold the small circle beside the black hole and drag. It swings like an arm: 45° below-right when the hole is near the top, straight out to the right at mid height, 45° above-right near the bottom, and it folds further near the right-hand corners so the hole reaches the edge. The small R/L button by the mute button mirrors it for left-handed play. Your finger never covers the hole, and the hole stays wherever you lift your finger. Dots that get close are pulled in and swallowed.
+- Every wave has a colour to catch: white ●, yellow ▲, blue ■ or orange ✚. The colours are picked to stay apart for colour-blind players, and each one also has its own shape, so the shape alone tells you what to catch (level 3 draws them as hollow outlines). The target is shown on the hole's rim, the grip and the top bar. Only that colour feels the hole's pull and counts. The other colours are decoys: swallow one and you lose 2 seconds and the hole spits out two more decoys.
+- Swallow every dot of the target colour and the next wave appears: 1, 2, 4, 6, 8… (plus the same number of decoys). Leftover decoys fade away between waves.
+- Between waves, two choices fade in (Yes / No, Go / Stay, Lie / Truth, Play / Work). The right answer puts a neon visual element on screen (a segmented ring, a ribbon, a crystal cluster or an orbit). Wrong answer or no answer: nothing happens.
+- After the last wave, the music moves into the storm at the next loop boundary (the song's drop). On its first beat, a storm of 600+ dots explodes into existence (all in decoy colours), every earned visual element explodes into extra dots, and the camera eases out a little so the universe is bigger.
+- The storm's goal: a spotlight drifts around the universe. It has no outline; you only see it because every dot it touches turns into the colour and shape to catch, and nearby dots gather into a travelling cluster. Only lit dots can be swallowed (no penalty after the drop), so keep the hole inside the cluster and follow it. Get the hole dead centre and the spotlight slows down while every lit dot streams into the hole fast.
+- For the first 4 chops (16 bars) of every storm, new particles keep forming inside each spotlight as you eat them, so the cluster is always there. After that they stop forming and the storm dwindles (level setting `stormLoops`).
+- The spotlight heads toward wherever most dots still are, with some random wandering. Clear every dot before the timer runs out to finish the level.
+- First storm only (level setting `twin`): while your hole sits in the spotlight cluster (and has been there for at least 30% of the storm so far), new dots shoot far out of your thumb (the grip) on the arp notes and swing round into a wide ring around the spotlight. The more centred the hole, the more dots spew, so the ring gets denser. A few get sucked in here and there, but mostly the ring keeps getting denser. When the storm's music loops, the ring pours into the spotlight, so there are more dots to catch. (The second black hole is switched off for now: set `TWO_HOLES = true` in game.js to bring back the split into two spotlights with a second hole.)
+- Level 2 starts the same way from the zoomed-out view: one smaller dot, then 2, 4, 6, 8, then storm 2 with 900 dots.
+- Then the big shift: zoom out again, the old black hole is too small to see, the old dots are pixels in the background, and a new black hole with neon rainbow edges arrives. Level 3 repeats the pattern with neon crystals as the thing to catch.
+- After level 3 the full song plays.
+
+- Each new target flashes big in the middle of the screen for about a second, and the dots of that type glow extra bright for 2 seconds so you can find them straight away.
+
+## Beat matching
+
+`track.json` has a beat map: a hit strength (0-9) for every 16th note of the song in three bands (low, mid = arps and leads, high = hats), measured from the MP3. The dots move in bursts on those hits and swell with them. On every arp note, target dots near the hole (or every lit dot when the hole is dead centre in the spotlight) shoot into the hole, each taking a 16th note and a half to land. Songs without a beat map get a steady 8th-note pattern instead.
+
+## The song
+
+The game plays sections of one full track on a bar grid (default 175 BPM, 4-bar chops):
+
+- a loop while you catch waves,
+- the drop (one of two), which is when the dots explode,
+- a loop while you clean up.
+
+Open `chop.html`, load the track, check the grid (BPM, where bar 1 starts, optional click track), and pick the chops for every slot. The two biggest jumps in loudness are marked as likely drops. "Save and play" keeps the song and choices in your browser. "Download track.json" saves the setup so it can become the built-in one: put `track.json` and the MP3 it names in this folder.
+
+With no song loaded, the game plays a placeholder beat on the same grid so everything still works.
+
+## Testing shortcuts
+
+- `index.html?level=2` or `?level=3` starts on that level.
+- `?fast=1` cuts each level to 3 waves before the drop.
+- Keys 1 / 2 (or left / right arrow) answer a decision.
+
+## Files
+
+- `shared.js`: palette, decision types, the default setup (all the numbers you can tune per level), song storage.
+- `game.js`, `index.html`, `style.css`: the game.
+- `chop.js`, `chop.html`, `chop.css`: the chopper.
+
+## Built-in song: Buzz Town 2
+
+`buzz-town-2.mp3` with `track.json`. 175 BPM, bar 1 at 0.034 s, 96 bars = 24 chops of 4 bars (chop 0 = bars 1-4).
+
+| Slot | Chops | Bars | Why |
+|---|---|---|---|
+| Drop 1 | 6-7 | 25-32 | Heavy sub kicks in right after the dip in bar 24 |
+| Drop 2 | 18-19 | 73-80 | Lands after the long breakdown and build (bars 57-72) |
+| Level 1 waves | 0-1 | 1-8 | The quiet intro, for the empty screen with one dot |
+| Level 1 clean up | 8-9 | 33-40 | Full section that follows drop 1 in the song |
+| Level 2 waves | 16-17 | 65-72 | The build into drop 2, kick drops out at bars 71-72 |
+| Level 2 clean up | 20-21 | 81-88 | Loudest part of the song |
+| Level 3 waves | 14-15 | 57-64 | Breakdown, highs filtered out |
+| Level 3 clean up | 22-23 | 89-96 | The outro section |
+
+Level 3 reuses drop 2. The chopper opens this song and these picks when nothing else is saved in the browser.
+
+## Pluck version (plucks.html)
+
+A second version with no song. The song's bar grid still runs silently, so waves and storms keep the same timing, and particles move on a steady pulse instead of the track's beat map. Every dot plays a note when the hole swallows it. Each shape has its own 6-note scale, and every swallow steps to the next note of that shape's scale, cycling back to the start. All four scales stay inside C major, so they always fit together:
+
+| Shape | Scale | Notes | File (= first note) |
+|---|---|---|---|
+| ● white circle | C major pentatonic | C D E G A C | sounds/circle-C5.wav |
+| ▲ yellow triangle | A aeolian | A B C D E F | sounds/triangle-A4.wav |
+| ■ blue square | G mixolydian | G A B C D E | sounds/square-G4.wav |
+| ✚ orange plus | D dorian | D E F G A B | sounds/plus-D5.wav |
+
+The files are placeholder plucks. Replace one with your own sound, recorded at the scale's first note, under the same name; the game pitches it up for the other notes. Scales live in `steps` (semitones) in `DOT_TYPES` in game.js. Each shape plucks at most every 35 ms, with 14 voices at once, so a storm sounds like a flurry, not a wall.
+
+**Two spotlights, two shapes (only with `TWO_HOLES = true`):** once the second black hole is in play, the left spotlight (the second hole's) gets its own target shape, announced in the centre and shown on the HUD as "catch ▲ yellow + ■ blue". Each hole only eats its own shape, so two melodies play at once. The song version (index.html) keeps one shape for both spotlights.
+
+**Ring chords:** while the thumb ring around the spotlight exists (12+ ring dots), `sounds/ring-chords.wav` loops: C - Am - F - G, one bar each, 4 bars at 175 BPM. It starts on the next bar of the silent grid, gets louder as the ring gets denser, and fades out when the ring pours into the spotlight. Replace the file with your own loop (any length; 4 bars at 175 BPM keeps it on the grid).
+
+## Steering modes (both versions)
+
+The small button beside the mute button switches how you steer:
+
+- **◎ Leash** (default, Claude's pick): the hole hangs on a springy leash from your thumb. Touch near the hole (or its grip circle) and hold: the hole floats just above your thumb. Move and it swings out behind your movement, so sweeping curves scoop wide arcs, and when you let go it glides on a little. Tunables: `LEASH_K` (spring), `LEASH_DAMP`, `LEASH_REST` (how strongly it returns above the thumb), `LEASH_GLIDE`, `leashLen`.
+- **✥ Trackpad:** put your thumb anywhere on the screen and the hole moves by how far you drag, 1.6× your thumb's movement (`PAD_GAIN`).
+
+The older arm rules (rip-state swing, outward-pointing arm) are still in game.js behind `LEASH = false`.
+
+The choice is remembered on the device.
+
+## v3 toy: Arp Cannon (toy.html)
+
+Not a game: a toy built on FL Studio's channel arpeggiator. The cannon rides an invisible rail along the bottom. Two zones: slide a thumb along the bottom strip and the cannon glides to sit under it; touch anywhere above and the barrel points straight at your thumb (and fires while held, in the toy). Zones follow where the thumb is now, so one thumb can slide along the bottom and then push up to aim; two thumbs work too; touches that start on a stack still move/edit it. On a computer: ← → move, ↑ ↓ aim, space fires. Balls bounce off the edges and fade after 6 s.
+
+Chord stacks sit around the screen (4 to start: C maj ↑, A min ↓, F maj7 ↑↓, G sus4 ↑↓ doubled ends). Each ball that lands in a stack holds one note, lowest free note first, for the stack's Hold time (4 s default); once every note is held, more balls top up the note closest to letting go. One ball plays just the root, three play the triad, and so on. Each stack arpeggiates only the notes that are held right now:
+
+- **Mode:** Up, Down, Up-Down, Up-Down with doubled ends, Random (FL's five)
+- **Time:** 1/8, 1/16, 1/32 of a beat; all stacks share one clock (BPM slider, 175 default), so they stay in time
+- **Range:** 1 to 3 octaves (the held notes repeat an octave up, then two)
+- **Gate:** note length; **Hold:** how long a ball keeps its note
+
+Tap a stack to edit it: root + chord type (maj, min, 7, maj7, m7, sus2, sus4, add9), or tap notes on the 2-octave keyboard to build your own (up to 6). Hold and drag a stack to move it. ＋ Stack adds the next diatonic chord of C major. The layout saves on the device. One pluck voice for now: `sounds/toy-pluck-C4.wav` (record your own at C4 and keep the name; it is pitched for every note).
+
+**Presets (★ Presets):** curated layouts that replace the stacks on screen and set the tempo: Pop Loop (C G Am F, 120), Buzz Town Night (G#m E B F#, 175, the song's key), Dreamy Sevenths (Dm7 G7 Cmaj7 Am7, 92), Sus Shimmer (sus chords at 1/32, 140), Andalusian (Am G F E, 110), Add9 Sunrise (128), Call and Answer (two stacks, 150), Arp Storm (6-note random 1/32 stack + bass pulse, 175). "↩ My last layout" undoes the last preset. Presets live in `PRESETS` in toy.js.
+
+**Sound per stack:** in a stack's editor, Sound picks Pluck (the sample file), Bell (FM), Marimba, Keys, Pad, Saw lead, Chiptune or Bass (an octave down), all small Web Audio synths. "＋ Your sample" loads an audio file of your own (record it at C4; it is pitched for every note); loaded samples are kept in the browser (IndexedDB) and show up as extra choices. Presets come with their own sound mix.
+
+**Doors:** each stack is a box with a door (a gap in one wall). A ball that flies in through the door bounces around inside and holds the lowest free note for the stack's Hold time, then pops; if it bounces back out through the door, its note lets go. Balls that hit the outside walls just bounce off, silently. A full stack shows its door dashed (closed). Door side: Auto (the wall facing the bottom middle, where the cannon rides) or Left / Right / Top / Bottom, in the stack's editor. The ball holding the note that is playing flashes white.
+
+### Game mode: Stack Fall (▶ Game)
+
+One tap on ▶ Game switches the toy into a single level. Chord stacks become neon shapes (triangle, square, pentagon, hexagon, circle), each with one opening in its bottom edge and a number: that many balls have to get in. The shape fills up as balls land. A ball that gets in is trapped (the opening is a wall from the inside) and bounces around until the stack's number is reached. Every wall hit by a trapped ball plays one sound: the next note of the shape's chord in its mode's order (Up, Down, Up-Down...), so chaotic bounces make a chaotic melody. At most one hit sound per shape every 45 ms (`HIT_GAP`). Every ball in the game shares one sound, marimba by default: 🔊 in the game bar opens a picker (any built-in sound or your own sample), and the game pauses while it is open. The choice is remembered (localStorage `bhd.toy.gsound`). When a shape's number is reached it plays a flourish and disappears.
+
+**Harmony:** all shapes follow one shared progression on the BPM clock, Cmaj7 → Am7 → Fmaj7 → G6, two bars per chord (shown as ♪ in the game bar). Every hit plays a tone of the current chord, so all shapes always agree. Each shape has a register: low (root and fifth, around C3), mid (all four tones, around C4) or high (an octave above), so they layer instead of crowding one octave. Change `GPROG` / `GROLES` in toy.js to try other progressions.
+
+**Pitch fall zone:** a purple band at the bottom (dashed "PITCH FALL" line). Its top edge creeps up while you aren't clearing stacks (`ZONE_CREEP`, from 24% up to 62% of the screen) and drops back with every clear (`ZONE_CLEAR`). A shape inside the band bends every sound it makes downward, smoothly with depth, up to an octave at the very bottom (`FALL_ST`). A shape with no balls in it plays its chord as a sustained pad while in the band, bending down as it falls; the pad stops when a ball gets in.
+
+**Full screen:** ⛶ in the toy bar and the game bar toggles browser full screen, and the title card has "⛶ Start full screen". The buttons hide where the browser can't do it (iPhone Safari only allows it for video; use Add to Home Screen there).
+
+**Melt:** as soon as any shape is in the zone, every shape on screen starts to glow hotter and melt (sagging lower edges, wobbling outline, drips from the lower corners, stretched numbers). The amount (`G.melt`) comes from the same depths that bend the pitch, recomputed every frame: deeper and more shapes in the zone = more melt, and shapes inside the zone melt a bit extra. It eases back when the zone empties. Purely visual; the walls the balls bounce off don't move.
+
+Shapes cascade down from the top without end. Any that touch the cannon end the game; the rest fall off the bottom. You only move (bottom strip) and aim (touch above): the cannon fires on its own, starting slow at 0.8 balls/s with a tight aim so every shot counts, and speeding up by 0.035/s for every ball landed (max 12). Every satisfied stack makes shapes fall 11% faster, and numbers grow (6-12 at first, up to 30). The game bar shows stacks satisfied, best (saved on the device) and fire rate. ✕ Toy goes back to the toy with your layout untouched. Tunables: `gFall`, `gFireRate`, `gMaxOnScreen`, `G_HOLD`, `G_DOOR` in toy.js.
+
+**Laser sight:** a laser runs from the barrel all the way out and shows its bounces off the screen edges and stack/shape walls (up to 5 bounces, each a little fainter). If it goes in through a door or opening it stops there and a ring lights up in that stack's colour, so you know the shot will land. It ignores the ball's size and the falling motion in game mode, so treat it as a guide.

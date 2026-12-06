@@ -1,0 +1,745 @@
+// Arp Cannon · MusicSee v3 toy
+// A cannon rides a rail along the bottom. Touch the bottom strip to slide it under your thumb; touch anywhere above to point the barrel at your thumb (the toy fires while held).
+// Chord stacks sit around the screen. Each ball that lands in a stack holds one of its notes (lowest free note first) for a few seconds.
+// Every stack runs an arpeggiator over the notes that are held right now, like FL Studio's channel arpeggiator:
+// direction Up / Down / Up-Down / Up-Down with doubled ends / Random, Time (1/8, 1/16, 1/32), Gate (note length) and Range (octaves).
+// All stacks share one clock, so they always play in time together. One pluck sound for now (sounds/toy-pluck-C4.wav).
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const cv = $('cv'), g = cv.getContext('2d');
+  let W = 0, H = 0, DPR = 1;
+  function resize() { DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; }
+  addEventListener('resize', resize); resize();
+
+  const COLS = ['#FD80C3', '#47ACFE', '#FDC626', '#AC4FFB', '#FEAC83', '#F525C4'];
+  const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const QUALS = { maj: [0, 4, 7], min: [0, 3, 7], '7': [0, 4, 7, 10], maj7: [0, 4, 7, 11], m7: [0, 3, 7, 10], sus2: [0, 2, 7], sus4: [0, 5, 7], add9: [0, 4, 7, 14] };
+  const DIRS = [['up', '↑ Up'], ['down', '↓ Down'], ['updown', '↑↓ Up-Down'], ['updown2', '↑↓ Doubled ends'], ['random', '? Random']];
+  const DIR_ICON = { up: '↑', down: '↓', updown: '↑↓', updown2: '↑↓²', random: '?' };
+  const RATES = [[2, '1/8'], [4, '1/16'], [8, '1/32']];   // steps per beat
+  const MAXN = 6, KEY_LO = 60, KEY_N = 24;                  // up to 6 notes per stack; note keyboard C4..B5
+  const BAR_H = 24, STACK_W = 104, DOOR = 40, BALL_R = 4, FIRE_RATE = 16, BALL_SPEED = 560, BALL_LIFE = 6;
+  const nn = (m) => NAMES[m % 12] + (Math.floor(m / 12) - 1);
+  const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  // ---------- state ----------
+  const chordNotes = (root, qual) => QUALS[qual].map((iv) => KEY_LO + root + iv).filter((m) => m < KEY_LO + KEY_N).sort((a, b) => a - b);
+  let nextId = 1;
+  function makeStack(o) {
+    const s = Object.assign({ x: .5, y: .3, root: 0, qual: 'maj', dir: 'up', rate: 4, range: 1, gate: .6, hold: 4, col: COLS[0], sound: 'pluck', door: 'auto' }, o);
+    s.id = nextId++; if (!s.notes) s.notes = chordNotes(s.root, s.qual);
+    s.held = []; s.i = 0; s.next = 0; s.fx = []; s.flash = 0; return s;
+  }
+  const DEFAULT_STACKS = [
+    { x: .22, y: .3, root: 0, qual: 'maj', dir: 'up', col: COLS[0] },
+    { x: .78, y: .3, root: 9, qual: 'min', dir: 'down', col: COLS[1] },
+    { x: .26, y: .76, root: 5, qual: 'maj7', dir: 'updown', col: COLS[2] },
+    { x: .74, y: .76, root: 7, qual: 'sus4', dir: 'updown2', rate: 2, col: COLS[3] },
+  ];
+  // ---------- presets: chord-stack layouts that sound good together ----------
+  // positions: four corners around the cannon, plus a top-centre and bottom-centre slot
+  const P4 = [[.22, .3], [.78, .3], [.26, .76], [.74, .76]], TOP = [.5, .2], BOT = [.5, .82];
+  const st = (pos, root, qual, dir, rate = 4, range = 1, gate = .6, extra = {}) => Object.assign({ x: pos[0], y: pos[1], root, qual, dir, rate, range, gate }, extra);
+  const PRESETS = [
+    { name: 'Pop Loop', desc: 'I–V–vi–IV in C: C, G, Am, F', bpm: 120, stacks: [
+      st(P4[0], 0, 'maj', 'up'), st(P4[1], 7, 'maj', 'down'), st(P4[2], 9, 'min', 'updown'), st(P4[3], 5, 'maj', 'up', 2)] },
+    { name: 'Buzz Town Night', desc: 'G# minor like your song: G#m, E, B, F#', bpm: 175, stacks: [
+      st(P4[0], 8, 'min', 'up'), st(P4[1], 4, 'maj', 'updown'), st(P4[2], 11, 'maj', 'down', 8, 1, .4), st(P4[3], 6, 'maj', 'updown2', 2, 2)] },
+    { name: 'Dreamy Sevenths', desc: 'Jazzy ii–V–I: Dm7, G7, Cmaj7, Am7', bpm: 92, stacks: [
+      st(P4[0], 2, 'm7', 'up', 4, 2), st(P4[1], 7, '7', 'down', 4, 2), st(P4[2], 0, 'maj7', 'updown', 2, 2, .9), st(P4[3], 9, 'm7', 'updown2', 4, 1)] },
+    { name: 'Sus Shimmer', desc: 'Open, floaty sus chords at 1/32', bpm: 140, stacks: [
+      st(P4[0], 0, 'sus2', 'up', 8, 2, .35), st(P4[1], 5, 'sus2', 'down', 8, 2, .35), st(P4[2], 7, 'sus4', 'updown', 8, 1, .35), st(P4[3], 2, 'sus2', 'random', 4, 2, .5)] },
+    { name: 'Andalusian', desc: 'Dark and Spanish: Am, G, F, E', bpm: 110, stacks: [
+      st(P4[0], 9, 'min', 'down'), st(P4[1], 7, 'maj', 'down'), st(P4[2], 5, 'maj', 'down'), st(P4[3], 4, 'maj', 'updown2', 4, 2)] },
+    { name: 'Add9 Sunrise', desc: 'Bright add9 chords: C, G, F plus Em', bpm: 128, stacks: [
+      st(P4[0], 0, 'add9', 'up', 4, 1), st(P4[1], 7, 'add9', 'updown'), st(P4[2], 5, 'add9', 'down'), st(P4[3], 4, 'min', 'up', 2, 2)] },
+    { name: 'Call and Answer', desc: 'Two stacks: C up, Am down. Easy to play', bpm: 150, stacks: [
+      st([.25, .4], 0, 'maj', 'up', 4, 2), st([.75, .4], 9, 'min', 'down', 4, 2)] },
+    { name: 'Arp Storm', desc: 'One big 6-note stack on random 1/32, with a bass pulse', bpm: 175, stacks: [
+      st(TOP, 0, 'custom', 'random', 8, 3, .3, { notes: [60, 64, 67, 71, 74, 79] }), st(BOT, 9, 'custom', 'up', 2, 1, .8, { notes: [57 + 12, 64 + 12] }),
+      st(P4[0], 5, 'maj7', 'updown', 4, 1), st(P4[1], 7, 'sus4', 'down', 4, 1)] },
+  ];
+  // a sound for each preset stack, in order
+  const PRESET_SOUNDS = { 'Pop Loop': ['pluck', 'bell', 'pad', 'bass'], 'Buzz Town Night': ['lead', 'pluck', 'chip', 'bass'], 'Dreamy Sevenths': ['keys', 'bell', 'pad', 'marimba'],
+    'Sus Shimmer': ['bell', 'chip', 'pluck', 'pad'], 'Andalusian': ['marimba', 'pluck', 'keys', 'lead'], 'Add9 Sunrise': ['keys', 'pluck', 'bell', 'bass'],
+    'Call and Answer': ['pluck', 'marimba'], 'Arp Storm': ['chip', 'bass', 'pad', 'bell'] };
+  for (const p of PRESETS) p.stacks.forEach((o, k) => { o.sound = (PRESET_SOUNDS[p.name] || [])[k] || 'pluck'; });
+  const T = { bpm: 175, stacks: [], balls: [], sparks: [], sel: null, muted: false };
+  function save() {
+    try { localStorage.setItem('bhd.toy', JSON.stringify({ bpm: T.bpm, stacks: T.stacks.map(({ x, y, root, qual, notes, dir, rate, range, gate, hold, col, sound, door }) => ({ x, y, root, qual, notes, dir, rate, range, gate, hold, col, sound, door })) })); } catch (e) {}
+  }
+  function load() {
+    let d = null; try { d = JSON.parse(localStorage.getItem('bhd.toy') || 'null'); } catch (e) {}
+    T.bpm = (d && d.bpm) || 175; T.stacks = ((d && d.stacks && d.stacks.length) ? d.stacks : DEFAULT_STACKS).map(makeStack);
+  }
+  load();
+  function applyPreset(p) {
+    try { localStorage.setItem('bhd.toy.prev', localStorage.getItem('bhd.toy') || ''); } catch (e) {}   // keep your own layout so it can come back
+    T.bpm = p.bpm; T.stacks = p.stacks.map((o, k) => makeStack(Object.assign({ col: COLS[k % COLS.length] }, o, o.notes ? { notes: o.notes.slice() } : {})));
+    T.balls = []; select(null); save(); syncBpm(); if (ctx) realign(); showPresets(false); toast(`${p.name} · ${p.bpm} BPM`);
+  }
+  function restorePrev() {
+    let d = null; try { d = JSON.parse(localStorage.getItem('bhd.toy.prev') || 'null'); } catch (e) {}
+    if (!d || !d.stacks) return toast('No earlier layout saved');
+    try { localStorage.setItem('bhd.toy.prev', localStorage.getItem('bhd.toy') || ''); } catch (e) {}
+    T.bpm = d.bpm || 175; T.stacks = d.stacks.map(makeStack); T.balls = []; select(null); save(); syncBpm(); if (ctx) realign(); showPresets(false); toast('Back to your last layout');
+  }
+
+  // ---------- audio ----------
+  let ctx = null, master = null, pluckBuf = null, t0 = 0;
+  const now = () => ctx ? ctx.currentTime : performance.now() / 1000;
+  async function loadPluck() { try { const r = await fetch('sounds/toy-pluck-C4.wav'); if (r.ok) pluckBuf = await ctx.decodeAudioData(await r.arrayBuffer()); } catch (e) {} }
+  // ---------- sounds: every stack picks one ----------
+  // pluck = the sample file; the rest are small Web Audio synths; "Your sample" = a file you load (recorded at C4, pitched for every note)
+  const SOUNDS = [['pluck', 'Pluck'], ['bell', 'Bell'], ['marimba', 'Marimba'], ['keys', 'Keys'], ['pad', 'Pad'], ['lead', 'Saw lead'], ['chip', 'Chiptune'], ['bass', 'Bass']];
+  const samples = {};   // name -> AudioBuffer, for sounds you load yourself
+  const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+  function env(gn, when, peak, a, len, rel) { gn.gain.setValueAtTime(0, when); gn.gain.linearRampToValueAtTime(peak, when + a); gn.gain.setValueAtTime(peak, when + Math.max(a, len)); gn.gain.linearRampToValueAtTime(0, when + Math.max(a, len) + rel); return when + Math.max(a, len) + rel + .02; }
+  function osc(type, f, when, end, out, detune = 0) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = detune; o.connect(out); o.start(when); o.stop(end); return o; }
+  function voice(sound, m, when, len) {
+    const gn = ctx.createGain(); gn.connect(master); const f = hz(m);
+    const buf = sound === 'pluck' ? pluckBuf : sound.startsWith('sample:') ? samples[sound.slice(7)] : null;
+    if (buf || sound === 'pluck' || sound.startsWith('sample:')) {
+      if (!buf) return voice('keys', m, when, len);                      // file not loaded: stand in with a synth
+      const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = Math.pow(2, (m - 60) / 12); src.connect(gn);
+      const end = env(gn, when, .42, .003, len, .05); src.start(when); src.stop(end); return; }
+    if (sound === 'bell') {     // FM bell: rings past the gate
+      const end = env(gn, when, .32, .004, len * .3, 1.1), mod = ctx.createOscillator(), mg = ctx.createGain(), car = ctx.createOscillator();
+      mod.frequency.value = f * 3.5; mg.gain.setValueAtTime(f * 2.2, when); mg.gain.exponentialRampToValueAtTime(f * .05, end); mod.connect(mg); car.frequency.value = f; mg.connect(car.frequency); car.connect(gn);
+      mod.start(when); car.start(when); mod.stop(end); car.stop(end); return; }
+    if (sound === 'marimba') {  // sine + quick 4th-partial knock
+      const end = env(gn, when, .5, .002, .02, .45); osc('sine', f, when, end, gn);
+      const k = ctx.createGain(); k.connect(gn); k.gain.setValueAtTime(.5, when); k.gain.exponentialRampToValueAtTime(.001, when + .08); osc('sine', f * 4, when, when + .1, k); return; }
+    if (sound === 'keys') {     // soft electric-piano style: triangle + a touch of the octave
+      const end = env(gn, when, .32, .005, len, .25); osc('triangle', f, when, end, gn); const o2 = ctx.createGain(); o2.gain.value = .25; o2.connect(gn); osc('sine', f * 2, when, end, o2); return; }
+    if (sound === 'pad') {      // two detuned saws through a soft filter, slow attack
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400; lp.connect(gn);
+      const end = env(gn, when, .16, .06, len, .3); osc('sawtooth', f, when, end, lp, -9); osc('sawtooth', f, when, end, lp, 9); return; }
+    if (sound === 'lead') {     // saw lead with a filter blip
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 6; lp.frequency.setValueAtTime(4200, when); lp.frequency.exponentialRampToValueAtTime(700, when + .18); lp.connect(gn);
+      const end = env(gn, when, .2, .004, len, .06); osc('sawtooth', f, when, end, lp); return; }
+    if (sound === 'chip') {     // square wave, short and bright
+      const end = env(gn, when, .12, .001, len * .8, .02); osc('square', f, when, end, gn); return; }
+    if (sound === 'bass') {     // an octave down: sine + triangle
+      const end = env(gn, when, .5, .004, len, .08); osc('sine', f / 2, when, end, gn); const t2 = ctx.createGain(); t2.gain.value = .35; t2.connect(gn); osc('triangle', f / 2, when, end, t2); return; }
+    return voice('pluck', m, when, len);
+  }
+  // your own samples are kept in the browser (IndexedDB) so they come back next time
+  const idb = () => new Promise((res, rej) => { const r = indexedDB.open('bhd-toy', 1); r.onupgradeneeded = () => r.result.createObjectStore('samples'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  const within = (ms, p) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
+  async function storeSample(name, bytes) { try { const db = await within(1500, idb()); if (!db) return; db.transaction('samples', 'readwrite').objectStore('samples').put(bytes, name); } catch (e) {} }
+  async function loadSamples() {
+    try { const db = await within(1500, idb()); if (!db) return; const tx = db.transaction('samples'), os = tx.objectStore('samples');
+      const keys = await new Promise((res) => { const r = os.getAllKeys(); r.onsuccess = () => res(r.result); r.onerror = () => res([]); });
+      for (const k of keys) { const bytes = await new Promise((res) => { const r = db.transaction('samples').objectStore('samples').get(k); r.onsuccess = () => res(r.result); r.onerror = () => res(null); });
+        if (bytes) try { samples[k] = await ctx.decodeAudioData(bytes.slice(0)); } catch (e) {} } } catch (e) {}
+  }
+  const stepDur = (s) => 60 / T.bpm / s.rate;
+  function realign() { t0 = now() + .05; for (const s of T.stacks) s.next = 0; }
+
+  // ---------- the arpeggiator ----------
+  // Only notes held by a ball right now are in the sequence. With Range > 1 the held notes repeat an octave up, then two.
+  const heldIdx = (s, when) => s.notes.map((_, i) => i).filter((i) => s.held[i] && s.held[i].exp > when);
+  function sequence(s, idx) {
+    const L = []; for (let o = 0; o < s.range; o++) for (const i of idx) L.push({ m: s.notes[i] + 12 * o, i, o });
+    if (s.dir === 'down') return L.reverse();
+    if (s.dir === 'updown') return L.length > 2 ? L.concat(L.slice(1, -1).reverse()) : L;
+    if (s.dir === 'updown2') return L.concat(L.slice().reverse());
+    return L;
+  }
+  function step(s, when) {
+    const idx = heldIdx(s, when); if (!idx.length) { s.i = 0; return; }
+    const seq = sequence(s, idx), n = s.dir === 'random' ? seq[Math.floor(Math.random() * seq.length)] : seq[s.i % seq.length]; s.i++;
+    if (!T.muted) voice(s.sound || 'pluck', n.m, when, Math.max(.03, stepDur(s) * s.gate));
+    s.fx.push({ at: when, i: n.i, o: n.o, len: stepDur(s) * s.gate });
+  }
+  function schedule() {
+    if (G.on) return;   // in the game, notes play when balls enter, not on a timer
+    if (!ctx) return; const t = now();
+    for (const s of (G.on ? G.stacks : T.stacks)) {
+      const d = stepDur(s); if (!s.next || s.next < t - .2) s.next = t0 + Math.ceil((t - t0) / d) * d;
+      while (s.next < t + .12) { step(s, s.next); s.next += d; }
+    }
+  }
+
+  // ---------- geometry ----------
+  const stackH = (s) => s.notes.length * BAR_H + 16;
+  const stackRect = (s) => { const h = stackH(s), cx = s.x * W, cy = s.y * H; return { x: cx - STACK_W / 2, y: cy - h / 2, w: STACK_W, h }; };
+  const barY = (s, r, i) => r.y + r.h - 8 - (i + 1) * BAR_H;   // lowest note at the bottom
+  const inRect = (r, x, y, pad = 0) => x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad;
+  // the cannon rides an invisible rail along the bottom of the screen
+  let railX = .5; try { railX = +(localStorage.getItem('bhd.toy.rail') || .5); } catch (e) {}
+  const RAIL_PAD = 40, cannon = () => ({ x: clamp(railX * W, RAIL_PAD, W - RAIL_PAD), y: H - 46 });
+  // each stack is a box with a door in one wall. "auto" puts the door on the wall that faces the cannon.
+  function doorSide(s) {
+    if (s.door && s.door !== 'auto') return s.door;
+    const dx = W / 2 - s.x * W, dy = H - s.y * H; return Math.abs(dx) * .8 > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'bottom' : 'top');
+  }
+  const full = (s) => s.notes.every((_, i) => s.held[i]);
+  // the door's span along its wall: [from, to] in screen px, on the x axis for top/bottom walls, the y axis for left/right walls
+  function doorSpan(s, r) { const side = doorSide(s), mid = side === 'left' || side === 'right' ? r.y + r.h / 2 : r.x + r.w / 2; return [mid - DOOR / 2, mid + DOOR / 2]; }
+
+  // A ball that gets in through the door holds the lowest free note for the stack's Hold time, bouncing around inside.
+  // When its time is up it pops; if it bounces back out through the door, its note lets go. A full stack closes its door.
+  function enter(s, b, t) {
+    const k = s.notes.findIndex((_, i) => !s.held[i]); if (k < 0) return false;
+    b.inside = s; b.note = k; b.tin = t; s.held[k] = { exp: t + s.hold, ball: b }; s.flash = t; burst(b.x, b.y, s.col, t, 6); return true;
+  }
+  function leave(b) { const s = b.inside; if (s && s.held[b.note] && s.held[b.note].ball === b) s.held[b.note] = null; b.inside = null; b.note = -1; }
+  function burst(x, y, c, t, n) { for (let j = 0; j < n; j++) { const a = Math.random() * 7; T.sparks.push({ x, y, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, t0: t, c }); } }
+  // move a ball one step against one stack's walls; returns true if it went through the door
+  function collide(b, s, x0, y0, t) {
+    const r = stackRect(s), side = doorSide(s), [d0, d1] = doorSpan(s, r), open = !full(s) || b.inside === s, R = BALL_R;
+    if (b.inside === s) {   // inside: bounce off the inner walls, except through the door
+      const L = r.x + R, Rr = r.x + r.w - R, T0 = r.y + R, B = r.y + r.h - R;
+      const through = (w, along) => side === w && along > d0 + R && along < d1 - R;
+      if (b.x < L) { if (through('left', b.y)) { leave(b); return; } b.x = L; b.vx = Math.abs(b.vx); }
+      else if (b.x > Rr) { if (through('right', b.y)) { leave(b); return; } b.x = Rr; b.vx = -Math.abs(b.vx); }
+      if (b.y < T0) { if (through('top', b.x)) { leave(b); return; } b.y = T0; b.vy = Math.abs(b.vy); }
+      else if (b.y > B) { if (through('bottom', b.x)) { leave(b); return; } b.y = B; b.vy = -Math.abs(b.vy); }
+      return;
+    }
+    // outside: if this step crossed into the box, see which wall it crossed and where
+    const L = r.x - R, Rr = r.x + r.w + R, T0 = r.y - R, B = r.y + r.h + R;
+    if (!(b.x > L && b.x < Rr && b.y > T0 && b.y < B)) return;
+    const dx = b.x - x0, dy = b.y - y0; let best = null;
+    const tryWall = (w, tc, along) => { if (tc >= 0 && tc <= 1.0001 && (!best || tc < best.tc)) best = { w, tc, along }; };
+    if (x0 <= L && dx > 0) { const tc = (L - x0) / dx; tryWall('left', tc, y0 + dy * tc); }
+    if (x0 >= Rr && dx < 0) { const tc = (Rr - x0) / dx; tryWall('right', tc, y0 + dy * tc); }
+    if (y0 <= T0 && dy > 0) { const tc = (T0 - y0) / dy; tryWall('top', tc, x0 + dx * tc); }
+    if (y0 >= B && dy < 0) { const tc = (B - y0) / dy; tryWall('bottom', tc, x0 + dx * tc); }
+    if (!best) { best = { w: Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'left' : 'right') : (dy > 0 ? 'top' : 'bottom'), tc: 0, along: 0 }; }
+    if (best.w === side && open && best.along > d0 + R && best.along < d1 - R && enter(s, b, t)) return;   // in through the door
+    // hit the outside of a wall: bounce off, no sound
+    b.x = x0 + dx * best.tc; b.y = y0 + dy * best.tc;
+    if (best.w === 'left') { b.x = L - .5; b.vx = -Math.abs(b.vx); } else if (best.w === 'right') { b.x = Rr + .5; b.vx = Math.abs(b.vx); }
+    else if (best.w === 'top') { b.y = T0 - .5; b.vy = -Math.abs(b.vy); } else { b.y = B + .5; b.vy = Math.abs(b.vy); }
+  }
+
+  // ---------- input ----------
+  // Thumb controls (Claude's pick): the screen has two zones.
+  //   bottom strip (where the cannon rides): touch or slide there and the cannon glides to sit right under your thumb
+  //   anywhere above it: the barrel points straight at your thumb (in the toy, it also fires while you hold)
+  // Zones go by where the thumb is right now, so one thumb can slide along the bottom, then push up to aim. Two thumbs work too.
+  // Touches that start on a stack still pick it up / open its editor.
+  const AIM_MIN = -Math.PI + .12, AIM_MAX = -.12, stripH = () => Math.max(96, H * .16);
+  let aimAng = -Math.PI / 2; try { aimAng = clamp(+(localStorage.getItem('bhd.toy.aim') || -Math.PI / 2), AIM_MIN, AIM_MAX); } catch (e) {}
+  let aim = { x: Math.cos(aimAng), y: Math.sin(aimAng) }, firing = null, fireAcc = 0, drag = null, railTarget = railX;
+  const pads = new Map();   // pointer id -> where that thumb is
+  function setAimAng(a) { aimAng = clamp(a, AIM_MIN, AIM_MAX); aim = { x: Math.cos(aimAng), y: Math.sin(aimAng) }; }
+  function padsChanged() {
+    let aimPad = null; for (const p of pads.values()) { if (p.y >= H - stripH()) railTarget = clamp(p.x / W, RAIL_PAD / W, 1 - RAIL_PAD / W); else aimPad = p; }
+    firing = aimPad; pointAt();
+  }
+  function pointAt() { if (!firing || firing.key) return; const c = cannon(); setAimAng(Math.atan2(Math.min(firing.y, c.y - 20) - c.y, firing.x - c.x)); }
+  function controlsStep(dt) { railX += (railTarget - railX) * Math.min(1, dt * 14); pointAt(); }   // the cannon glides; the barrel keeps pointing at your thumb
+  cv.addEventListener('pointerdown', (e) => {
+    if (!ctx) return;
+    const hit = G.on || e.clientY >= H - stripH() ? null : [...T.stacks].reverse().find((s) => inRect(stackRect(s), e.clientX, e.clientY, 10));
+    if (hit && !drag) { drag = { id: e.pointerId, s: hit, ox: e.clientX - hit.x * W, oy: e.clientY - hit.y * H, sx: e.clientX, sy: e.clientY, moved: false }; cv.setPointerCapture(e.pointerId); return; }
+    pads.set(e.pointerId, { x: e.clientX, y: e.clientY }); cv.setPointerCapture(e.pointerId); padsChanged();
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (drag && drag.id === e.pointerId) {
+      if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8) drag.moved = true;
+      if (drag.moved) { drag.s.x = clamp((e.clientX - drag.ox) / W, .05, .95); drag.s.y = clamp((e.clientY - drag.oy) / H, .1, .95); }
+    }
+    const p = pads.get(e.pointerId); if (p) { p.x = e.clientX; p.y = e.clientY; padsChanged(); }
+  });
+  const up = (e) => {
+    if (drag && drag.id === e.pointerId) { if (!drag.moved) select(drag.s); else save(); drag = null; }
+    if (pads.delete(e.pointerId)) { padsChanged(); try { localStorage.setItem('bhd.toy.aim', aimAng); localStorage.setItem('bhd.toy.rail', railTarget); } catch (err) {} }
+  };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  // keyboard on a computer: ← → move, ↑ ↓ aim, space fires
+  addEventListener('keydown', (e) => { if (!ctx || e.target.tagName === 'INPUT') return;
+    if (e.key === 'ArrowLeft') railTarget = clamp(railTarget - .03, 0, 1); else if (e.key === 'ArrowRight') railTarget = clamp(railTarget + .03, 0, 1);
+    else if (e.key === 'ArrowUp') setAimAng(aimAng + .06); else if (e.key === 'ArrowDown') setAimAng(aimAng - .06);
+    else if (e.key === ' ') { firing = firing || { key: true }; e.preventDefault(); } });
+  addEventListener('keyup', (e) => { if (e.key === ' ' && firing && firing.key) firing = null; });
+
+  // ---------- edit panel ----------
+  function chips(el, items, cur, on) {
+    el.innerHTML = ''; for (const [v, label] of items) { const b = document.createElement('button'); b.className = 'chip' + (v === cur ? ' on' : ''); b.textContent = label; b.onclick = () => on(v); el.appendChild(b); }
+  }
+  function renderEdit() {
+    const s = T.sel; if (!s) return;
+    chips($('roots'), NAMES.map((n, i) => [i, n]), s.qual === 'custom' ? -1 : s.root, (v) => { s.root = v; if (s.qual === 'custom') s.qual = 'maj'; setNotes(s, chordNotes(s.root, s.qual)); });
+    chips($('quals'), ['maj', 'min', '7', 'maj7', 'm7', 'sus2', 'sus4', 'add9'].map((q) => [q, q]).concat([['custom', 'custom']]), s.qual, (v) => { if (v === 'custom') return; s.qual = v; setNotes(s, chordNotes(s.root, s.qual)); });
+    const keys = $('keys'); keys.innerHTML = '';
+    for (let k = 0; k < KEY_N; k++) { const m = KEY_LO + k, b = document.createElement('button'), black = [1, 3, 6, 8, 10].includes(m % 12);
+      b.className = 'key' + (black ? ' black' : '') + (s.notes.includes(m) ? ' on' : ''); b.textContent = m % 12 === 0 ? nn(m) : ''; b.title = nn(m);
+      b.onclick = () => { let ns = s.notes.slice(); if (ns.includes(m)) { if (ns.length > 1) ns = ns.filter((x) => x !== m); } else if (ns.length < MAXN) ns.push(m); else return toast('Up to 6 notes per stack');
+        s.qual = 'custom'; setNotes(s, ns.sort((a, b) => a - b)); }; keys.appendChild(b); }
+    chips($('dirs'), DIRS, s.dir, (v) => { s.dir = v; s.i = 0; changed(); });
+    chips($('rates'), RATES, s.rate, (v) => { s.rate = v; s.next = 0; changed(); });
+    chips($('doors'), [['auto', 'Auto'], ['left', '← Left'], ['right', 'Right →'], ['top', '↑ Top'], ['bottom', '↓ Bottom']], s.door || 'auto', (v) => { s.door = v; changed(); });
+    chips($('ranges'), [[1, '1 oct'], [2, '2'], [3, '3']], s.range, (v) => { s.range = v; changed(); });
+    const snd = SOUNDS.concat(Object.keys(samples).map((k) => ['sample:' + k, '♪ ' + k.replace(/\.[^.]+$/, '').slice(0, 14)])).concat([['load', '＋ Your sample']]);
+    chips($('sounds'), snd, s.sound || 'pluck', (v) => { if (v === 'load') return $('sampleFile').click(); s.sound = v; changed(); preview(s); });
+    $('gate').value = s.gate; $('hold').value = s.hold; $('holdVal').textContent = s.hold + 's';
+  }
+  function preview(s) { if (!ctx || T.muted) return; voice(s.sound || 'pluck', s.notes[0], ctx.currentTime + .02, .25); }
+  $('sampleFile').onchange = async (e) => {
+    const f = e.target.files && e.target.files[0]; e.target.value = ''; const forGame = sampleForGame; sampleForGame = false; if (!f || !ctx) return;
+    try { const bytes = await f.arrayBuffer(); samples[f.name] = await ctx.decodeAudioData(bytes.slice(0)); storeSample(f.name, bytes);
+      if (forGame) setGSound('sample:' + f.name); else if (T.sel) { T.sel.sound = 'sample:' + f.name; changed(); preview(T.sel); } toast(`${f.name} loaded. It plays as C4 and is pitched for each note`); }
+    catch (err) { toast('Could not read that file. Try a WAV or MP3'); }
+  };
+  function setNotes(s, ns) { for (const b of T.balls) if (b.inside === s) leave(b); s.notes = ns; s.held = []; s.i = 0; changed(); }
+  function changed() { save(); renderEdit(); }
+  $('gate').oninput = (e) => { if (T.sel) { T.sel.gate = +e.target.value; save(); } };
+  $('hold').oninput = (e) => { if (T.sel) { T.sel.hold = +e.target.value; $('holdVal').textContent = T.sel.hold + 's'; save(); } };
+  function select(s) { T.sel = s; $('edit').hidden = !s; renderEdit(); }
+  $('doneBtn').onclick = () => select(null);
+  $('delBtn').onclick = () => { if (!T.sel) return; T.stacks = T.stacks.filter((x) => x !== T.sel); select(null); save(); };
+  // new stacks cycle through the diatonic chords of C major: C, Dm, Em, F, G, Am
+  const DIATONIC = [[0, 'maj'], [2, 'min'], [4, 'min'], [5, 'maj'], [7, 'maj'], [9, 'min']];
+  let addN = 0;
+  $('addBtn').onclick = () => {
+    const [root, qual] = DIATONIC[addN % DIATONIC.length], a = Math.random() * 7;
+    const s = makeStack({ x: clamp(.5 + Math.cos(a) * .3, .1, .9), y: clamp(.5 + Math.sin(a) * .28, .18, .85), root, qual, col: COLS[(T.stacks.length) % COLS.length] });
+    addN++; T.stacks.push(s); s.next = 0; save(); select(s); toast(`${NAMES[root]}${qual === 'min' ? 'm' : ''} added: hold and drag it anywhere`);
+  };
+  let clearArm = 0;
+  $('clearBtn').onclick = () => { const t = performance.now();
+    if (t - clearArm < 2500) { T.stacks = []; T.balls = []; select(null); save(); $('clearBtn').textContent = 'Clear'; clearArm = 0; return; }
+    clearArm = t; $('clearBtn').textContent = 'Tap again to clear'; setTimeout(() => { if (performance.now() - clearArm >= 2400) $('clearBtn').textContent = 'Clear'; }, 2600); };
+  function syncBpm() { $('bpm').value = T.bpm; $('bpmVal').textContent = T.bpm; }
+  syncBpm();
+  function showPresets(on) {
+    const el = $('presets'); el.hidden = !on; if (!on) return; const list = $('presetList'); list.innerHTML = '';
+    for (const p of PRESETS) { const b = document.createElement('button'); b.className = 'preset'; b.innerHTML = `<b>${p.name}</b><span>${p.desc} · ${p.bpm} BPM</span>`; b.onclick = () => applyPreset(p); list.appendChild(b); }
+    const b = document.createElement('button'); b.className = 'preset ghost'; b.innerHTML = '<b>↩ My last layout</b><span>Undo the last preset</span>'; b.onclick = restorePrev; list.appendChild(b);
+  }
+  $('gameBtn').onclick = () => gStart();
+  $('gExit').onclick = () => gExit();
+  // full screen (Phill): ⛶ in both bars toggles it; the title card can start straight into it. Hidden where the browser can't do it.
+  const fsEl = document.documentElement, fsOK = !!(fsEl.requestFullscreen || fsEl.webkitRequestFullscreen);
+  const fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  function fsToggle() {
+    try { if (fsOn()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      else { const p = (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl, { navigationUI: 'hide' }); if (p && p.catch) p.catch(() => toast('Full screen isn’t allowed here')); } } catch (e) { toast('Full screen isn’t allowed here'); }
+  }
+  document.querySelectorAll('.fsBtn').forEach((b) => { if (!fsOK) b.hidden = true; });
+  document.querySelectorAll('.fsToggle').forEach((b) => b.onclick = fsToggle);
+  const fsSync = () => document.querySelectorAll('.fsToggle').forEach((b) => { b.textContent = fsOn() ? '⤡' : '⛶'; b.title = fsOn() ? 'Exit full screen' : 'Full screen'; });
+  document.addEventListener('fullscreenchange', fsSync); document.addEventListener('webkitfullscreenchange', fsSync);
+  $('fsStart').onclick = () => { if (!fsOn()) fsToggle(); $('startBtn').click(); };
+  // the game's sound picker: pauses the game while it's open
+  let sampleForGame = false;
+  function renderGSounds() {
+    const snd = SOUNDS.concat(Object.keys(samples).map((k) => ['sample:' + k, '♪ ' + k.replace(/\.[^.]+$/, '').slice(0, 14)])).concat([['load', '＋ Your sample']]);
+    chips($('gSounds'), snd, G.sound, (v) => { if (v === 'load') { sampleForGame = true; return $('sampleFile').click(); } setGSound(v); });
+  }
+  function setGSound(v) {
+    G.sound = v; try { localStorage.setItem('bhd.toy.gsound', v); } catch (e) {}
+    for (const s of G.stacks) s.sound = v; renderGSounds();
+    if (ctx && !T.muted) [60, 64, 67, 72].forEach((m, i) => voice(v, m, ctx.currentTime + .02 + i * .09, .25));
+  }
+  function gSoundOpen(on) {
+    if (on && (!G.on || G.over)) return;
+    if (on) { dronesStopAll(); G.paused = true; G.pauseAt = performance.now(); renderGSounds(); }
+    else if (G.paused) { G.paused = false; G.t0 += (performance.now() - G.pauseAt) / 1000; }
+    $('gsound').hidden = !on;
+  }
+  $('gSoundBtn').onclick = () => gSoundOpen(true);
+  $('gSoundDone').onclick = () => gSoundOpen(false);
+  $('gsound').onclick = (e) => { if (e.target.id === 'gsound') gSoundOpen(false); };
+  $('goRetry').onclick = () => gStart();
+  $('goToy').onclick = (e) => { e.preventDefault(); gExit(); };
+  $('presetBtn').onclick = () => { select(null); showPresets($('presets').hidden); };
+  $('presetClose').onclick = () => showPresets(false);
+  $('bpm').oninput = (e) => { T.bpm = +e.target.value; $('bpmVal').textContent = T.bpm; realign(); save(); };
+  $('muteBtn').onclick = () => { T.muted = !T.muted; $('muteBtn').setAttribute('aria-pressed', T.muted); };
+  let toastT = 0; function toast(m) { const el = $('toast'); el.textContent = m; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); }
+
+  $('startBtn').onclick = async () => {
+    ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9; master.connect(ctx.destination);
+    try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1500))]); } catch (e) {}
+    await Promise.race([Promise.all([loadPluck(), loadSamples()]), new Promise((r) => setTimeout(r, 4000))]);
+    realign(); $('title').hidden = true; $('bar').hidden = false; toast('Slide along the bottom to move. Touch above to aim and fire.');
+  };
+
+  // ======================================================================
+  // GAME MODE (one level, designed by Claude): "Stack Fall"
+  // Chord stacks are neon shapes with one opening at the bottom and a number: that many balls must get inside.
+  // A full stack is satisfied, plays a flourish and disappears. Shapes keep cascading down; any that touch the cannon end the game,
+  // the rest fall off the bottom, and new ones keep coming. Every satisfied stack makes them fall faster.
+  // The cannon fires by itself, slowly at first and faster with every ball you land. You only move (right thumb) and aim (left thumb).
+  // ======================================================================
+  const G = { on: false, over: false, stacks: [], cleared: 0, landed: 0, t0: 0, best: 0, spawnNext: 0 };
+  try { G.best = +(localStorage.getItem('bhd.toy.best') || 0); } catch (e) {}
+  // Phill: the player picks one sound for every ball in the game (🔊 in the game bar opens the picker; marimba by default)
+  G.sound = 'marimba'; try { G.sound = localStorage.getItem('bhd.toy.gsound') || 'marimba'; } catch (e) {}
+  const SHAPES = [['triangle', 3], ['square', 4], ['pentagon', 5], ['hexagon', 6], ['circle', 22]];
+  const G_DOOR = 40, G_HOLD = 2.5, CANNON_R = 26;
+  const gFall = () => 16 * (1 + .11 * G.cleared);                          // px per second
+  const gFireRate = () => Math.min(12, .8 + .035 * G.landed);              // balls per second: starts slow (Phill: aim matters early), speeds up as you land balls
+  const gMaxOnScreen = () => Math.min(6, 3 + Math.floor(G.cleared / 4));
+  // a regular polygon with a flat bottom edge, and its walls with a gap (the opening) cut out of the bottom
+  function makeShape(n, R) {
+    const v = []; for (let k = 0; k < n; k++) { const a = Math.PI / 2 + Math.PI / n + 2 * Math.PI * k / n; v.push([Math.cos(a) * R, Math.sin(a) * R]); }
+    const segs = [];
+    for (let k = 0; k < n; k++) { const A = v[k], B = v[(k + 1) % n];
+      if (A[1] > R * .3 && B[1] > R * .3) {        // a bottom edge: cut the opening out of it (|x| < door/2)
+        const cut = (P, Q) => { const lo = -G_DOOR / 2, hi = G_DOOR / 2, out = [];
+          const pts = [P]; for (const xc of [lo, hi]) { const tt = (xc - P[0]) / (Q[0] - P[0]); if (tt > 0 && tt < 1) pts.push([xc, P[1] + (Q[1] - P[1]) * tt]); } pts.push(Q);
+          pts.sort((a, b) => (a[0] - P[0]) * (Q[0] - P[0]) - (b[0] - P[0]) * (Q[0] - P[0]));
+          for (let i = 0; i < pts.length - 1; i++) { const mx = (pts[i][0] + pts[i + 1][0]) / 2; if (mx <= lo || mx >= hi) out.push([pts[i], pts[i + 1]]); } return out; };
+        segs.push(...cut(A, B)); }
+      else segs.push([A, B]); }
+    return { v, segs };
+  }
+  // Harmony (Phill: every stack must work with the others). All shapes follow ONE shared progression, 2 bars per chord on the BPM clock,
+  // so at any moment every shape is playing tones of the same chord. Each shape gets its own register (low / mid / high) so they
+  // layer like a band instead of piling up in one octave. Progression: Cmaj7 - Am7 - Fmaj7 - G6 (all in C major).
+  const GPROG = [{ name: 'Cmaj7', root: 0, iv: [0, 4, 7, 11] }, { name: 'Am7', root: 9, iv: [0, 3, 7, 10] }, { name: 'Fmaj7', root: 5, iv: [0, 4, 7, 11] }, { name: 'G6', root: 7, iv: [0, 4, 7, 9] }];
+  const GROLES = [{ name: 'low', base: 48, pick: [0, 2] }, { name: 'mid', base: 60, pick: [0, 1, 2, 3] }, { name: 'high', base: 72, pick: [0, 1, 2, 3] }];
+  const gChordDur = () => 8 * 60 / T.bpm;
+  const gChordIdx = (t) => Math.floor(Math.max(0, t - G.ct0) / gChordDur()) % GPROG.length;
+  function gVoice(ch, role) {   // the chord's tones (by role) placed upward from the role's base octave
+    const r = GROLES[role], lo = r.base + ((ch.root - r.base % 12 + 12) % 12) - (ch.root >= 7 ? 12 : 0);
+    return r.pick.map((k) => lo + ch.iv[k]).sort((a, b) => a - b);
+  }
+  function gHarmony(t) {
+    const ci = gChordIdx(t); if (ci === G.chord) return; G.chord = ci; const ch = GPROG[ci]; $('gChord').textContent = ch.name;
+    for (const s of G.stacks) gSetChord(s);
+  }
+  function gSetChord(s) { const ch = GPROG[Math.max(0, G.chord)]; s.notes = gVoice(ch, s.role); s.chordName = ch.name; }
+  const GDIRS = ['up', 'down', 'updown', 'updown2'];
+  let gCount = 0;
+  function gSpawn(y) {
+    const need = Math.min(30, Math.round(6 + Math.random() * 6 + G.cleared * 1.4)), R = Math.min(84, 50 + need * 1.1);
+    let x = 0, ok = false;
+    for (let tries = 0; tries < 14 && !ok; tries++) { x = R + 10 + Math.random() * Math.max(1, W - 2 * R - 20); ok = G.stacks.every((o) => Math.hypot(o.x - x, o.y - y) > o.R + R + 24); }
+    if (!ok) return false;
+    const [shape, n] = SHAPES[gCount % SHAPES.length], geo = makeShape(n, R), role = gCount % GROLES.length;
+    const st = makeStack({ root: 0, qual: 'maj', dir: GDIRS[gCount % GDIRS.length], rate: Math.random() < .3 ? 2 : 4, hold: G_HOLD, gate: .55, col: COLS[gCount % COLS.length], sound: G.sound });   // one sound for every stack in the game, picked in the 🔊 menu
+    const by = Math.max(...geo.v.map((p) => p[1]));
+    Object.assign(st, { gx: true, x, y, R, shape, n, verts: geo.v, segs: geo.segs, door: [[-G_DOOR / 2 - 2, by], [G_DOOR / 2 + 2, by]], need, got: 0, role }); gSetChord(st); gCount++;
+    st.next = 0; G.stacks.push(st); return true;
+  }
+  function gStart() {
+    G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; dronesStopAll(); $('gChord').textContent = GPROG[0].name;
+    T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true;
+    for (const yy of [.14, .3, .46]) gSpawn(yy * H);
+    $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in every shape. Don’t let one touch the cannon!');
+  }
+  function gExit() { gSoundOpen(false); dronesStopAll(); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
+  function gOver(t) {
+    dronesStopAll();
+    G.over = true; const secs = Math.round(t - G.t0), best = G.cleared > G.best; if (best) { G.best = G.cleared; try { localStorage.setItem('bhd.toy.best', G.best); } catch (e) {} }
+    $('goBody').textContent = `You satisfied ${G.cleared} stack${G.cleared === 1 ? '' : 's'} and landed ${G.landed} balls in ${secs}s.`;
+    $('goSmall').textContent = best ? 'New best!' : `Best: ${G.best}`; $('gameover').hidden = false;
+    const c = cannon(); burst(c.x, c.y, '#F525C4', t, 30);
+  }
+  function gHud() { $('gScore').textContent = G.cleared; $('gBest').textContent = G.best; $('gRate').textContent = gFireRate().toFixed(1); }
+  // ball vs one wall segment (works from both sides; the segment ends act as round corners)
+  function bounceSeg(b, ax, ay, bx, by) {
+    const ex = bx - ax, ey = by - ay, L2 = ex * ex + ey * ey, tt = clamp(((b.x - ax) * ex + (b.y - ay) * ey) / L2, 0, 1), qx = ax + ex * tt, qy = ay + ey * tt;
+    let nx = b.x - qx, ny = b.y - qy; const d = Math.hypot(nx, ny); if (d >= BALL_R || d === 0) return; nx /= d; ny /= d;
+    const vn = b.vx * nx + b.vy * ny; b.x = qx + nx * BALL_R; b.y = qy + ny * BALL_R; if (vn < 0) { b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny; return true; } return false;
+  }
+  function inPoly(s, x, y) { let c = false; const v = s.verts; for (let i = 0, j = v.length - 1; i < v.length; j = i++) { const xi = v[i][0] + s.x, yi = v[i][1] + s.y, xj = v[j][0] + s.x, yj = v[j][1] + s.y;
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
+  // A ball gets in and is trapped for good. Every time a trapped ball hits a wall of its shape, it plays one sound:
+  // the next note of the shape's chord, in the order its mode gives (Up, Down, Up-Down...). Chaotic bounces = chaotic melody.
+  const HIT_GAP = .045;   // at most one hit sound per shape every 45 ms, so 30 balls don't turn into a wall of noise
+  function gHit(s, b, t) {
+    if (t - (s.lastHit || 0) < HIT_GAP) return; s.lastHit = t;
+    const seq = sequence(s, s.notes.map((_, i) => i)), n = s.dir === 'random' ? seq[Math.floor(Math.random() * seq.length)] : seq[s.i % seq.length]; s.i++;
+    if (!T.muted) voice(s.sound, n.m - gBend(s), t + .005, .25);
+    b.note = n.i; b.hitAt = t; s.fx.push({ at: t, i: n.i, o: n.o, len: .12 });
+  }
+  function gEnter(s, b, t) {
+    s.got++; G.landed++; b.inside = s; b.tin = t; b.note = -1;
+    s.flash = t; burst(b.x, b.y, s.col, t, 4); gHud();
+    if (s.got >= s.need) gClear(s, t);
+  }
+  function gClear(s, t) {
+    G.cleared++; G.zone = Math.max(ZONE_MIN, G.zone - ZONE_CLEAR); gHud();
+    // flourish: the whole chord, quickly, upward
+    if (!T.muted) s.notes.forEach((m, i) => voice(s.sound, m + 12 - gBend(s), t + .02 + i * .05, .25));
+    burst(s.x, s.y, s.col, t, 40); for (const b of T.balls) if (b.inside === s) { b.inside = null; b.note = -1; b.t0 = t - BALL_LIFE + .4; }
+    G.stacks = G.stacks.filter((x) => x !== s);
+    if (G.cleared % 3 === 0) toast(`Faster! ${G.cleared} stacks down`);
+  }
+  // ---------- the pitch-fall zone (Phill) ----------
+  // A band at the bottom of the screen. Its top edge creeps UP while you aren't clearing stacks and drops back down with every clear.
+  // A shape inside the band bends every sound it makes downward: the deeper it falls, the lower (up to an octave at the very bottom).
+  // A shape with no balls in it plays its chord as a sustained pad while it's in the band, bending down as it falls.
+  const ZONE_MIN = .24, ZONE_MAX = .62, ZONE_CREEP = .011, ZONE_CLEAR = .09, FALL_ST = 12;   // fractions of screen height; semitones at the bottom
+  const zoneTop = () => H * (1 - G.zone);
+  function gDepth(s) { const zt = zoneTop(), bot = s.y + s.R * .8; return clamp((bot - zt) / Math.max(40, H - zt), 0, 1); }
+  const gBend = (s) => FALL_ST * (s.d || 0);
+  function droneStart(s, t) {
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1200; lp.Q.value = .7; lp.connect(out); out.connect(master);
+    out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.1 / Math.sqrt(s.notes.length), t + .6);
+    s.drone = { out, lp, oscs: s.notes.map((m) => [-8, 8].map((dt) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m - gBend(s)); o.connect(lp); o.start(t); return o; })) };
+  }
+  function droneStop(s, t) {
+    const d = s.drone; if (!d) return; s.drone = null; t = t || now();
+    d.out.gain.cancelScheduledValues(t); d.out.gain.setValueAtTime(d.out.gain.value, t); d.out.gain.linearRampToValueAtTime(0, t + .35);
+    for (const pair of d.oscs) for (const o of pair) o.stop(t + .4);
+  }
+  const droned = new Set();
+  function dronesStopAll() { for (const s of droned) droneStop(s); droned.clear(); }
+  function gZone(dt, t) {
+    G.zone = clamp(G.zone + ZONE_CREEP * dt, ZONE_MIN, ZONE_MAX); G.zoneShow += (G.zone - G.zoneShow) * Math.min(1, dt * 4);
+    for (const s of G.stacks) {
+      s.d = gDepth(s);
+      const want = s.d > 0 && s.got === 0 && !T.muted;
+      if (want && !s.drone) { droneStart(s, t); droned.add(s); }
+      if (!want && s.drone) { droneStop(s, t); droned.delete(s); }
+      if (s.drone) s.drone.oscs.forEach((pair, i) => { const f = hz(s.notes[i % s.notes.length] - gBend(s)); for (const o of pair) o.frequency.setTargetAtTime(f, t, .06); });
+    }
+    for (const s of droned) if (!G.stacks.includes(s)) { droneStop(s, t); droned.delete(s); }
+  }
+  function drawZone(t) {
+    const zt = H * (1 - G.zoneShow), gr = g.createLinearGradient(0, zt, 0, H);
+    gr.addColorStop(0, 'rgba(109,59,248,0)'); gr.addColorStop(1, 'rgba(109,59,248,.22)'); g.fillStyle = gr; g.fillRect(0, zt, W, H - zt);
+    g.setLineDash([6, 8]); g.lineWidth = 1.5; g.strokeStyle = rgba('#AC4FFB', .55 + .2 * Math.sin(t * 3)); g.beginPath(); g.moveTo(0, zt); g.lineTo(W, zt); g.stroke(); g.setLineDash([]);
+    g.fillStyle = rgba('#AC4FFB', .8); g.font = '800 10px system-ui, sans-serif'; g.textAlign = 'right'; g.fillText('PITCH FALL ↓', W - 10, zt - 6); g.textAlign = 'left';
+  }
+  function gUpdate(dt, t) {
+    schedule(); if (G.over) { sparksStep(dt, t); return; }
+    gHarmony(t); gZone(dt, t); gMelt(dt);
+    const c = cannon(), fall = gFall() * dt;
+    // the cannon fires by itself
+    fireAcc += dt * gFireRate();
+    while (fireAcc >= 1) { fireAcc--; const sp = (Math.random() - .5) * .03, ax = aim.x * Math.cos(sp) - aim.y * Math.sin(sp), ay = aim.x * Math.sin(sp) + aim.y * Math.cos(sp);
+      if (T.balls.length < 600) T.balls.push({ x: c.x + ax * 40, y: c.y + ay * 40, vx: ax * BALL_SPEED, vy: ay * BALL_SPEED, t0: t }); }
+    // shapes cascade down; off the bottom = gone; touching the cannon = game over
+    for (const st of G.stacks) st.y += fall;
+    for (const b of T.balls) if (b.inside) b.y += fall;
+    G.stacks = G.stacks.filter((st) => { if (st.y - st.R > H + 10) { for (const b of T.balls) if (b.inside === st) { b.inside = null; b.t0 = -1e9; } return false; } return true; });
+    for (const st of G.stacks) {
+      const hitC = inPoly(st, c.x, c.y) || st.verts.some((p, i) => { const q = st.verts[(i + 1) % st.verts.length]; const fake = { x: c.x, y: c.y, vx: 0, vy: 0 };
+        const ex = q[0] - p[0], ey = q[1] - p[1], tt = clamp(((c.x - st.x - p[0]) * ex + (c.y - st.y - p[1]) * ey) / (ex * ex + ey * ey), 0, 1);
+        return Math.hypot(c.x - st.x - p[0] - ex * tt, c.y - st.y - p[1] - ey * tt) < CANNON_R; });
+      if (hitC) return gOver(t);
+    }
+    // keep new shapes coming from the top
+    if (G.stacks.length < gMaxOnScreen() && t > G.spawnNext) { if (gSpawn(-90)) G.spawnNext = t + 2.2 / (1 + .08 * G.cleared); }
+    // balls: three small sub-steps so they can't skip through thin walls
+    for (let i = T.balls.length - 1; i >= 0; i--) {
+      const b = T.balls[i];
+      for (let k = 0; k < 3; k++) {
+        b.x += b.vx * dt / 3; b.y += b.vy * dt / 3;
+        if (b.x < 4) { b.x = 4; b.vx = Math.abs(b.vx); } else if (b.x > W - 4) { b.x = W - 4; b.vx = -Math.abs(b.vx); }
+        if (b.y < 4) { b.y = 4; b.vy = Math.abs(b.vy); } else if (b.y > H - 4) { b.y = H - 4; b.vy = -Math.abs(b.vy); }
+        if (b.inside) {   // trapped: the opening is a wall from the inside, so it bounces around forever until the stack is satisfied
+          const st = b.inside; let hit = false; for (const [P, Q] of st.segs) hit = bounceSeg(b, st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]) || hit;
+          hit = bounceSeg(b, st.x + st.door[0][0], st.y + st.door[0][1], st.x + st.door[1][0], st.y + st.door[1][1]) || hit;
+          if (hit) gHit(st, b, t);
+          if (!inPoly(st, b.x, b.y)) { b.x += (st.x - b.x) * .3; b.y += (st.y - b.y) * .3; }   // safety: never let it slip out
+          continue; }
+        for (const st of G.stacks) { if (Math.abs(b.x - st.x) > st.R + 8 || Math.abs(b.y - st.y) > st.R + 8) continue;
+          for (const [P, Q] of st.segs) bounceSeg(b, st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]);
+          if (inPoly(st, b.x, b.y)) { gEnter(st, b, t); break; } }                       // got in through the opening
+      }
+      if (!b.inside && t - b.t0 > BALL_LIFE) T.balls.splice(i, 1);
+    }
+    sparksStep(dt, t);
+    for (const st of G.stacks) st.fx = st.fx.filter((f) => t - f.at < .6);
+  }
+  function sparksStep(dt, t) { for (let i = T.sparks.length - 1; i >= 0; i--) { const p = T.sparks[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .92; p.vy *= .92; if (t - p.t0 > .5) T.sparks.splice(i, 1); } }
+  // ---------- melt (Phill): once any shape is in the pitch-fall zone, EVERY shape starts to glow and melt ----------
+  // G.melt grows with how deep the lowest shape is and how many shapes are in the zone. It's computed from the same depths
+  // that bend the pitch, every frame, so the visuals decay in step with the sound. A shape in the zone melts a bit more on top.
+  function gMelt(dt) {
+    let maxD = 0, sum = 0, n = 0; for (const s of G.stacks) if (s.d > 0) { maxD = Math.max(maxD, s.d); sum += s.d; n++; }
+    const target = n ? clamp(maxD * .7 + (sum - maxD) * .35 + (n - 1) * .08, 0, 1) : 0;
+    G.melt += (target - G.melt) * Math.min(1, dt * 5);
+  }
+  const meltAmt = (s) => G.on ? clamp((G.melt || 0) + (s.d || 0) * .35, 0, 1) : 0;
+  // a point of the shape (centre-relative) pushed by the melt: lower parts sag and wobble, the whole outline breathes
+  function meltPt(s, x, y, t, a) {
+    if (a <= 0) return [s.x + x, s.y + y];
+    const k = clamp((y + s.R) / (2 * s.R), 0, 1), ph = s.id * 1.7;
+    const dx = a * (5 + 4 * k) * Math.sin(y * .09 + t * 2.6 + ph);
+    const dy = a * s.R * .32 * k * k * (.65 + .35 * Math.sin(x * .07 + t * 1.4 + ph)) + a * 3 * Math.sin(x * .05 + t * 3.1 + ph);
+    return [s.x + x + dx, s.y + y + dy];
+  }
+  function meltLine(s, P, Q, t, a, first) {
+    const N = a > 0 ? 8 : 1;
+    for (let i = 0; i <= N; i++) { if (i === 0 && !first) continue; const u = i / N, p = meltPt(s, P[0] + (Q[0] - P[0]) * u, P[1] + (Q[1] - P[1]) * u, t, a); (i === 0 ? g.moveTo : g.lineTo).call(g, p[0], p[1]); }
+  }
+  function drawShape(s, t) {
+    const fl = Math.max(0, 1 - (t - s.flash) / .25), left = s.need - s.got, k = s.got / s.need, a = meltAmt(s);
+    const outline = () => { g.beginPath(); const v = s.verts; for (let i = 0; i < v.length; i++) meltLine(s, v[i], v[(i + 1) % v.length], t, a, i === 0); g.closePath(); };
+    outline(); g.fillStyle = rgba('#12022A', .82 - .25 * a); g.fill();
+    // fill level rises from the bottom as balls land
+    g.save(); outline(); g.clip(); g.fillStyle = rgba(s.col, .18 + .1 * fl + .25 * a); g.fillRect(s.x - s.R - 20, s.y + s.R - 2 * s.R * k, 2 * s.R + 40, 2 * s.R * k + s.R); g.restore();
+    // walls: glow harder and run hot (toward white) as they melt
+    g.lineWidth = 3 + 2 * a; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = rgba(s.col, .7 + .3 * fl); g.shadowColor = s.col; g.shadowBlur = 14 + 16 * fl + 34 * a;
+    g.beginPath(); for (const [P, Q] of s.segs) meltLine(s, P, Q, t, a, true); g.stroke();
+    if (a > .05) { g.lineWidth = 1.5; g.strokeStyle = rgba('#FFF4EA', .55 * a); g.shadowColor = '#FFF4EA'; g.shadowBlur = 10 * a; g.beginPath(); for (const [P, Q] of s.segs) meltLine(s, P, Q, t, a, true); g.stroke(); }
+    g.shadowBlur = 0; g.lineCap = 'butt'; g.lineJoin = 'miter';
+    // drips run off the lower corners, longer as the melt deepens
+    if (a > .08) { const bots = s.verts.filter((p) => p[1] > s.R * .2);
+      g.lineCap = 'round'; g.shadowColor = s.col; g.shadowBlur = 12;
+      bots.forEach((p, i) => { const base = meltPt(s, p[0], p[1], t, a), cyc = ((t * .35 + i * .37 + s.id * .13) % 1), len = a * s.R * (.25 + .9 * cyc);
+        g.strokeStyle = rgba(s.col, .85 * a * (1 - cyc * .6)); g.lineWidth = 3 + 3 * a * (1 - cyc); g.beginPath(); g.moveTo(base[0], base[1]); g.lineTo(base[0], base[1] + len); g.stroke();
+        g.fillStyle = rgba(s.col, .9 * a); g.beginPath(); g.ellipse(base[0], base[1] + len + 3, 2.5 + 2 * a, 3.5 + 3 * a, 0, 0, 7); g.fill(); });
+      g.shadowBlur = 0; g.lineCap = 'butt'; }
+    // the opening: a soft dotted line
+    const byy = Math.max(...s.verts.map((p) => p[1])) * (s.n > 12 ? .995 : 1), o1 = meltPt(s, -G_DOOR / 2, byy, t, a), o2 = meltPt(s, G_DOOR / 2, byy, t, a);
+    g.setLineDash([1, 7]); g.lineWidth = 2; g.strokeStyle = rgba('#FDE8B9', .55 + .3 * Math.sin(t * 6)); g.beginPath(); g.moveTo(o1[0], o1[1]); g.lineTo(o2[0], o2[1]); g.stroke(); g.setLineDash([]);
+    // text sags and stretches with the shape
+    const tc = meltPt(s, 0, s.n === 3 ? s.R * .18 : 0, t, a);
+    g.save(); g.translate(tc[0], tc[1]); g.scale(1 + .08 * a * Math.sin(t * 2 + s.id), 1 + .35 * a); g.rotate(.08 * a * Math.sin(t * 1.3 + s.id));
+    g.fillStyle = '#FFF4EA'; g.font = `800 ${Math.round(s.R * .5)}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(left, 0, 0); g.restore();
+    const lc = meltPt(s, 0, -s.R * (s.n === 3 ? .1 : .5), t, a);
+    g.fillStyle = rgba(s.col, .95); g.font = '800 10px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(s.chordName + ' · ' + GROLES[s.role].name + ' ' + DIR_ICON[s.dir] + (s.d > 0 ? '  ↓' + Math.round(gBend(s)) : ''), lc[0], lc[1]); g.textAlign = 'left';
+  }
+
+  // ---------- update ----------
+  let last = performance.now() / 1000;
+  function update(dt, t) {
+    schedule();
+    const c = cannon();
+    if (firing) { fireAcc += dt * FIRE_RATE; while (fireAcc >= 1) { fireAcc--; const sp = (Math.random() - .5) * .12, ax = aim.x * Math.cos(sp) - aim.y * Math.sin(sp), ay = aim.x * Math.sin(sp) + aim.y * Math.cos(sp);
+      if (T.balls.length < 400) T.balls.push({ x: c.x + ax * 40, y: c.y + ay * 40, vx: ax * BALL_SPEED, vy: ay * BALL_SPEED, t0: t }); } }
+    else fireAcc = 0;
+    for (let i = T.balls.length - 1; i >= 0; i--) {
+      const b = T.balls[i], x0 = b.x, y0 = b.y; b.x += b.vx * dt; b.y += b.vy * dt;
+      if (b.x < 4) { b.x = 4; b.vx = Math.abs(b.vx); } else if (b.x > W - 4) { b.x = W - 4; b.vx = -Math.abs(b.vx); }
+      if (b.y < 4) { b.y = 4; b.vy = Math.abs(b.vy); } else if (b.y > H - 4) { b.y = H - 4; b.vy = -Math.abs(b.vy); }
+      if (b.inside && !T.stacks.includes(b.inside)) leave(b);
+      if (b.inside) collide(b, b.inside, x0, y0, t); else for (const st of T.stacks) { collide(b, st, x0, y0, t); if (b.inside) break; }
+      if (b.inside && t - b.tin > b.inside.hold) { burst(b.x, b.y, b.inside.col, t, 8); leave(b); T.balls.splice(i, 1); continue; }   // its hold is up: pop
+      if (!b.inside && t - b.t0 > BALL_LIFE) T.balls.splice(i, 1);
+    }
+    for (let i = T.sparks.length - 1; i >= 0; i--) { const p = T.sparks[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .92; p.vy *= .92; if (t - p.t0 > .5) T.sparks.splice(i, 1); }
+    for (const s of T.stacks) s.fx = s.fx.filter((f) => t - f.at < .6);
+  }
+
+  // ---------- draw ----------
+  function glowDot(x, y, r, col, a) {
+    const gr = g.createRadialGradient(x, y, 0, x, y, r * 3); gr.addColorStop(0, rgba(col, a)); gr.addColorStop(.35, rgba(col, a * .35)); gr.addColorStop(1, rgba(col, 0));
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r * 3, 0, 7); g.fill();
+    g.fillStyle = rgba('#FFF4EA', a); g.beginPath(); g.arc(x, y, r * .55, 0, 7); g.fill();
+  }
+  function rrect(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+  function draw(t) {
+    g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'source-over';
+    g.fillStyle = '#100122'; g.fillRect(0, 0, W, H);
+    const vg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, 'rgba(74,14,109,.35)'); vg.addColorStop(1, 'rgba(16,1,34,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
+    if (G.on) { if (!G.over) drawZone(t); for (const s of G.stacks) drawShape(s, t); } else for (const s of T.stacks) drawStack(s, t);
+    g.globalCompositeOperation = 'lighter';
+    for (const b of T.balls) {
+      if (b.inside) { const s = b.inside, act = G.on ? (t - (b.hitAt || -9) < .12 ? {} : null) : s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = G.on ? 9 : s.hold - (t - b.tin);
+        const ma = meltAmt(s), mp = ma > 0 ? meltPt(s, b.x - s.x, b.y - s.y, t, ma) : [b.x, b.y];
+        glowDot(mp[0], mp[1], act ? 6.5 : 4.5, act ? '#FFF4EA' : s.col, Math.min(1, left / .6) * (act ? 1 : .85)); }
+      else glowDot(b.x, b.y, 4, '#FDE8B9', Math.min(1, (BALL_LIFE - (t - b.t0)) / 1)); }
+    for (const p of T.sparks) glowDot(p.x, p.y, 2.5, p.c, 1 - (t - p.t0) / .5);
+    g.globalCompositeOperation = 'source-over';
+    drawCannon(t);
+  }
+  const soundName = (s) => { const v = s.sound || 'pluck'; if (v.startsWith('sample:')) return '♪ ' + v.slice(7).replace(/\.[^.]+$/, '').slice(0, 10); const x = SOUNDS.find((q) => q[0] === v); return x ? x[1].toLowerCase() : v; };
+  function drawStack(s, t) {
+    const r = stackRect(s), sel = T.sel === s, fl = Math.max(0, 1 - (t - s.flash) / .25);
+    g.fillStyle = rgba('#12022A', .82); g.fillRect(r.x, r.y, r.w, r.h);
+    // walls, with a gap for the door. A full stack shows its door closed (dashed).
+    const side = doorSide(s), [d0, d1] = doorSpan(s, r), shut = full(s);
+    g.lineWidth = sel ? 3.5 : 2.5; g.strokeStyle = rgba(s.col, .65 + .35 * fl); g.shadowColor = s.col; g.shadowBlur = 14 + 16 * fl; g.lineCap = 'round';
+    const wall = (x1, y1, x2, y2, w) => { g.beginPath();
+      if (w === side) { if (y1 === y2) { g.moveTo(x1, y1); g.lineTo(d0, y1); g.moveTo(d1, y1); g.lineTo(x2, y2); } else { g.moveTo(x1, y1); g.lineTo(x1, d0); g.moveTo(x1, d1); g.lineTo(x2, y2); } }
+      else { g.moveTo(x1, y1); g.lineTo(x2, y2); } g.stroke(); };
+    wall(r.x, r.y, r.x + r.w, r.y, 'top'); wall(r.x + r.w, r.y, r.x + r.w, r.y + r.h, 'right'); wall(r.x, r.y + r.h, r.x + r.w, r.y + r.h, 'bottom'); wall(r.x, r.y, r.x, r.y + r.h, 'left');
+    g.shadowBlur = 0;
+    { const horiz = side === 'top' || side === 'bottom', p = side === 'top' ? r.y : side === 'bottom' ? r.y + r.h : side === 'left' ? r.x : r.x + r.w;
+      g.lineWidth = 2; g.strokeStyle = shut ? rgba(s.col, .5) : rgba('#FDE8B9', .55 + .3 * Math.sin(t * 6)); g.setLineDash(shut ? [3, 4] : [1, 7]); g.beginPath();
+      if (horiz) { g.moveTo(d0, p); g.lineTo(d1, p); } else { g.moveTo(p, d0); g.lineTo(p, d1); } g.stroke(); g.setLineDash([]); g.lineCap = 'butt'; }
+    if (sel) { g.setLineDash([4, 5]); g.strokeStyle = rgba('#FDE8B9', .8); rrect(r.x - 6, r.y - 6, r.w + 12, r.h + 12, 16); g.stroke(); g.setLineDash([]); }
+    // the arpeggiator's current note, from the scheduled steps that have already sounded
+    let act = null; for (const f of s.fx) if (f.at <= t && t - f.at < Math.max(.08, f.len)) act = f;
+    s.notes.forEach((m, i) => {
+      const y = barY(s, r, i), h = s.held[i], on = h && h.exp > t, life = on ? clamp((h.exp - t) / .8, 0, 1) : 0, hit = act && act.i === i;
+      g.fillStyle = hit ? rgba('#FFF4EA', .95) : on ? rgba(s.col, .25 + .45 * life) : 'rgba(255,255,255,.06)';
+      rrect(r.x + 6, y + 3, r.w - 12, BAR_H - 6, 5); g.fill();
+      g.fillStyle = hit ? '#210d32' : on ? '#FFF4EA' : 'rgba(255,244,234,.45)'; g.font = '700 10px system-ui, sans-serif'; g.textBaseline = 'middle'; g.fillText(nn(m), r.x + 11, y + BAR_H / 2);
+    });
+    g.fillStyle = rgba(s.col, .95); g.font = '800 11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'bottom';
+    const label = (s.qual === 'custom' ? 'custom' : NAMES[s.root] + ' ' + s.qual) + '  ' + DIR_ICON[s.dir] + ' ' + RATES.find((x) => x[0] === s.rate)[1] + (s.range > 1 ? ' ×' + s.range : '') + '  ' + soundName(s);
+    g.fillText(label, r.x + r.w / 2, r.y - 6); g.textAlign = 'left';
+  }
+  // ---------- laser sight: where a ball would go, with its bounces ----------
+  // Walls = screen edges, stack walls (toy boxes) or shape walls (game). Openings/doors are goals: the laser stops there and lights up.
+  function sightSegments() {
+    const walls = [[0, 0, W, 0], [0, 0, 0, H], [W, 0, W, H]], goals = [];
+    if (G.on) for (const st of G.stacks) {
+      for (const [P, Q] of st.segs) walls.push([st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]]);
+      const by = st.y + Math.max(...st.verts.map((p) => p[1])); goals.push({ seg: [st.x - G_DOOR / 2, by, st.x + G_DOOR / 2, by], s: st });
+    } else for (const st of T.stacks) {
+      const r = stackRect(st), side = doorSide(st), [d0, d1] = doorSpan(st, r), shut = full(st);
+      const edges = { top: [r.x, r.y, r.x + r.w, r.y], bottom: [r.x, r.y + r.h, r.x + r.w, r.y + r.h], left: [r.x, r.y, r.x, r.y + r.h], right: [r.x + r.w, r.y, r.x + r.w, r.y + r.h] };
+      for (const [w, e] of Object.entries(edges)) {
+        if (w !== side || shut) { walls.push(e); continue; }
+        if (e[1] === e[3]) { walls.push([e[0], e[1], d0, e[1]], [d1, e[1], e[2], e[3]]); goals.push({ seg: [d0, e[1], d1, e[1]], s: st }); }
+        else { walls.push([e[0], e[1], e[0], d0], [e[0], d1, e[2], e[3]]); goals.push({ seg: [e[0], d0, e[0], d1], s: st }); }
+      }
+    }
+    return { walls, goals };
+  }
+  function raySeg(px, py, dx, dy, [ax, ay, bx, by]) {
+    const ex = bx - ax, ey = by - ay, den = dx * ey - dy * ex; if (Math.abs(den) < 1e-9) return null;
+    const t = ((ax - px) * ey - (ay - py) * ex) / den, u = ((ax - px) * dy - (ay - py) * dx) / den;
+    return t > .5 && u >= 0 && u <= 1 ? { t, ex, ey } : null;
+  }
+  function sightPath() {
+    const c = cannon(), { walls, goals } = sightSegments(); let px = c.x + aim.x * 40, py = c.y + aim.y * 40, dx = aim.x, dy = aim.y, left = Math.hypot(W, H) * 2.2;
+    const pts = [[px, py]]; let goal = null;
+    for (let k = 0; k < 5 && left > 0; k++) {
+      let best = null, isGoal = null;
+      for (const w of walls) { const h = raySeg(px, py, dx, dy, w); if (h && (!best || h.t < best.t)) { best = h; isGoal = null; } }
+      for (const gl of goals) { const h = raySeg(px, py, dx, dy, gl.seg); if (h && (!best || h.t < best.t)) { best = h; isGoal = gl; } }
+      if (!best || best.t > left) { pts.push([px + dx * left, py + dy * left]); break; }
+      px += dx * best.t; py += dy * best.t; left -= best.t; pts.push([px, py]);
+      if (isGoal) { goal = isGoal; break; }
+      const L = Math.hypot(best.ex, best.ey), nx = -best.ey / L, ny = best.ex / L, dn = dx * nx + dy * ny; dx -= 2 * dn * nx; dy -= 2 * dn * ny;   // bounce
+    }
+    return { pts, goal };
+  }
+  function drawSight(t) {
+    if (G.over) return; const { pts, goal } = sightPath(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+    for (let i = 0; i < pts.length - 1; i++) {   // each bounce gets a little fainter
+      const a = Math.max(.12, .75 - i * .17), [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+      g.strokeStyle = rgba('#F525C4', a * .35); g.lineWidth = 6; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+      g.strokeStyle = rgba('#FFF4EA', a); g.lineWidth = 1.5; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+      if (i > 0) { g.fillStyle = rgba('#FDE8B9', a); g.beginPath(); g.arc(x1, y1, 3, 0, 7); g.fill(); }
+    }
+    if (goal) { const [x, y] = pts[pts.length - 1], pr = 10 + 3 * Math.sin(t * 10); g.strokeStyle = rgba(goal.s.col, .95); g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, pr, 0, 7); g.stroke(); }
+    g.lineCap = 'butt'; g.globalCompositeOperation = 'source-over';
+  }
+  function drawStrip(t) {
+    const y = H - stripH(), moving = [...pads.values()].some((p) => p.y >= y);
+    const gr = g.createLinearGradient(0, y, 0, H); gr.addColorStop(0, rgba('#AC4FFB', moving ? .16 : .07)); gr.addColorStop(1, rgba('#AC4FFB', 0)); g.fillStyle = gr; g.fillRect(0, y, W, H - y);
+    g.strokeStyle = rgba('#AC4FFB', moving ? .55 : .25); g.lineWidth = 1; g.setLineDash([2, 8]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
+    g.fillStyle = rgba('#FDE8B9', moving ? .5 : .28); g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('◀ slide to move ▶', 12, y + 8);
+    if (firing && !firing.key) { g.strokeStyle = rgba('#FDE8B9', .45); g.lineWidth = 1.5; g.beginPath(); g.arc(firing.x, firing.y, 18, 0, 7); g.stroke(); }
+    drawSight(t);
+  }
+  function drawCannon(t) {
+    drawStrip(t);
+    const c = cannon(), on = !!firing || (G.on && !G.over), ang = Math.atan2(aim.y, aim.x);
+    g.save(); g.translate(c.x, c.y); g.rotate(ang);
+    g.fillStyle = '#2a0f48'; g.strokeStyle = on ? '#FDE8B9' : '#AC4FFB'; g.lineWidth = 2.5; g.shadowColor = on ? '#FDE8B9' : '#AC4FFB'; g.shadowBlur = on ? 22 : 12;
+    rrect(4, -10, 40, 20, 6); g.fill(); g.stroke();
+    g.beginPath(); g.arc(0, 0, 24, 0, 7); g.fill(); g.stroke(); g.shadowBlur = 0;
+    g.fillStyle = on ? '#FDE8B9' : '#FD80C3'; g.beginPath(); g.arc(0, 0, 7 + (on ? Math.sin(t * 40) * 1.5 : 0), 0, 7); g.fill();
+    g.restore();
+  }
+  function frame() {
+    const tt = performance.now() / 1000, dt = Math.min(.05, tt - last); last = tt;
+    if (ctx) { controlsStep(dt); if (G.on) { if (!G.paused) gUpdate(dt, now()); } else update(dt, now()); }
+    draw(now());
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  window.__toy = { sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon };
+})();
