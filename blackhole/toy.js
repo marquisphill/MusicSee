@@ -38,6 +38,29 @@
     { x: .26, y: .76, root: 5, qual: 'maj7', dir: 'updown', col: COLS[2] },
     { x: .74, y: .76, root: 7, qual: 'sus4', dir: 'updown2', rate: 2, col: COLS[3] },
   ];
+  // ---------- presets: chord-stack layouts that sound good together ----------
+  // positions: four corners around the cannon, plus a top-centre and bottom-centre slot
+  const P4 = [[.22, .3], [.78, .3], [.26, .76], [.74, .76]], TOP = [.5, .2], BOT = [.5, .82];
+  const st = (pos, root, qual, dir, rate = 4, range = 1, gate = .6, extra = {}) => Object.assign({ x: pos[0], y: pos[1], root, qual, dir, rate, range, gate }, extra);
+  const PRESETS = [
+    { name: 'Pop Loop', desc: 'I–V–vi–IV in C: C, G, Am, F', bpm: 120, stacks: [
+      st(P4[0], 0, 'maj', 'up'), st(P4[1], 7, 'maj', 'down'), st(P4[2], 9, 'min', 'updown'), st(P4[3], 5, 'maj', 'up', 2)] },
+    { name: 'Buzz Town Night', desc: 'G# minor like your song: G#m, E, B, F#', bpm: 175, stacks: [
+      st(P4[0], 8, 'min', 'up'), st(P4[1], 4, 'maj', 'updown'), st(P4[2], 11, 'maj', 'down', 8, 1, .4), st(P4[3], 6, 'maj', 'updown2', 2, 2)] },
+    { name: 'Dreamy Sevenths', desc: 'Jazzy ii–V–I: Dm7, G7, Cmaj7, Am7', bpm: 92, stacks: [
+      st(P4[0], 2, 'm7', 'up', 4, 2), st(P4[1], 7, '7', 'down', 4, 2), st(P4[2], 0, 'maj7', 'updown', 2, 2, .9), st(P4[3], 9, 'm7', 'updown2', 4, 1)] },
+    { name: 'Sus Shimmer', desc: 'Open, floaty sus chords at 1/32', bpm: 140, stacks: [
+      st(P4[0], 0, 'sus2', 'up', 8, 2, .35), st(P4[1], 5, 'sus2', 'down', 8, 2, .35), st(P4[2], 7, 'sus4', 'updown', 8, 1, .35), st(P4[3], 2, 'sus2', 'random', 4, 2, .5)] },
+    { name: 'Andalusian', desc: 'Dark and Spanish: Am, G, F, E', bpm: 110, stacks: [
+      st(P4[0], 9, 'min', 'down'), st(P4[1], 7, 'maj', 'down'), st(P4[2], 5, 'maj', 'down'), st(P4[3], 4, 'maj', 'updown2', 4, 2)] },
+    { name: 'Add9 Sunrise', desc: 'Bright add9 chords: C, G, F plus Em', bpm: 128, stacks: [
+      st(P4[0], 0, 'add9', 'up', 4, 1), st(P4[1], 7, 'add9', 'updown'), st(P4[2], 5, 'add9', 'down'), st(P4[3], 4, 'min', 'up', 2, 2)] },
+    { name: 'Call and Answer', desc: 'Two stacks: C up, Am down. Easy to play', bpm: 150, stacks: [
+      st([.25, .4], 0, 'maj', 'up', 4, 2), st([.75, .4], 9, 'min', 'down', 4, 2)] },
+    { name: 'Arp Storm', desc: 'One big 6-note stack on random 1/32, with a bass pulse', bpm: 175, stacks: [
+      st(TOP, 0, 'custom', 'random', 8, 3, .3, { notes: [60, 64, 67, 71, 74, 79] }), st(BOT, 9, 'custom', 'up', 2, 1, .8, { notes: [57 + 12, 64 + 12] }),
+      st(P4[0], 5, 'maj7', 'updown', 4, 1), st(P4[1], 7, 'sus4', 'down', 4, 1)] },
+  ];
   const T = { bpm: 175, stacks: [], balls: [], sparks: [], sel: null, muted: false };
   function save() {
     try { localStorage.setItem('bhd.toy', JSON.stringify({ bpm: T.bpm, stacks: T.stacks.map(({ x, y, root, qual, notes, dir, rate, range, gate, hold, col }) => ({ x, y, root, qual, notes, dir, rate, range, gate, hold, col })) })); } catch (e) {}
@@ -47,6 +70,17 @@
     T.bpm = (d && d.bpm) || 175; T.stacks = ((d && d.stacks && d.stacks.length) ? d.stacks : DEFAULT_STACKS).map(makeStack);
   }
   load();
+  function applyPreset(p) {
+    try { localStorage.setItem('bhd.toy.prev', localStorage.getItem('bhd.toy') || ''); } catch (e) {}   // keep your own layout so it can come back
+    T.bpm = p.bpm; T.stacks = p.stacks.map((o, k) => makeStack(Object.assign({ col: COLS[k % COLS.length] }, o, o.notes ? { notes: o.notes.slice() } : {})));
+    T.balls = []; select(null); save(); syncBpm(); if (ctx) realign(); showPresets(false); toast(`${p.name} · ${p.bpm} BPM`);
+  }
+  function restorePrev() {
+    let d = null; try { d = JSON.parse(localStorage.getItem('bhd.toy.prev') || 'null'); } catch (e) {}
+    if (!d || !d.stacks) return toast('No earlier layout saved');
+    try { localStorage.setItem('bhd.toy.prev', localStorage.getItem('bhd.toy') || ''); } catch (e) {}
+    T.bpm = d.bpm || 175; T.stacks = d.stacks.map(makeStack); T.balls = []; select(null); save(); syncBpm(); if (ctx) realign(); showPresets(false); toast('Back to your last layout');
+  }
 
   // ---------- audio ----------
   let ctx = null, master = null, pluckBuf = null, t0 = 0;
@@ -163,7 +197,15 @@
   $('clearBtn').onclick = () => { const t = performance.now();
     if (t - clearArm < 2500) { T.stacks = []; T.balls = []; select(null); save(); $('clearBtn').textContent = 'Clear'; clearArm = 0; return; }
     clearArm = t; $('clearBtn').textContent = 'Tap again to clear'; setTimeout(() => { if (performance.now() - clearArm >= 2400) $('clearBtn').textContent = 'Clear'; }, 2600); };
-  $('bpm').value = T.bpm; $('bpmVal').textContent = T.bpm;
+  function syncBpm() { $('bpm').value = T.bpm; $('bpmVal').textContent = T.bpm; }
+  syncBpm();
+  function showPresets(on) {
+    const el = $('presets'); el.hidden = !on; if (!on) return; const list = $('presetList'); list.innerHTML = '';
+    for (const p of PRESETS) { const b = document.createElement('button'); b.className = 'preset'; b.innerHTML = `<b>${p.name}</b><span>${p.desc} · ${p.bpm} BPM</span>`; b.onclick = () => applyPreset(p); list.appendChild(b); }
+    const b = document.createElement('button'); b.className = 'preset ghost'; b.innerHTML = '<b>↩ My last layout</b><span>Undo the last preset</span>'; b.onclick = restorePrev; list.appendChild(b);
+  }
+  $('presetBtn').onclick = () => { select(null); showPresets($('presets').hidden); };
+  $('presetClose').onclick = () => showPresets(false);
   $('bpm').oninput = (e) => { T.bpm = +e.target.value; $('bpmVal').textContent = T.bpm; realign(); save(); };
   $('muteBtn').onclick = () => { T.muted = !T.muted; $('muteBtn').setAttribute('aria-pressed', T.muted); };
   let toastT = 0; function toast(m) { const el = $('toast'); el.textContent = m; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); }
@@ -250,5 +292,5 @@
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  window.__toy = { T, aim: () => aim, sequence, heldIdx, capture };
+  window.__toy = { T, PRESETS, applyPreset, aim: () => aim, sequence, heldIdx, capture };
 })();

@@ -22,6 +22,7 @@
 
 <header id="bar" hidden>
   <button id="addBtn" class="pill">＋ Stack</button>
+  <button id="presetBtn" class="pill">★ Presets</button>
   <label class="bpm">BPM <input id="bpm" type="range" min="70" max="200" step="1" value="175"><b id="bpmVal">175</b></label>
   <button id="clearBtn" class="pill ghost">Clear</button>
   <button id="muteBtn" class="icon" aria-pressed="false" title="Mute">♪</button>
@@ -35,6 +36,10 @@
   <div class="row"><span class="lab">Time</span><div id="rates" class="chips"></div><span class="lab">Range</span><div id="ranges" class="chips"></div></div>
   <div class="row"><span class="lab">Gate</span><input id="gate" type="range" min="0.1" max="1" step="0.05"><span class="lab">Hold</span><input id="hold" type="range" min="1" max="12" step="0.5"><b id="holdVal"></b></div>
   <div class="row end"><button id="delBtn" class="pill ghost">Delete stack</button><button id="doneBtn" class="pill">Done</button></div>
+</section>
+<section id="presets" hidden>
+  <div class="head"><b>Presets</b><span>Replaces the stacks on screen</span><button id="presetClose" class="pill ghost">Close</button></div>
+  <div id="presetList"></div>
 </section>
 <div id="toast" role="status"></div>
 

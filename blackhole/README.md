@@ -107,3 +107,5 @@ Chord stacks sit around the screen (4 to start: C maj ↑, A min ↓, F maj7 ↑
 - **Gate:** note length; **Hold:** how long a ball keeps its note
 
 Tap a stack to edit it: root + chord type (maj, min, 7, maj7, m7, sus2, sus4, add9), or tap notes on the 2-octave keyboard to build your own (up to 6). Hold and drag a stack to move it. ＋ Stack adds the next diatonic chord of C major. The layout saves on the device. One pluck voice for now: `sounds/toy-pluck-C4.wav` (record your own at C4 and keep the name; it is pitched for every note).
+
+**Presets (★ Presets):** curated layouts that replace the stacks on screen and set the tempo: Pop Loop (C G Am F, 120), Buzz Town Night (G#m E B F#, 175, the song's key), Dreamy Sevenths (Dm7 G7 Cmaj7 Am7, 92), Sus Shimmer (sus chords at 1/32, 140), Andalusian (Am G F E, 110), Add9 Sunrise (128), Call and Answer (two stacks, 150), Arp Storm (6-note random 1/32 stack + bass pulse, 175). "↩ My last layout" undoes the last preset. Presets live in `PRESETS` in toy.js.
