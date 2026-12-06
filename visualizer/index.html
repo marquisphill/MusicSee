@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MusicSee Visualizer Builder</title>
-<link rel="stylesheet" href="style.css?v=1">
+<link rel="stylesheet" href="style.css?v=2">
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
 </script>
@@ -14,7 +14,7 @@
   <div class="brand">Music<b>See</b> <span>Visualizer Builder</span></div>
   <div class="song">
     <label class="btn primary" title="Load an MP3 / WAV / M4A / OGG">
-      <input id="fileIn" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac" hidden>Load song
+      <input id="fileIn" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac" class="vh">Load song
     </label>
     <button id="demoBtn" class="btn">Demo song</button>
     <span id="songName" class="muted">No song loaded</span>
@@ -22,7 +22,7 @@
   <div class="proj">
     <button id="saveProj" class="btn ghost" title="Download this song's looks, moves and settings as a file">Save project</button>
     <label class="btn ghost" title="Open a project file you saved earlier">
-      <input id="openProj" type="file" accept=".json,application/json" hidden>Open project
+      <input id="openProj" type="file" accept=".json,application/json" class="vh">Open project
     </label>
   </div>
 </header>
@@ -33,8 +33,11 @@
       <canvas id="view"></canvas>
       <div id="dropHint" class="overlay">
         <div>
-          <h2>Drop a song here</h2>
-          <p>or use <b>Load song</b> / <b>Demo song</b> above. Then press <kbd>Space</kbd> to play.</p>
+          <h2 class="desk">Drop a song here</h2>
+          <h2 class="touch">Tap to choose a song</h2>
+          <p><button id="hintPick" class="btn primary">Choose a song</button> <button id="hintDemo" class="btn">Try the demo</button></p>
+          <p class="desk">Then press <kbd>Space</kbd> to play.</p>
+          <p class="touch">Then tap ▶ to play.</p>
         </div>
       </div>
       <div id="busy" class="overlay hidden">
@@ -174,6 +177,6 @@
   </aside>
 </main>
 <div id="toast"></div>
-<script type="module" src="js/main.js?v=1"></script>
+<script type="module" src="js/main.js?v=2"></script>
 </body>
 </html>

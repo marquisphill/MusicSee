@@ -852,6 +852,9 @@ window.addEventListener('drop', async (e) => {
   const f = [...(e.dataTransfer?.files || [])].find((x) => x.type.startsWith('audio') || /\.(mp3|wav|m4a|ogg|flac|aac)$/i.test(x.name));
   if (f) loadSong(f.name, await f.arrayBuffer());
 });
+$('#dropHint').addEventListener('click', (e) => { if (e.target.id !== 'hintDemo') $('#fileIn').click(); });
+$('#hintPick').addEventListener('click', (e) => { e.stopPropagation(); $('#fileIn').click(); });
+$('#hintDemo').addEventListener('click', (e) => { e.stopPropagation(); $('#demoBtn').click(); });
 $('#demoBtn').addEventListener('click', async () => {
   ensureAudio();
   for (const [url, name] of [['../blackhole/buzz-town-2.mp3', 'Buzz Town 2.mp3'], ['demo.mp3', 'Demo.mp3'], ['../sounds/S05_C00.mp3', 'S05_C00 loop.mp3']]) {
