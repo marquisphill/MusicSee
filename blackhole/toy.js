@@ -566,7 +566,6 @@
   }
   // real aim for a shot: seen from the falling shapes a ball moves at v·aim − (0, fall), so the barrel leads a little
   function leadAng(u) { const f = gFall(), v = BALL_SPEED, lam = -f * u[1] + Math.sqrt(f * f * u[1] * u[1] - f * f + v * v); return Math.atan2(lam * u[1] + f, lam * u[0]); }
-  const sweetN = () => Math.min(5, 3 + Math.floor(G.groupsDone / 3));   // black hole + its shapes: 3, 3, 3, 4, 4, 4, 5...   // group size incl. the black hole: 2, 2, 3, 3, 4, 4, 5...
   // SWEET SPOTS v3 (Phill's answers, Dec 6): each group = one round BLACK HOLE (no walls; balls that touch it are sucked in;
   // needs about 2x a normal shape) plus ordinary shapes around it. In the purple rail zone a guide marker shows where to start
   // aiming; aim near it and circles reveal every bank shot (off a side wall or a group shape) that lands in the black hole.
@@ -578,47 +577,54 @@
     Object.assign(st, { gx: true, bh: true, x, y, R: BH_R, n: 16, verts: v, segs: [], doorSeg: [[0, 0], [0, 0]], doorN: [0, 1], dc: [0, 0], need, got: 0, role: 1 }); gSetChord(st);
     return st;
   }
-  function sweetDesign(n) {
-    const cy = H - 46, bandTop = 60, bandBot = H * .34, polys = [[3, 'triangle'], [4, 'square'], [5, 'pentagon'], [6, 'hexagon']], t0 = performance.now();
-    for (let attempt = 0; attempt < 40000 && performance.now() - t0 < 80; attempt++) {
-      const cx = W * (.25 + Math.random() * .5), c = { x: cx, y: cy };
-      const hole = { x: BH_R + 14 + Math.random() * (W - 2 * BH_R - 28), y: bandTop + 10 + Math.random() * (bandBot - bandTop) * .55, R: BH_R, bh: true, segs: [], dc: [0, 0], doorN: [0, 1] };
-      const shapes = []; let ok = true;
-      for (let k = 0; k < n - 1 && ok; k++) {
-        const [nn, shape] = polys[Math.floor(Math.random() * polys.length)], need = 3 + Math.min(4, G.groupsDone), R = Math.min(56, 40 + need * 1.4);
-        let x, y;
-        if (k < 2) {   // shields under the black hole, so it can't be hit straight from the rail
-          x = hole.x + (k ? 1 : -1) * (R * .55 + Math.random() * 30); y = hole.y + BH_R + R + 22 + Math.random() * 40;
-        } else { x = R + 8 + Math.random() * (W - 2 * R - 16); y = bandTop + Math.random() * (bandBot - bandTop); }
-        if (x < R + 6 || x > W - R - 6 || y - R < bandTop - 40 || y + R > bandBot + 80) { ok = false; break; }
-        if (Math.hypot(x - hole.x, y - hole.y) < R + BH_R + (k < 2 ? 14 : 40) || shapes.some((o, i) => Math.hypot(o.x - x, o.y - y) < o.R + R + (k < 2 && i < 2 ? 4 : 50))) { ok = false; break; }
-        const geo = makeShape(nn, R); shapes.push({ x, y, R, n: nn, shape, need, segs: geo.segs, doorSeg: geo.doorSeg, doorN: geo.doorN, dc: [0, Math.max(...geo.v.map((q) => q[1]))] });
-      }
-      if (!ok) continue;
-      // it has to play: bank shots into the black hole now and as the group falls further
-      // the group arrives with the black hole just under the top bar (HOLE_Y), so dy counts from there
-      const z = HOLE_Y - hole.y, at = (dy) => { const L = shapes.map((o) => Object.assign({}, o, { y: o.y + z + dy })), h = Object.assign({}, hole, { y: hole.y + z + dy }); return bankShots(c, [h], L, L); };
-      const s0 = at(0); if (s0.length < 2 || !at(65).length || !at(130).length || !at(260).length || !at(390).length) continue;
-      // no straight shot: from (almost) anywhere on the rail the black hole must be hidden behind the group's shapes
-      const open = (dy) => { const segs = shapes.flatMap((o) => absSegs(Object.assign({}, o, { y: o.y + z + dy }), BALL_R + 1)); let n0 = 0, n1 = 0;
-        for (let x = RAIL_PAD; x <= W - RAIL_PAD; x += 12) for (const off of [-BH_R * .6, 0, BH_R * .6]) { n0++; const hx = hole.x + off, hy = hole.y + z + dy, dx = hx - x, dyy = hy - cy, L = Math.hypot(dx, dyy);
-          if (!rayHit(x, cy, dx / L, dyy / L, segs, L - BH_R * .5)) n1++; } return n1 / n0; };
+  // THE CLUSTER (Phill, Dec 6): the black hole sits inside a ring of solid shapes with only ONE way through (the gap).
+  // The gap faces sideways or a little down, so it takes a bank shot off a wall or the cluster to get in.
+  const CL_R = 30, CL_GAP = 52;
+  function clusterRing(hx, hy) {
+    const rr = BH_R + CL_R + 8, ga = CL_GAP / rr + .55, side = Math.random() < .5;
+    const dip = .35 + Math.random() * .8, gapA = side ? dip : Math.PI - dip;   // 20°-66° below sideways
+    const m = Math.ceil((2 * Math.PI - ga) * rr / 36) + 1, step = (2 * Math.PI - ga) / (m - 1), pieces = [];
+    for (let k = 0; k < m; k++) { const a = gapA + ga / 2 + k * step, nn = [4, 5, 6][Math.floor(Math.random() * 3)], rot = Math.random() * 2 * Math.PI, v = [];
+      for (let q = 0; q < nn; q++) { const b = rot + 2 * Math.PI * q / nn; v.push([Math.cos(b) * CL_R, Math.sin(b) * CL_R]); }
+      pieces.push({ x: hx + Math.cos(a) * rr, y: hy + Math.sin(a) * rr, R: CL_R, n: nn, verts: v, segs: v.map((P, q) => [P, v[(q + 1) % nn]]), doorSeg: [[0, 0], [0, 0]], doorN: [0, 1], dc: [0, 0], solid: true }); }
+    return { pieces, gapA, ga };
+  }
+  function sweetDesign() {
+    const cy = H - 46, t0 = performance.now(), reach = BH_R + 2 * CL_R + 10;
+    for (let attempt = 0; attempt < 4000 && performance.now() - t0 < 120; attempt++) {
+      const hole = { x: reach + 4 + Math.random() * (W - 2 * reach - 8), y: HOLE_Y + reach - BH_R, R: BH_R, bh: true, segs: [], dc: [0, 0], doorN: [0, 1] };
+      const ring = clusterRing(hole.x, hole.y), shapes = ring.pieces;
+      // put the zone where a side-wall bank threads the gap: out from the hole through the gap to the wall, mirror, down to the rail
+      const a = ring.gapA + (Math.random() - .5) * ring.ga * .3, ca = Math.cos(a), sa = Math.sin(a), wx = ca > 0 ? W - 4 : 4;
+      const Sy = hole.y + (wx - hole.x) * sa / ca; if (Sy < 60 || Sy > cy - 140) continue;
+      const cx = wx - ((cy - Sy) / sa) * ca; if (cx < Math.max(RAIL_PAD, W * .1) || cx > Math.min(W - RAIL_PAD, W * .9)) continue;
+      const c = { x: cx, y: cy };
+      // one way through: from the hole outward, only directions inside the gap get out
+      const segs = shapes.flatMap((o) => absSegs(o, BALL_R + 1)); let out = 0, leak = false;
+      for (let k = 0; k < 240; k++) { const a = 2 * Math.PI * k / 240; if (rayHit(hole.x, hole.y, Math.cos(a), Math.sin(a), segs, reach + 20)) continue;
+        const da = Math.abs(Math.atan2(Math.sin(a - ring.gapA), Math.cos(a - ring.gapA))); if (da > ring.ga / 2 + .2) { leak = true; break; } out++; }
+      if (leak || out < 3) continue;
+      // it has to play: bank shots through the gap now and as the cluster falls
+      const at = (dy) => { const L = shapes.map((o) => Object.assign({}, o, { y: o.y + dy })), h = Object.assign({}, hole, { y: hole.y + dy }); return bankShots(c, [h], L, L); };
+      if (!at(0).length || !at(65).length || !at(130).length || !at(260).length || !at(390).length) continue;
+      // no straight shot from (almost) anywhere on the rail
+      const open = (dy) => { const sg = shapes.flatMap((o) => absSegs(Object.assign({}, o, { y: o.y + dy }), BALL_R + 1)); let n0 = 0, n1 = 0;
+        for (let x = RAIL_PAD; x <= W - RAIL_PAD; x += 12) { n0++; const dx = hole.x - x, dyy = hole.y + dy - cy, L = Math.hypot(dx, dyy); if (!rayHit(x, cy, dx / L, dyy / L, sg, L - BH_R * .5)) n1++; } return n1 / n0; };
       if (open(0) > .12 || open(130) > .12 || open(260) > .12) continue;
       return { cx, hole, shapes };
     }
     return null;
   }
   function sweetStart(t) {   // phase 1: the zone appears on the rail
-    let n = sweetN(), d = null; while (n >= 3 && !(d = sweetDesign(n))) n--;
-    if (!d) { G.sweetNext = t + 3; return; }
+    const d = sweetDesign(); if (!d) { G.sweetNext = t + 3; return; }
     G.sweet = { phase: 'zone', t0: t, rx: d.cx, design: d, members: [], hole: null, held: 0, shots: [], onRail: false, lock: false, reveal: false, guide: null };
   }
   // the group's spot at the top has to be empty first (ordinary spawns already wait during the zone)
-  function sweetRoom(sw) { const d = sw.design, o0 = HOLE_Y - d.hole.y, bot = Math.max(d.hole.y + BH_R, ...d.shapes.map((o) => o.y + o.R)) + o0;
+  function sweetRoom(sw) { const d = sw.design, bot = Math.max(d.hole.y + BH_R, ...d.shapes.map((o) => o.y + o.R));
     return !G.stacks.some((s) => s.y - s.R < bot + 30); }
   function sweetSpawn(sw, t) {   // phase 2: the group arrives at the top, hole in view, then falls at normal speed
-    const d = sw.design, o0 = HOLE_Y - d.hole.y;
-    for (const o of d.shapes) { const st = gMake(o.x, o.y + o0, o.n, o.shape, o.need, o.R); st.group = sw; G.stacks.push(st); sw.members.push(st); }
+    const d = sw.design, o0 = 0;
+    for (const o of d.shapes) { const st = makeStack({ col: '#6D3BF8', sound: G.sound, dir: 'up' }); Object.assign(st, o, { gx: true, y: o.y + o0, need: 0, got: 0, role: 0 }); gSetChord(st); st.group = sw; G.stacks.push(st); sw.members.push(st); }
     const h = makeHole(d.hole.x, d.hole.y + o0, Math.round(2 * (3 + Math.min(5, G.groupsDone) + Math.random() * 2))); h.group = sw; G.stacks.push(h); sw.members.push(h); sw.hole = h;
     sw.phase = 'group'; G.groupsDone++;
   }
@@ -643,7 +649,8 @@
   }
   // clearing the black hole clears every shape below it
   function holeCleared(h, t) {
-    for (const s of G.stacks.filter((s) => s !== h && s.y > h.y)) gClear(s, t);
+    for (const s of G.stacks.filter((s) => s !== h && (s.y > h.y || (h.group && s.group === h.group)))) {
+      if (s.solid) { burst(s.x, s.y, s.col, t, 14); G.stacks = G.stacks.filter((x) => x !== s); s.cleared = true; } else gClear(s, t); }
   }
   // the black hole's pad: detuned saws through a soft low-pass, slow swell, long release. Same voice for the sucked-in blips.
   function padChord(notes, when, dur, peak) {
@@ -719,7 +726,7 @@
     G.zone = clamp(G.zone + ZONE_CREEP * dt, ZONE_MIN, ZONE_MAX); G.zoneShow += (G.zone - G.zoneShow) * Math.min(1, dt * 4);
     let inZone = 0;
     for (const s of G.stacks) {
-      s.d = s.bumper ? 0 : gDepth(s); if (s.d > 0) inZone++;
+      s.d = s.bumper || s.solid ? 0 : gDepth(s); if (s.d > 0) inZone++;
       const want = s.d > 0 && s.got === 0 && !T.muted && !s.bh;
       if (want && !s.drone) { droneStart(s, t); droned.add(s); }
       if (!want && s.drone) { droneStop(s, t); droned.delete(s); }
@@ -774,6 +781,7 @@
           let hit = false; for (const [P, Q] of st.segs) hit = bounceSeg(b, st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]) || hit;
           if (st.bh) { if (Math.hypot(b.x - st.x, b.y - st.y) < st.R * .85) { st.flash = t; gEnter(st, b, t); b.dead = true; break; } continue; }
           if (st.bumper) { if (hit) gHit(st, b, t); continue; }
+          if (st.solid) continue;   // cluster pieces: plain silent walls
           if (inPoly(st, b.x, b.y)) {                                                      // got in through the opening
             if (b.out === st && t - b.tout < .6) { b.inside = st; b.tin = t; } else gEnter(st, b, t);   // bobbing back in right away doesn't count twice
             break; } }
@@ -790,7 +798,7 @@
   // G.melt grows with how deep the lowest shape is and how many shapes are in the zone. It's computed from the same depths
   // that bend the pitch, every frame, so the visuals decay in step with the sound. A shape in the zone melts a bit more on top.
   function gMelt(dt) {
-    let maxD = 0, sum = 0, n = 0; for (const s of G.stacks) if (s.d > 0 && !s.bumper) { maxD = Math.max(maxD, s.d); sum += s.d; n++; }
+    let maxD = 0, sum = 0, n = 0; for (const s of G.stacks) if (s.d > 0 && !s.bumper && !s.solid) { maxD = Math.max(maxD, s.d); sum += s.d; n++; }
     const target = n ? clamp(maxD * .7 + (sum - maxD) * .35 + (n - 1) * .08, 0, 1) : 0;
     G.melt += (target - G.melt) * Math.min(1, dt * 5);
   }
@@ -818,6 +826,7 @@
     g.beginPath(); for (const [P, Q] of s.segs) meltLine(s, P, Q, t, a, true); g.stroke();
     if (a > .05) { g.lineWidth = 1.5; g.strokeStyle = rgba('#FFF4EA', .55 * a); g.shadowColor = '#FFF4EA'; g.shadowBlur = 10 * a; g.beginPath(); for (const [P, Q] of s.segs) meltLine(s, P, Q, t, a, true); g.stroke(); }
     g.shadowBlur = 0; g.lineCap = 'butt'; g.lineJoin = 'miter';
+    if (s.solid) return;   // cluster pieces: no count, no opening, no label
     // drips run off the lower corners, longer as the melt deepens
     if (a > .08) { const bots = s.verts.filter((p) => p[1] > s.R * .2);
       g.lineCap = 'round'; g.shadowColor = s.col; g.shadowBlur = 12;
@@ -914,7 +923,7 @@
     if (G.on) for (const st of G.stacks) {
       for (const [P, Q] of st.segs) walls.push([st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]]);
       if (st.bh) { const r = st.R * .8; goals.push({ seg: [st.x - r, st.y, st.x + r, st.y], s: st }, { seg: [st.x, st.y - r, st.x, st.y + r], s: st }); continue; }
-      if (st.bumper) continue; const ds = st.doorSeg; goals.push({ seg: [st.x + ds[0][0], st.y + ds[0][1], st.x + ds[1][0], st.y + ds[1][1]], s: st });
+      if (st.bumper || st.solid) continue; const ds = st.doorSeg; goals.push({ seg: [st.x + ds[0][0], st.y + ds[0][1], st.x + ds[1][0], st.y + ds[1][1]], s: st });
     } else for (const st of T.stacks) {
       const r = stackRect(st), side = doorSide(st), [d0, d1] = doorSpan(st, r), shut = full(st);
       const edges = { top: [r.x, r.y, r.x + r.w, r.y], bottom: [r.x, r.y + r.h, r.x + r.w, r.y + r.h], left: [r.x, r.y, r.x, r.y + r.h], right: [r.x + r.w, r.y, r.x + r.w, r.y + r.h] };

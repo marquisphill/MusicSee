@@ -136,11 +136,11 @@ Shapes cascade down from the top without end. Any that touch the cannon end the 
 - **Early stacks** need only 3 to 5 balls. They grow after the first few clears (`gNeed`).
 - **Escaping:** balls can fall back out of a shape's opening and land somewhere else. A ball that pops straight back into the same shape doesn't count twice, and a ball stuck inside fizzles out after 7 s.
 - **Fire rate:** a steady 1.5 balls/s (`G_RATE`). Every 3rd clear gives a 10 s boost at 6/s, and clearing a sweet spot gives 10 s at 10/s. ⚡ in the game bar counts the boost down.
-- **Sweet spots v3: the black hole (Phill's answers):**
-  - The purple rail zone shows first. Hold it for 4 s, or wait 6 s, and the group arrives at the top with the black hole already in view (once that space is empty), then falls at normal speed.
-  - Each group is one round **black hole** plus 2-4 ordinary shapes. The black hole has no walls: balls that touch it get sucked in. It needs about 2x a normal shape's balls. Two shield shapes sit under it, so from (almost) anywhere on the rail you can't hit it straight: you have to bank a shot in.
-  - While the cannon is locked in the zone, circles show every bank shot that lands in the black hole, off a side wall or off a group shape, re-solved live as the group falls. Near a circle the aim locks on (gold laser).
-  - Clearing the black hole clears every shape below it (+5 each) and gives 10 s of turbo fire.
+- **The black hole and its cluster (Phill, Dec 6):** there are no separate sweet-spot shape groups any more.
+  - The purple rail zone shows first. Hold it for 4 s, or wait 6 s, and a black hole arrives at the top, in view, then falls at normal speed.
+  - The black hole sits inside a ring of solid shapes (no openings, no count, silent walls) with only ONE way through: a gap facing sideways and a little down, so you can't hit it straight from the rail. The zone is placed where a bank shot can thread the gap.
+  - While the cannon is locked in the zone, circles show the bank shots (off a side wall or the cluster) that go through the gap into the hole, re-solved live as it falls. Near a circle the aim locks on (gold laser).
+  - When the hole has all its balls, every shape below it clears (+5 each) along with the whole cluster (the cluster pieces just burst, no points), and you get 10 s of turbo fire.
 - **Laser in game mode** now shows the path relative to the falling shapes, which is where balls actually land.
 - **Sustain** (🔊 pop-up): sets how long ball notes ring. At the lowest setting each new hit on a shape cuts off the last one, so there's no ringing over. Turn it up for overlapping, resonant notes (localStorage `bhd.toy.gsus`).
 - **Pacing:** 2 shapes on screen at first, plus 1 for every 6 clears, up to 5 (`gMaxOnScreen`). A new shape comes every 3.5 s, slowly getting faster. Ordinary shapes keep a wide gap between them; sweet-spot groups only sit close where a chain needs it.
