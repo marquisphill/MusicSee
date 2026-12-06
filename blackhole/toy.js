@@ -1,6 +1,5 @@
 // Arp Cannon · MusicSee v3 toy
-// A cannon rides an invisible rail along the bottom. Left thumb (left half of the screen): slide up/down to aim; it fires while that thumb is down.
-// Right thumb (right half): swipe left/right to slide the cannon along the rail.
+// A cannon rides an invisible rail along the bottom. One finger anywhere: slide sideways to move it, up/down to aim; in the toy it fires while held.
 // Chord stacks sit around the screen. Each ball that lands in a stack holds one of its notes (lowest free note first) for a few seconds.
 // Every stack runs an arpeggiator over the notes that are held right now, like FL Studio's channel arpeggiator:
 // direction Up / Down / Up-Down / Up-Down with doubled ends / Random, Time (1/8, 1/16, 1/32), Gate (note length) and Range (octaves).
@@ -229,8 +228,9 @@
     if (!ctx) return;
     const hit = G.on ? null : [...T.stacks].reverse().find((s) => inRect(stackRect(s), e.clientX, e.clientY, 10));
     if (hit && !drag) { drag = { id: e.pointerId, s: hit, ox: e.clientX - hit.x * W, oy: e.clientY - hit.y * H, sx: e.clientX, sy: e.clientY, moved: false }; cv.setPointerCapture(e.pointerId); return; }
-    if (e.clientX < W / 2) { if (!firing) { firing = { id: e.pointerId, ly: e.clientY }; cv.setPointerCapture(e.pointerId); } }
-    else if (!mover) { mover = { id: e.pointerId, lx: e.clientX }; cv.setPointerCapture(e.pointerId); }
+    // one finger does it all: slide sideways to move the cannon along the rail, up/down to aim (and, in the toy, it fires while held)
+    if (!firing) { firing = { id: e.pointerId, lx: e.clientX, ly: e.clientY }; cv.setPointerCapture(e.pointerId); }
+    else if (!mover) { mover = { id: e.pointerId, lx: e.clientX, ly: e.clientY }; cv.setPointerCapture(e.pointerId); }
   });
   cv.addEventListener('pointermove', (e) => {
     if (drag && drag.id === e.pointerId) {
@@ -238,14 +238,15 @@
       if (drag.moved) { drag.s.x = clamp((e.clientX - drag.ox) / W, .05, .95); drag.s.y = clamp((e.clientY - drag.oy) / H, .1, .95); }
     }
     // left thumb: slide up = swing the barrel to the right, slide down = to the left
-    if (firing && firing.id === e.pointerId) { setAimAng(aimAng - (e.clientY - firing.ly) * AIM_GAIN); firing.ly = e.clientY; }
-    // right thumb: the cannon follows your swipe along the rail
-    if (mover && mover.id === e.pointerId) { railX = clamp(railX + (e.clientX - mover.lx) / W, RAIL_PAD / W, 1 - RAIL_PAD / W); mover.lx = e.clientX; }
+    // (a second finger does the same, so two thumbs still work)
+    for (const f of [firing, mover]) if (f && f.id === e.pointerId) {
+      setAimAng(aimAng - (e.clientY - f.ly) * AIM_GAIN); railX = clamp(railX + (e.clientX - f.lx) / W, RAIL_PAD / W, 1 - RAIL_PAD / W); f.lx = e.clientX; f.ly = e.clientY; }
   });
   const up = (e) => {
     if (drag && drag.id === e.pointerId) { if (!drag.moved) select(drag.s); else save(); drag = null; }
-    if (firing && firing.id === e.pointerId) { firing = null; try { localStorage.setItem('bhd.toy.aim', aimAng); } catch (err) {} }
-    if (mover && mover.id === e.pointerId) { mover = null; try { localStorage.setItem('bhd.toy.rail', railX); } catch (err) {} }
+    if (firing && firing.id === e.pointerId) { firing = mover; mover = null; }
+    else if (mover && mover.id === e.pointerId) mover = null;
+    try { localStorage.setItem('bhd.toy.aim', aimAng); localStorage.setItem('bhd.toy.rail', railX); } catch (err) {}
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   // keyboard on a computer: ← → move, ↑ ↓ aim, space fires
@@ -323,7 +324,7 @@
     ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9; master.connect(ctx.destination);
     try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1500))]); } catch (e) {}
     await Promise.race([Promise.all([loadPluck(), loadSamples()]), new Promise((r) => setTimeout(r, 4000))]);
-    realign(); $('title').hidden = true; $('bar').hidden = false; toast('Left thumb: slide up/down to aim and fire. Right thumb: swipe to move.');
+    realign(); $('title').hidden = true; $('bar').hidden = false; toast('Hold to fire. Slide sideways to move, up and down to aim.');
   };
 
   // ======================================================================
