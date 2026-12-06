@@ -319,7 +319,7 @@
   // ---------- input: a small grip circle sits beside the hole, so your finger never covers the hole ----------
   // Phill's "point outward" arm (Dec 6), continuous version: the arm angle follows your thumb across the screen, no flip.
   //   thumb at the right side -> hole sticks out to the right; at the left side -> to the left
-  //   in between, the hole swings smoothly over the top of the thumb (straight up at dead centre), so it is never under your thumb
+  //   in between, it swings over the thumb in the top half (straight up at top centre) and under it in the bottom half (straight down at bottom centre)
   //   lower on screen the arm tilts down, higher it tilts up (up to 45 degrees at the sides)
   const GRIP_R = 22, ARM_TILT = Math.PI / 4, ARM_SPREAD = .7;   // the swing is complete by 70% of the way to each side
   let hand = 'right'; try { hand = localStorage.getItem('bhd.hand') || 'right'; } catch (e) {}
@@ -332,10 +332,12 @@
     let tx, ty; if (h.drag && !h.drag.pad && h.drag.fx != null) { tx = h.drag.fx; ty = h.drag.fy; }   // follow the thumb while dragging
     else { const sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z; if (h.armAng != null) return h.armAng; tx = sx; ty = sy; }
     const u = Math.max(-1, Math.min(1, (tx - W / 2) / (W / 2) / ARM_SPREAD)), k = Math.sin(u * Math.PI / 2);   // -1 left .. 0 centre .. 1 right
-    const tilt = ARM_TILT * Math.max(-1, Math.min(1, (ty - H / 2) / (H * .38)));                              // + = down
-    return -Math.PI / 2 + k * (Math.PI / 2 + tilt);   // right: tilt, centre: straight up, left: -PI - tilt
+    const v = Math.max(-1, Math.min(1, (ty - H / 2) / (H * .38)));                                            // -1 top .. 0 middle .. 1 bottom
+    // The hole points away from the middle of the screen: sides = out sideways (45 degrees at the corners),
+    // top centre = straight up, bottom centre = straight down. Top and bottom halves mirror each other.
+    return Math.atan2(v * Math.tan(ARM_TILT), k || 1e-6);
   }
-  function aimArm(h, dt) { const t = armTarget(h); if (h.armAng == null) h.armAng = t; h.armAng += (t - h.armAng) * Math.min(1, dt * 14); }
+  function aimArm(h, dt) { const t = armTarget(h); if (h.armAng == null) h.armAng = t; let d = t - h.armAng; d = Math.atan2(Math.sin(d), Math.cos(d)); h.armAng += d * Math.min(1, dt * 14); }
   // Offset from the hole's screen position to the grip's, in screen pixels (the thumb is opposite the way the hole points).
   function gripOffset(sx, sy, hh = S.hole) {
     const len = hh.r * cam.z + GRIP_R + 34, a = hh.armAng == null ? armTarget(hh) : hh.armAng;
