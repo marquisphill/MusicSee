@@ -200,7 +200,7 @@
     // once the second hole has appeared it stays for the rest of the game
     if (S.hole2) { const h2 = S.hole2; h2.r = h.r; h2.neon = h.neon; h2.drag = null; h2.born = clock(); h2.a = 1; }
     if (opts.center) { h.x = 0; h.y = 0; }
-    S.phase = 'build'; S.banner = { text: lv.name, sub: i === 0 ? (ctrl === 'pad' ? 'Drag anywhere to steer the black hole' : 'Hold the little circle and drag to move the black hole') : (opts.sub || 'Starts with one again'), t0: clock() };
+    S.phase = 'build'; S.banner = { text: lv.name, sub: i === 0 ? (ctrl === 'pad' ? 'Drag anywhere to steer the black hole' : 'Hold near the black hole and sweep to scoop up dots') : (opts.sub || 'Starts with one again'), t0: clock() };
     spawnWave(); hud();
   }
   function waveCount(w) { return w === 0 ? 1 : w * 2; }
@@ -343,19 +343,45 @@
     const len = hh.r * cam.z + GRIP_R + 34, a = hh.armAng == null ? armTarget(hh) : hh.armAng;
     return [-Math.cos(a) * len, -Math.sin(a) * len];
   }
-  function gripPos(h = S.hole) { const sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z, [ox, oy] = gripOffset(sx, sy, h); return [sx + ox, sy + oy]; }
+  function gripPos(h = S.hole) {
+    if (LEASH) { if (h.drag && !h.drag.pad && h.drag.fx != null) return [h.drag.fx, h.drag.fy];          // the grip is wherever your thumb is
+      const sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z; return [sx, sy + leashLen(h)]; }              // at rest it hangs below the hole
+    const sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z, [ox, oy] = gripOffset(sx, sy, h); return [sx + ox, sy + oy]; }
+  // ---------- leash steering (Claude's pick, Dec 6) ----------
+  // The hole hangs on a springy leash from your thumb. Hold still and it floats just above your thumb.
+  // Move and it swings out behind your movement, so sweeping curves scoop wide arcs; let go and it glides on a little.
+  const LEASH = true, LEASH_K = 210, LEASH_DAMP = 15, LEASH_REST = 12, LEASH_GLIDE = 3.5;
+  const leashLen = (h) => h.r * cam.z + GRIP_R + 45;
+  function leashStep(h, dt) {
+    const v = h.lv || (h.lv = { x: 0, y: 0 }), dragging = h.drag && !h.drag.pad && h.drag.fx != null;
+    if (!dragging && Math.hypot(v.x, v.y) < 4) { v.x = v.y = 0; return; }
+    let px = W / 2 + h.x * cam.z, py = H / 2 + h.y * cam.z;
+    for (let i = 0, n = 3, st = dt / n; i < n; i++) {
+      let ax, ay;
+      if (dragging) { const fx = h.drag.fx, fy = h.drag.fy, L = leashLen(h); let dx = px - fx, dy = py - fy, dist = Math.hypot(dx, dy); if (dist < 1) { dx = 0; dy = -1; dist = 1; }
+        const stretch = (dist - L) * LEASH_K; ax = -dx / dist * stretch - v.x * LEASH_DAMP + (fx - px) * LEASH_REST; ay = -dy / dist * stretch - v.y * LEASH_DAMP + (fy - L - py) * LEASH_REST; }
+      else { const k = Math.exp(-LEASH_GLIDE * st); v.x *= k; v.y *= k; ax = ay = 0; }
+      v.x += ax * st; v.y += ay * st; px += v.x * st; py += v.y * st;
+    }
+    const [wx, wy] = toWorld(px, py), { hx, hy } = bounds();
+    if (Math.abs(wx) > hx) v.x = 0; if (Math.abs(wy) > hy) v.y = 0;
+    h.x = Math.max(-hx, Math.min(hx, wx)); h.y = Math.max(-hy, Math.min(hy, wy));
+  }
   const allHoles = () => S.hole2 ? [S.hole, S.hole2] : [S.hole];
   // Trackpad steering (the ✥ button): put your thumb anywhere and the hole moves by how far you drag, a bit faster than the thumb.
   const PAD_GAIN = 1.6;
-  let ctrl = 'pad'; try { ctrl = localStorage.getItem('bhd.steer') || 'pad'; } catch (e) {}   // Phill picked trackpad as the default
-  function setCtrl(m) { ctrl = m; try { localStorage.setItem('bhd.steer', m); } catch (e) {}
-    $('ctrlBtn').textContent = m === 'pad' ? '✥' : '◎'; $('ctrlBtn').title = m === 'pad' ? 'Trackpad steering: drag anywhere (tap for grip)' : 'Grip steering (tap for trackpad)';
+  let ctrl = 'grip'; try { ctrl = localStorage.getItem('bhd.steer2') || 'grip'; } catch (e) {}   // leash is the default; trackpad via the button
+  function setCtrl(m) { ctrl = m; try { localStorage.setItem('bhd.steer2', m); } catch (e) {}
+    $('ctrlBtn').textContent = m === 'pad' ? '✥' : '◎'; $('ctrlBtn').title = m === 'pad' ? 'Trackpad steering: drag anywhere (tap for leash)' : 'Leash steering (tap for trackpad)';
     $('handBtn').hidden = true; }   // the arm picks its side by itself now
   cv.addEventListener('pointerdown', (e) => {
     if (!['build', 'dropwait', 'drop', 'clean'].includes(S.phase)) return;
     if (ctrl === 'pad') { const h = allHoles().find((hh) => !hh.drag); if (!h) return;
       h.drag = { id: e.pointerId, pad: true, lx: e.clientX, ly: e.clientY }; cv.setPointerCapture(e.pointerId); h.moved = true; return; }
     // two holes = two thumbs: each finger grabs the grip it lands on
+    if (LEASH) { const h = allHoles().find((hh) => { const sx = W / 2 + hh.x * cam.z, sy = H / 2 + hh.y * cam.z, [gx, gy] = gripPos(hh);
+        return !hh.drag && (Math.hypot(e.clientX - gx, e.clientY - gy) <= GRIP_R + 30 || Math.hypot(e.clientX - sx, e.clientY - sy) <= leashLen(hh) * 1.6); });
+      if (!h) return; h.drag = { id: e.pointerId, gx: 0, gy: 0, fx: e.clientX, fy: e.clientY }; cv.setPointerCapture(e.pointerId); h.moved = true; return; }
     const h = allHoles().find((hh) => !hh.drag && Math.hypot(e.clientX - gripPos(hh)[0], e.clientY - gripPos(hh)[1]) <= GRIP_R + 22); if (!h) return;
     const [gx, gy] = gripPos(h);
     h.drag = { id: e.pointerId, gx: e.clientX - gx, gy: e.clientY - gy }; cv.setPointerCapture(e.pointerId); h.moved = true;
@@ -368,6 +394,7 @@
     h.drag.fx = e.clientX - h.drag.gx; h.drag.fy = e.clientY - h.drag.gy; placeHole(h); });
   // The grip stays under the finger; the hole sits at the end of the arm (which keeps swinging as you move, see aimArm).
   function placeHole(h) {
+    if (LEASH) return;
     if (!h.drag || h.drag.pad || h.drag.fx == null) return;
     const [ox, oy] = gripOffset(0, 0, h), [wx, wy] = toWorld(h.drag.fx - ox, h.drag.fy - oy), { hx, hy } = bounds();
     h.x = Math.max(-hx, Math.min(hx, wx)); h.y = Math.max(-hy, Math.min(hy, wy)); }
@@ -463,7 +490,7 @@
     const holes = allHoles(), spots = S.spots;
     if (S.hole2) { const h2 = S.hole2; h2.x = Math.max(-hx, Math.min(hx, h2.x)); h2.y = Math.max(-hy, Math.min(hy, h2.y)); h2.flash = Math.max(0, h2.flash - dt * 3); }
     for (const sp of spots) moveSpot(sp, now, dt, hx, hy, vc);
-    for (const hh of holes) { aimArm(hh, dt); placeHole(hh); }
+    for (const hh of holes) { if (LEASH) leashStep(hh, dt); else { aimArm(hh, dt); placeHole(hh); } }
     for (const hh of holes) { hh.spotIdx = -1; if (canEat) spots.forEach((sp, i) => { if (Math.hypot(hh.x - sp.x, hh.y - sp.y) < sp.R * .22) hh.spotIdx = i; });
       hh.perfect = hh.spotIdx >= 0 ? Math.min(1, (hh.perfect || 0) + dt * 4) : Math.max(0, (hh.perfect || 0) - dt * 3); }
     const anyPerfect = holes.some((hh) => hh.spotIdx >= 0), double = holes.length > 1 && holes.every((hh) => hh.spotIdx >= 0);
@@ -617,7 +644,7 @@
   function drawGrip(now, pulse, h) {
     if (ctrl === 'pad') return;
     if (h.a <= .01 || !['build', 'dropwait', 'drop', 'clean'].includes(S.phase)) return;
-    const [gx, gy] = gripPos(h), sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z, held = !!h.drag, ux = (gx - sx) / Math.hypot(gx - sx, gy - sy), uy = (gy - sy) / Math.hypot(gx - sx, gy - sy);
+    const [gx, gy] = gripPos(h), sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z, held = !!h.drag, gl = Math.hypot(gx - sx, gy - sy) || 1, ux = (gx - sx) / gl, uy = (gy - sy) / gl;
     g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'lighter';
     const c1 = holeCol(h), c2 = h.neon ? P.blue : P.violet;
     g.setLineDash([3, 5]); g.lineWidth = 1.5; g.strokeStyle = rgba(c1, .55 * h.a); g.beginPath(); g.moveTo(sx + ux * h.r * cam.z * 1.15, sy + uy * h.r * cam.z * 1.15); g.lineTo(gx - ux * GRIP_R, gy - uy * GRIP_R); g.stroke(); g.setLineDash([]);

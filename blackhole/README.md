@@ -86,9 +86,11 @@ The files are placeholder plucks. Replace one with your own sound, recorded at t
 
 ## Steering modes (both versions)
 
-The small button beside R/L switches how you steer:
+The small button beside the mute button switches how you steer:
 
-- **✥ Trackpad** (default, Phill's pick): put your thumb anywhere on the screen and the hole moves by how far you drag, 1.6× your thumb's movement (`PAD_GAIN` in game.js), like a laptop trackpad. Nothing covers the hole and every direction is equally easy to reach. The R/L button hides in this mode.
-- **◎ Grip:** a grip circle under your thumb with the hole on an arm. The arm's angle follows your thumb smoothly across the screen: at the right side the hole sticks out right, at the left side left, and in between it swings over the thumb in the top half (straight up at top centre) and under it in the bottom half (straight down at bottom centre). Lower on screen it tilts down, higher it tilts up (up to 45°). The swing completes by 70% of the way to each side (`ARM_SPREAD`). No R/L setting is needed.
+- **◎ Leash** (default, Claude's pick): the hole hangs on a springy leash from your thumb. Touch near the hole (or its grip circle) and hold: the hole floats just above your thumb. Move and it swings out behind your movement, so sweeping curves scoop wide arcs, and when you let go it glides on a little. Tunables: `LEASH_K` (spring), `LEASH_DAMP`, `LEASH_REST` (how strongly it returns above the thumb), `LEASH_GLIDE`, `leashLen`.
+- **✥ Trackpad:** put your thumb anywhere on the screen and the hole moves by how far you drag, 1.6× your thumb's movement (`PAD_GAIN`).
+
+The older arm rules (rip-state swing, outward-pointing arm) are still in game.js behind `LEASH = false`.
 
 The choice is remembered on the device.
