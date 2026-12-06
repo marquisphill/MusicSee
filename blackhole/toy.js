@@ -365,7 +365,7 @@
   const SHAPES = [['triangle', 3], ['square', 4], ['pentagon', 5], ['hexagon', 6], ['circle', 22]];
   const G_DOOR = 40, G_HOLD = 2.5, CANNON_R = 26;
   const gFall = () => 16 * (1 + .11 * G.cleared);                          // px per second
-  const gFireRate = () => Math.min(14, 2.5 + .09 * G.landed);              // balls per second
+  const gFireRate = () => Math.min(12, .8 + .035 * G.landed);              // balls per second: starts slow (Phill: aim matters early), speeds up as you land balls
   const gMaxOnScreen = () => Math.min(6, 3 + Math.floor(G.cleared / 4));
   // a regular polygon with a flat bottom edge, and its walls with a gap (the opening) cut out of the bottom
   function makeShape(n, R) {
@@ -411,7 +411,7 @@
     st.next = 0; G.stacks.push(st); return true;
   }
   function gStart() {
-    G.on = true; G.over = false; G.stacks = []; G.cleared = 0; G.landed = 0; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; dronesStopAll(); $('gChord').textContent = GPROG[0].name;
+    G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; dronesStopAll(); $('gChord').textContent = GPROG[0].name;
     T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true;
     for (const yy of [.14, .3, .46]) gSpawn(yy * H);
     $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in every shape. Don’t let one touch the cannon!');
@@ -498,7 +498,7 @@
     const c = cannon(), fall = gFall() * dt;
     // the cannon fires by itself
     fireAcc += dt * gFireRate();
-    while (fireAcc >= 1) { fireAcc--; const sp = (Math.random() - .5) * .08, ax = aim.x * Math.cos(sp) - aim.y * Math.sin(sp), ay = aim.x * Math.sin(sp) + aim.y * Math.cos(sp);
+    while (fireAcc >= 1) { fireAcc--; const sp = (Math.random() - .5) * .03, ax = aim.x * Math.cos(sp) - aim.y * Math.sin(sp), ay = aim.x * Math.sin(sp) + aim.y * Math.cos(sp);
       if (T.balls.length < 600) T.balls.push({ x: c.x + ax * 40, y: c.y + ay * 40, vx: ax * BALL_SPEED, vy: ay * BALL_SPEED, t0: t }); }
     // shapes cascade down; off the bottom = gone; touching the cannon = game over
     for (const st of G.stacks) st.y += fall;
