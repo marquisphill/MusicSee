@@ -1,8 +1,8 @@
-import { Analyzer, F_MIN, F_MAX } from './audio.js?v=8';
-import { GROUPS, PARAMS, PRESETS, defaults, isLookParam } from './params.js?v=8';
-import { Stage } from './scene.js?v=8';
-import { Timeline } from './timeline.js?v=8';
-import * as Exp from './export.js?v=8';
+import { Analyzer, F_MIN, F_MAX } from './audio.js?v=9';
+import { GROUPS, PARAMS, PRESETS, defaults, isLookParam } from './params.js?v=9';
+import { Stage } from './scene.js?v=9';
+import { Timeline } from './timeline.js?v=9';
+import * as Exp from './export.js?v=9';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -48,7 +48,11 @@ function play() {
   src.buffer = state.song.buffer;
   src.connect(gainNode);
   src.start(0, state.offset);
-  src.onended = () => { if (state.source === src && state.playing) { pause(); } };
+  src.onended = () => {
+    if (state.source !== src || !state.playing) return;
+    pause();
+    if (state.loop) { state.offset = 0; play(); }
+  };
   state.source = src;
   state.startedAt = ctx.currentTime;
   state.playing = true;
@@ -193,9 +197,10 @@ function frame(ts) {
   frameN++;
   $('#time').textContent = `${fmt(t, true)} / ${fmt(duration())}`;
   drawMeters();
+  if (ui.built) drawHz();
   drawTimeline(t);
   if (frameN % 5 === 0) syncControls();
-  if (frameN % 15 === 0) { updateEditing(); if (SECTIONS.length) updateChipDots(); }
+  if (frameN % 15 === 0) { updateEditing(); if (ui.built) updateChipDots(); }
 }
 
 // ---------------- controls panel ----------------
@@ -234,7 +239,7 @@ function buildControls() {
 }
 function buildControl(p) {
   const row = document.createElement('div');
-  row.className = 'ctl';
+  row.className = 'ctl t-' + p.type;
   row.dataset.id = p.id;
   const lab = document.createElement('label');
   lab.innerHTML = `<span>${p.label}</span><i class="auto" title="Has recorded moves. Right-click to clear."></i>`;
@@ -616,7 +621,7 @@ let saveTimer = null;
 function projectData() {
   return {
     app: 'musicsee-visualizer', v: 1, song: state.song ? state.song.name : null,
-    base: state.base, timeline: state.tl.toJSON(), aspect: state.aspect,
+    base: state.base, timeline: state.tl.toJSON(), aspect: state.aspect, paint: stage.getPaint(),
     inPt: state.inPt, outPt: state.outPt, export: exportSettings(),
   };
 }
@@ -634,6 +639,7 @@ function applyProject(o) {
   state.tl.load(o.timeline);
   for (const m of state.tl.markers) for (const id in PARAMS) if (isLookParam(id) && m.look[id] === undefined) m.look[id] = state.base[id];
   state.inPt = o.inPt ?? null; state.outPt = o.outPt ?? null;
+  stage.setPaint(o.paint || {});
   if (o.aspect) setAspect(o.aspect, false);
   if (o.export) loadExportSettings(o.export);
   state.override = {};
@@ -962,83 +968,348 @@ function toast(msg) {
 }
 window.addEventListener('beforeunload', saveNow);
 
-// ---------------- phone layout: full-screen visual, floating object buttons, thumb HUD ----------------
+// ---------------- phone layout ----------------
+// Three things on screen, in this order: 1) Add / Hide objects  2) a button per visible object  3) the selected object's controls.
+// Shared controls (move, size, spin, reacts to, colours, glow, opacity) always sit in the same place on the left; the object's own controls go on the right.
 const mobileMQ = window.matchMedia('(max-width: 900px), (pointer: coarse)');
 const startedMobile = mobileMQ.matches;
-const ui = { active: [], hidden: false, drag: null };
-try { const u = JSON.parse(localStorage.getItem(LS + 'ui') || '{}'); ui.active = u.active || ['image']; ui.drag = u.drag || null; } catch { ui.active = ['image']; }
-const saveUi = () => { try { localStorage.setItem(LS + 'ui', JSON.stringify({ active: ui.active, drag: ui.drag })); } catch {} };
+const ui = { sel: null, hidden: false, built: false, sheet: null, sig: '' };
 
-let SECTIONS = [];
-function buildSections() {
-  const songBox = document.createElement('div');
-  songBox.className = 'songbox';
-  songBox.append($('#top'), $('#hudColors'), $('#editing'));
-  const park = document.createElement('div');
-  park.id = 'parking'; park.hidden = true;
-  document.body.appendChild(park);
-  park.appendChild(songBox);
-  SECTIONS = [
-    ...GROUPS.filter((g) => !g.hidden).map((g) => ({ id: g.id, short: g.short || g.title, group: g })),
-    { id: 'presets', short: 'Presets', el: $('.presetbox') },
-    { id: 'timeline', short: 'Timeline', el: $('#tab-timeline') },
-    { id: 'export', short: 'Export', el: $('#tab-export') },
-    { id: 'song', short: 'Song & colours', el: songBox },
-    { id: 'help', short: 'Help', el: $('#tab-help') },
-  ];
-}
-function buildChips() {
+const OBJECTS = GROUPS.filter((g) => g.move);
+const onIdOf = (g) => (g.params.find((p) => p.id.endsWith('On')) || {}).id;
+const isVisible = (g) => !!state.eff[onIdOf(g)];
+const OBJ_INFO = {
+  core: 'A 3D shape that warps with the sound',
+  bars: 'Frequency bars in a line, ring or spiral',
+  tunnel: 'A tunnel you fly through',
+  particles: 'A cloud of glowing dots',
+  terrain: 'A landscape that rolls with the music',
+  scope: 'The waveform as a ring or line',
+  image: 'Your picture, flat or as a 3D copy',
+  title: 'Song title and artist name',
+};
+const SLOT_NAMES = ['Move ↔', 'Move ↕', 'Size', 'Spin', 'Hears', 'Colour', 'Colour 2', 'Glow', 'Opacity'];
+const COMMON = {
+  core: ['coreMX', 'coreMY', 'coreSize', 'coreSpin', 'HZ', 'coreColA', 'coreColB', 'coreGlow', null],
+  bars: ['barsMX', 'barsMY', 'barsRadius', 'barsSpin', 'HZ', 'barsColA', 'barsColB', 'barsGlow', null],
+  tunnel: ['tunMX', 'tunMY', 'tunRadius', 'tunSpin', 'HZ', 'tunColA', 'tunColB', 'tunGlow', null],
+  particles: ['partMX', 'partMY', 'partSpread', 'partSwirl', 'HZ', 'partColA', 'partColB', 'partGlow', null],
+  terrain: ['terMX', 'terMY', 'terWidth', null, 'HZ', 'terColA', 'terColB', 'terGlow', null],
+  scope: ['scopeMX', 'scopeMY', 'scopeRadius', 'scopeSpin', 'HZ', 'scopeCol', null, 'scopeGlow', null],
+  image: ['imgMX', 'imgMY', 'imgSize', 'imgSpin', 'HZ', null, null, 'objGlow', 'imgOpacity'],
+  title: ['titleMX', 'titleMY', 'titleSize', null, null, 'titleCol', null, null, 'titleOpacity'],
+};
+const g$ = (id) => GROUPS.find((g) => g.id === id);
+const TOOLS = [
+  { id: 'sound', short: 'Master sound', icon: '〰', tip: 'Master frequency range, sensitivity, beat', group: g$('sound') },
+  { id: 'camera', short: 'Camera', icon: '◎', tip: 'Distance, orbit, shake, roll', group: g$('camera') },
+  { id: 'fx', short: 'Colour & FX', icon: '✺', tip: 'Background, bloom, trails, hue, flash', group: g$('fx') },
+  { id: 'presets', short: 'Presets', icon: '★', tip: 'Start from a ready-made look' },
+  { id: 'timeline', short: 'Timeline & moves', icon: '⏱', tip: 'Looks, REC MOVES, flash and strobe pads' },
+  { id: 'export', short: 'Video shape & export', icon: '⤓', tip: '16:9, 9:16, 1:1 and video files' },
+  { id: 'hudtext', short: 'HUD text colour', icon: 'Aa', tip: 'Colour of this text' },
+  { id: 'help', short: 'Help', icon: '?', tip: 'How it all works' },
+];
+const isTool = (id) => TOOLS.some((t) => t.id === id);
+
+const mk = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const btn = (cls, html, fn, title) => { const b = mk('button', cls, html); if (title) b.title = title; b.addEventListener('click', fn); return b; };
+
+function buildMobile() {
+  const park = mk('div'); park.id = 'parking'; park.hidden = true; document.body.appendChild(park);
+  const [hearG, hitG, tlG] = $$('#pads .padgroup');
+  ui.pieces = { hearG, hitG, tlG, tlWrap: $('#tlWrap'), editing: $('#editing') };
+  park.append($('#top'), $('#transport'));
+
+  // top bar
   const bar = $('#chips');
   bar.innerHTML = '';
-  for (const sec of SECTIONS) {
-    const b = document.createElement('button');
-    b.className = 'chip';
-    b.dataset.id = sec.id;
-    b.innerHTML = `<i class="dot"></i><span>${sec.short}</span>`;
-    b.addEventListener('click', () => toggleSection(sec.id));
-    bar.appendChild(b);
-    sec.chip = b;
-  }
+  const add = btn('chip addchip', '<b>＋</b> Add / Hide', () => openSheet('add'), 'Choose which objects are on screen');
+  add.id = 'addBtn';
+  const objs = mk('div'); objs.id = 'objChips';
+  const tools = mk('div'); tools.id = 'topTools';
+  const songB = btn('chip icon', '♪', () => openSheet('song'), 'Song: add, replace, play again');
+  songB.id = 'songBtn';
+  const play = $('#playBtn'); play.className = 'chip icon playchip';
+  const toolB = btn('chip icon', '⚙', () => openSheet('tools'), 'Sound, camera, colours, timeline, export');
+  toolB.id = 'toolsBtn';
+  const master = btn('chip icon', '〰', () => select('sound'), 'Master frequency control for every object');
+  master.id = 'masterBtn';
+  const hide = $('#hudHideBtn'); hide.className = 'chip icon'; hide.innerHTML = '👁'; hide.title = 'Hide HUD: only the visual';
+  tools.append(master, songB, play, toolB, hide);
+  bar.append(add, tools, objs);
+
+  // pop-up sheet
+  const sheet = mk('div'); sheet.id = 'sheet';
+  sheet.innerHTML = '<div id="sheetBox"><div id="sheetHead"><b id="sheetTitle"></b><button id="sheetClose" class="btn small ghost">✕</button></div><div id="sheetBody"></div></div>';
+  document.body.appendChild(sheet);
+  sheet.addEventListener('click', (e) => { if (e.target === sheet) closeSheet(); });
+  $('#sheetClose').addEventListener('click', () => closeSheet());
+
+  // song pop-up content, built once
+  const song = mk('div', 'songsheet'); song.id = 'songSheet';
+  const name = $('#songName');
+  const fileLab = $('#fileIn').parentElement; fileLab.className = 'btn primary big1'; fileLab.lastChild.textContent = '＋ Add / replace song';
+  const demo = $('#demoBtn'); demo.textContent = 'Demo song';
+  const restart = $('#restartBtn'); restart.className = 'btn big1'; restart.innerHTML = '⏮ Play again from the start';
+  const loop = btn('btn big1', '🔁 Repeat song: off', () => { state.loop = !state.loop; syncLoop(); toast(state.loop ? 'The song will loop.' : 'Repeat off.'); });
+  loop.id = 'loopBtn';
+  const timeRow = mk('div', 'row'); timeRow.append($('#time'), $('#meters'));
+  const projRow = mk('div', 'row'); projRow.append($('#saveProj'), $('#openProj').parentElement);
+  const r1 = mk('div', 'row'); r1.append(fileLab, demo);
+  song.append(name, r1, restart, loop, timeRow, mk('p', 'hint', 'Projects keep every look and move for this song.'), projRow);
+  park.appendChild(song);
+  restart.addEventListener('click', () => closeSheet());
+
+  ui.built = true;
+  updateTopBar(true);
 }
-function toggleSection(id, force) {
-  const on = force ?? !ui.active.includes(id);
-  ui.active = ui.active.filter((x) => x !== id);
-  if (on) ui.active.push(id);
-  const g = GROUPS.find((x) => x.id === id);
-  if (on && g && g.move) { ui.drag = id; toast(`Drag on the visual to move ${g.short}. Pinch to resize.`); }
-  saveUi();
+function syncLoop() {
+  const b = $('#loopBtn');
+  if (b) { b.innerHTML = `🔁 Repeat song: ${state.loop ? 'on' : 'off'}`; b.classList.toggle('on', !!state.loop); }
+}
+
+function openSheet(kind) {
+  const body = $('#sheetBody');
+  closeSheet(true);
+  ui.sheet = kind;
+  const title = $('#sheetTitle');
+  if (kind === 'song') {
+    title.textContent = 'Song';
+    body.appendChild($('#songSheet'));
+  } else if (kind === 'add') {
+    title.textContent = 'Add or hide objects';
+    const p = mk('p', 'hint', 'Tap to put an object on screen or take it off. Objects on screen get a button at the top; tap that button for its controls.');
+    const grid = mk('div', 'tiles');
+    for (const g of OBJECTS) {
+      const t = mk('button', 'tile');
+      const paint = () => {
+        const on = isVisible(g);
+        t.classList.toggle('on', on);
+        t.innerHTML = `<b>${g.short}</b><small>${OBJ_INFO[g.id] || ''}</small><span class="state">${on ? '● On screen' : '○ Hidden'}</span>`;
+      };
+      paint();
+      t.addEventListener('click', () => {
+        const on = !isVisible(g);
+        setObjectVisible(g, on);
+        if (on) ui.sel = g.id;
+        paint();
+        renderHud();
+      });
+      grid.appendChild(t);
+    }
+    const done = btn('btn primary big1', 'Done', () => closeSheet());
+    body.append(p, grid, done);
+  } else if (kind === 'tools') {
+    title.textContent = 'Scene and tools';
+    const list = mk('div', 'tiles');
+    for (const t of TOOLS) {
+      const b = btn('tile' + (ui.sel === t.id ? ' on' : ''), `<b>${t.icon} ${t.short}</b><small>${t.tip}</small>`, () => { select(t.id); closeSheet(); });
+      list.appendChild(b);
+    }
+    list.appendChild(btn('tile', '<b>⛶ Full screen</b><small>Hide the phone\'s own bars</small>', () => { closeSheet(); $('#fsBtn').click(); }));
+    body.appendChild(list);
+  }
+  $('#sheet').classList.add('open');
+}
+function closeSheet(keepOpen) {
+  const body = $('#sheetBody');
+  if (!body) return;
+  const ss = $('#songSheet');
+  if (ss && ss.parentElement === body) $('#parking').appendChild(ss);
+  body.replaceChildren();
+  if (!keepOpen) { $('#sheet').classList.remove('open'); ui.sheet = null; }
+}
+
+function setObjectVisible(g, on) {
+  setParam(onIdOf(g), on);
+  computeEff(now());
+  syncControls(true);
+  if (!on && ui.sel === g.id) ui.sel = null;
+  updateTopBar(true);
+}
+
+function select(id) {
+  ui.sel = ui.sel === id ? null : id;
+  const g = OBJECTS.find((x) => x.id === ui.sel);
+  if (g) toast(`${g.short}: drag on the visual to move it, pinch to resize.`);
+  updateTopBar(true);
   renderHud();
 }
-function sectionHead(sec, cont) {
-  const h = document.createElement('div');
-  h.className = 'sechead';
-  const t = document.createElement('b');
-  t.textContent = cont ? `${sec.short} ›` : sec.short;
-  h.appendChild(t);
-  if (!cont && sec.group) {
-    const g = sec.group;
-    if (g.move || ['camera', 'fx', 'particles'].includes(g.id)) {
-      const rc = document.createElement('button');
-      rc.className = 'btn small'; rc.textContent = '⌖ Recenter';
-      rc.title = 'Put it back in the middle and line its spin up again';
-      rc.addEventListener('click', () => recenter(g));
-      h.appendChild(rc);
-    }
-    const rs = document.createElement('button');
-    rs.className = 'btn small ghost'; rs.textContent = '↺ Reset all';
-    rs.title = 'Every control in this section back to its default';
-    rs.addEventListener('click', () => resetGroup(g));
-    h.appendChild(rs);
+
+function updateTopBar(force) {
+  if (!ui.built) return;
+  const vis = OBJECTS.filter(isVisible);
+  const sig = vis.map((g) => g.id).join(',') + '|' + ui.sel;
+  if (!force && sig === ui.sig) return;
+  ui.sig = sig;
+  const box = $('#objChips');
+  box.replaceChildren();
+  for (const g of vis) {
+    const c = btn('chip obj' + (ui.sel === g.id ? ' on' : ''), `<span>${g.short}</span>`, () => select(g.id), `Show ${g.short} controls`);
+    box.appendChild(c);
   }
-  if (!cont) {
-    const x = document.createElement('button');
-    x.className = 'btn small ghost close'; x.textContent = '✕';
-    x.title = 'Hide these controls';
-    x.addEventListener('click', () => toggleSection(sec.id, false));
-    h.appendChild(x);
-  }
-  return h;
+  if (!vis.length) box.appendChild(mk('span', 'nochips', 'Nothing on screen. Tap ＋ Add.'));
+  $('#toolsBtn').classList.toggle('on', isTool(ui.sel) && ui.sel !== 'sound');
+  $('#masterBtn').classList.toggle('on', ui.sel === 'sound');
 }
+
+// "Hears" bar: slide a finger across the spectrum to pick the frequencies an object reacts to
+const HZ_MIN = 20, HZ_MAX = 16000;
+const hzU = (f) => Math.log(f / HZ_MIN) / Math.log(HZ_MAX / HZ_MIN);
+const hzF = (u) => HZ_MIN * Math.pow(HZ_MAX / HZ_MIN, Math.max(0, Math.min(1, u)));
+const fmtHz = (f) => (f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 0 : 1) + 'k' : Math.round(f)) + ' Hz';
+const hzName = (lo, hi) => {
+  if (hzU(lo) < 0.01 && hzU(hi) > 0.99) return 'everything';
+  const c = Math.sqrt(lo * hi);
+  return c < 60 ? 'sub' : c < 250 ? 'bass' : c < 500 ? 'low mids' : c < 2000 ? 'mids' : c < 6000 ? 'high mids' : 'air / hats';
+};
+const hzBars = {};
+function rangeBar(g, master) {
+  const pre = master ? 'master' : g.move;
+  if (hzBars[pre]) return hzBars[pre].row;
+  const loId = master ? 'focusLo' : pre + 'FLo', hiId = master ? 'focusHi' : pre + 'FHi';
+  const row = mk('div', 'ctl hz slot' + (master ? ' master' : ''));
+  row.innerHTML = `<label><span>${master ? 'Master: every object hears' : 'Hears'}</span><output></output><button class="rst" title="Hear everything again">↺</button></label>`;
+  const cv = mk('canvas', 'hzbar');
+  row.appendChild(cv);
+  const out = row.querySelector('output');
+  row.querySelector('.rst').addEventListener('click', () => { setParam(loId, HZ_MIN); setParam(hiId, HZ_MAX); syncControls(true); });
+  let drag = null;
+  cv.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    try { cv.setPointerCapture(e.pointerId); } catch {}
+    const r = cv.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const lx = hzU(state.eff[loId]) * r.width, hx = hzU(state.eff[hiId]) * r.width;
+    const edge = 22;
+    let mode;
+    if (x > lx + edge && x < hx - edge) mode = 'slide';
+    else mode = Math.abs(x - lx) <= Math.abs(x - hx) ? 'lo' : 'hi';
+    if (Math.abs(lx - hx) < 4) mode = x < lx ? 'lo' : 'hi';
+    drag = { mode, x0: x, ulo: hzU(state.eff[loId]), uhi: hzU(state.eff[hiId]), w: r.width, left: r.left };
+    state.touched.add(loId); state.touched.add(hiId);
+    move(e);
+  });
+  const move = (e) => {
+    if (!drag) return;
+    const u = (e.clientX - drag.left) / drag.w;
+    const gap = 0.02;
+    let ulo = drag.ulo, uhi = drag.uhi;
+    if (drag.mode === 'lo') ulo = Math.min(u, uhi - gap);
+    else if (drag.mode === 'hi') uhi = Math.max(u, ulo + gap);
+    else {
+      const d = (e.clientX - drag.left - drag.x0) / drag.w, span = uhi - ulo;
+      ulo = Math.max(0, Math.min(1 - span, drag.ulo + d)); uhi = ulo + span;
+    }
+    setParam(loId, hzF(Math.max(0, ulo))); setParam(hiId, hzF(Math.min(1, uhi)));
+  };
+  cv.addEventListener('pointermove', move);
+  const end = () => { drag = null; state.touched.delete(loId); state.touched.delete(hiId); };
+  cv.addEventListener('pointerup', end);
+  cv.addEventListener('pointercancel', end);
+  hzBars[pre] = { row, cv, out, loId, hiId, master };
+  return row;
+}
+function drawHz() {
+  const a = state.analyzer;
+  for (const pre in hzBars) {
+    const h = hzBars[pre];
+    if (!h.row.isConnected) continue;
+    const cv = h.cv, dpr = Math.min(2, window.devicePixelRatio || 1);
+    const W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+    if (!W || !H) continue;
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    const c = cv.getContext('2d');
+    const lo = state.eff[h.loId], hi = state.eff[h.hiId];
+    const xl = hzU(lo) * W, xh = hzU(hi) * W;
+    c.clearRect(0, 0, W, H);
+    c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(0, 0, W, H);
+    const n = 64, bw = W / n;
+    for (let i = 0; i < n; i++) {
+      const u = (i + 0.5) / n, x = i * bw;
+      let v = 0;
+      if (a && h.master && a._tmp) v = a._tmp[Math.round(u * (a._tmp.length - 1))];
+      else if (a) v = a.sample(u);
+      const inside = x + bw / 2 >= xl && x + bw / 2 <= xh;
+      c.fillStyle = inside ? `hsl(${300 - u * 120},100%,62%)` : 'rgba(255,255,255,.18)';
+      const bh = Math.max(2 * dpr, v * (H - 6 * dpr));
+      c.fillRect(x + 1, H - bh, bw - 2, bh);
+    }
+    c.fillStyle = 'rgba(255,255,255,.12)'; c.fillRect(xl, 0, xh - xl, H);
+    for (const x of [xl, xh]) {
+      c.fillStyle = '#fff'; c.fillRect(x - 2 * dpr, 0, 4 * dpr, H);
+      c.beginPath(); c.arc(x, H / 2, 9 * dpr, 0, Math.PI * 2); c.fill();
+    }
+    h.out.textContent = `${fmtHz(lo)}–${fmtHz(hi)} · ${hzName(lo, hi)}`;
+  }
+}
+
+// ---------------- paint: colour an object's points with a finger ----------------
+const PAINTABLE = ['core', 'particles', 'image'];
+const PAINT_COLS = ['#ffffff', '#ff2bd6', '#00e5ff', '#b6ff5c', '#ffd34d', '#ff7a2b', '#ff3b4e', '#7b5bff', '#000000'];
+let paintPrefs = { col: '#ff2bd6', size: 36 };
+try { paintPrefs = { ...paintPrefs, ...JSON.parse(localStorage.getItem(LS + 'paint') || '{}') }; } catch {}
+function buildPaintBar() {
+  const bar = mk('div'); bar.id = 'paintBar';
+  const sw = mk('div', 'pswatches');
+  for (const c of PAINT_COLS) {
+    const b = btn('psw', '', () => setPaintCol(c), c);
+    b.style.setProperty('--c', c); b.dataset.c = c;
+    sw.appendChild(b);
+  }
+  sw.appendChild(mk('label', 'psw custom', '<input type="color" id="paintColIn"><span>+</span>'));
+  const row = mk('div', 'prow');
+  const er = btn('btn small', '⌫ Eraser', () => { ui.paint.erase = !ui.paint.erase; paintUi(); });
+  er.id = 'paintErase';
+  const size = mk('label', 'psize', '<span>Brush</span><input type="range" id="paintSize" min="8" max="120" step="1">');
+  const clear = btn('btn small ghost', 'Clear paint', () => { stage.clearPaint(ui.paint.id); scheduleSave(); toast('Paint cleared.'); });
+  const done = btn('btn small primary', 'Done', () => stopPaint());
+  row.append(size, er, clear, done);
+  const hint = mk('div', 'phint'); hint.id = 'paintHint';
+  bar.append(hint, sw, row);
+  document.body.appendChild(bar);
+  const ring = mk('div'); ring.id = 'brushRing'; document.body.appendChild(ring);
+  $('#paintColIn').addEventListener('input', (e) => setPaintCol(e.target.value));
+  $('#paintSize').addEventListener('input', (e) => { paintPrefs.size = +e.target.value; savePaintPrefs(); });
+}
+const savePaintPrefs = () => { try { localStorage.setItem(LS + 'paint', JSON.stringify(paintPrefs)); } catch {} };
+function setPaintCol(c) { paintPrefs.col = c; if (ui.paint) ui.paint.erase = false; savePaintPrefs(); paintUi(); }
+function paintUi() {
+  if (!ui.paint) return;
+  $$('#paintBar .psw[data-c]').forEach((b) => b.classList.toggle('on', !ui.paint.erase && b.dataset.c === paintPrefs.col));
+  $('#paintColIn').value = paintPrefs.col;
+  $('#paintSize').value = paintPrefs.size;
+  $('#paintErase').classList.toggle('on', ui.paint.erase);
+  const g = OBJECTS.find((x) => x.id === ui.paint.id);
+  $('#paintHint').textContent = ui.paint.erase ? `Rub over ${g.short} to take paint off` : `Painting ${g.short}: drag your finger over it`;
+}
+function startPaint(g) {
+  if (!document.getElementById('paintBar')) buildPaintBar();
+  if (g.id === 'image' && state.eff.imgStyle === 'flat') { setParam('imgStyle', 'particles'); syncControls(true); toast('Picture switched to its 3D copy so it can be painted.'); }
+  ui.paint = { id: g.id, erase: false };
+  document.body.classList.add('painting');
+  paintUi();
+}
+function stopPaint() {
+  ui.paint = null;
+  document.body.classList.remove('painting');
+  $('#brushRing').style.display = 'none';
+  scheduleSave();
+}
+function paintStroke(e) {
+  const r = canvas.getBoundingClientRect();
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  const ring = $('#brushRing');
+  const rad = paintPrefs.size / 2;
+  ring.style.display = 'block';
+  ring.style.width = ring.style.height = paintPrefs.size + 'px';
+  ring.style.left = e.clientX - rad + 'px'; ring.style.top = e.clientY - rad + 'px';
+  const hex = ui.paint.erase ? null : parseInt(paintPrefs.col.slice(1), 16);
+  const hits = stage.paintAt(ui.paint.id, x, y, rad, r.width, r.height, hex);
+  if (hits < 0 && !ui.paint.warned) { ui.paint.warned = true; toast('Turn this object on to paint it.'); }
+}
+
 function recenter(g) {
   if (g.move) { setParam(g.move + 'MX', 0); setParam(g.move + 'MY', 0); }
   stage.resetSpin(g.id);
@@ -1046,85 +1317,113 @@ function recenter(g) {
   toast(`${g.short || g.title} recentred.`);
 }
 function resetGroup(g) {
-  for (const p of g.params) if (p.type !== 'image' && p.type !== 'text') setParam(p.id, p.def);
+  for (const p of g.params) if (p.type !== 'image' && p.type !== 'text' && !p.id.endsWith('On')) setParam(p.id, p.def);
   stage.resetSpin(g.id);
   syncControls(true);
   toast(`${g.short || g.title} reset.`);
 }
 
+function head(title, sub, buttons) {
+  const h = mk('div', 'sechead');
+  h.appendChild(mk('b', '', title + (sub ? ` <small>${sub}</small>` : '')));
+  for (const b of buttons) h.appendChild(b);
+  return h;
+}
+const closeBtn = () => btn('btn small ghost close', '✕', () => select(ui.sel), 'Close these controls');
+const rowOf = (id) => (ctlEls[id] ? ctlEls[id].row : null);
+
 function renderHud() {
-  if (!document.body.classList.contains('mobile')) return;
+  if (!document.body.classList.contains('mobile') || !ui.built) return;
   const split = window.innerWidth >= 680;
   document.body.classList.toggle('split', split);
   const L = $('#hudL'), R = $('#hudR');
-  const scrollL = L.scrollTop, scrollR = R.scrollTop;
-  // everything not on show waits in a hidden box, so the rest of the app can still find it
   const park = $('#parking');
-  for (const sec of SECTIONS) {
-    if (sec.group) { for (const p of sec.group.params) if (ctlEls[p.id]) park.appendChild(ctlEls[p.id].row); }
-    else park.appendChild(sec.el);
-  }
+  // park everything first, so hidden pieces can still be found by the rest of the app
+  for (const id in ctlEls) park.appendChild(ctlEls[id].row);
+  for (const k in ui.pieces) park.appendChild(ui.pieces[k]);
+  for (const s of ['.presetbox', '#tab-timeline', '#tab-export', '#tab-help', '#hudColors', '#aspectSeg']) { const e = $(s); if (e) park.appendChild(e); }
+  park.querySelectorAll('.ghostslot').forEach((e) => e.remove());
   L.replaceChildren(); R.replaceChildren();
-  const { barL, barR, hearG, hitG, tlG, tlWrap } = ui.pieces;
-  if (split) {
-    L.append(barL, hearG);
-    R.append(barR, hitG, tlG);
-    $('#tlDock').append(tlWrap);
-  } else {
-    L.append(barL, barR, hearG, hitG, tlG, tlWrap);
-  }
-  const count = { L: 0, R: 0 };
-  for (const id of ui.active) {
-    const sec = SECTIONS.find((x) => x.id === id);
-    if (!sec) continue;
-    if (sec.group) {
-      const rows = sec.group.params.filter((p) => ctlEls[p.id]).map((p) => ctlEls[p.id].row);
-      if (split) {
-        const half = Math.ceil(rows.length / 2);
-        const a = document.createElement('div'); a.className = 'secgrid';
-        a.append(...rows.slice(0, half));
-        const b = document.createElement('div'); b.className = 'secgrid';
-        b.append(...rows.slice(half));
-        L.append(sectionHead(sec, false), a);
-        R.append(sectionHead(sec, true), b);
-        count.L += half; count.R += rows.length - half;
-      } else {
-        const a = document.createElement('div'); a.className = 'secgrid two';
-        a.append(...rows);
-        L.append(sectionHead(sec, false), a);
+  const sel = ui.sel;
+  document.body.classList.toggle('hasSel', !!sel);
+  document.body.classList.remove('soloL');
+  if (!sel) { updateTopBar(true); return; }
+
+  const g = OBJECTS.find((x) => x.id === sel);
+  if (g) {
+    const common = COMMON[g.id] || [];
+    const cg = mk('div', 'secgrid common');
+    common.forEach((id, i) => {
+      const r = id === 'HZ' ? rangeBar(g) : id && rowOf(id);
+      if (r) { r.classList.add('slot'); cg.appendChild(r); }
+      else {
+        const gh = mk('div', 'ctl ghostslot' + (i >= 5 && i <= 6 ? ' t-color' : ''), `<label><span>${SLOT_NAMES[i]}</span></label><span class="na">not for ${g.short}</span>`);
+        cg.appendChild(gh);
       }
-    } else {
-      const side = split && count.R < count.L ? R : L;
-      side.append(sectionHead(sec, false), sec.el);
-      sec.el.classList.add('on');
-      if (side === R) count.R += 6; else count.L += 6;
+    });
+    const own = g.params.filter((p) => ctlEls[p.id] && !common.includes(p.id) && !p.id.endsWith('On') && !/F(Lo|Hi)$/.test(p.id)).map((p) => ctlEls[p.id].row);
+    const og = mk('div', 'secgrid own' + (split ? '' : ' two'));
+    og.append(...own);
+    const hdr = head(g.short, '✥ drag', [
+      btn('btn small', '⌖', () => recenter(g), 'Recenter: back to the middle, spin lined up'),
+      btn('btn small ghost', '↺', () => resetGroup(g), `Reset every ${g.short} control`),
+      ...(PAINTABLE.includes(g.id) ? [btn('btn small paintbtn', '🖌', () => startPaint(g), `Paint ${g.short} with your finger`)] : []),
+      btn('btn small ghost', 'Hide', () => setObjectVisible(g, false) || renderHud(), `Take ${g.short} off the screen`),
+      closeBtn(),
+    ]);
+    L.append(hdr, mk('div', 'colhint', 'Shared controls · same place for every object'), cg);
+    const ownHead = mk('div', 'colhint own', `${g.short} only`);
+    if (split) R.append(ownHead, og);
+    else L.append(ownHead, og);
+  } else {
+    const t = TOOLS.find((x) => x.id === sel);
+    const hdr = head(`${t.icon} ${t.short}`, '', [closeBtn()]);
+    const P = ui.pieces;
+    const halves = (rows) => {
+      const a = mk('div', 'secgrid' + (split ? '' : ' two')), b = mk('div', 'secgrid');
+      if (split) { const h = Math.ceil(rows.length / 2); a.append(...rows.slice(0, h)); b.append(...rows.slice(h)); }
+      else a.append(...rows);
+      return [a, b];
+    };
+    const rows = t.group ? t.group.params.filter((p) => ctlEls[p.id]).map((p) => ctlEls[p.id].row) : [];
+    if (t.id === 'sound') {
+      const rest = rows.filter((r) => !['focusLo', 'focusHi', 'gain'].includes(r.dataset.id));
+      const top = mk('div', 'secgrid');
+      top.append(rangeBar(null, true), rowOf('gain'));
+      const [a, b] = halves(rest);
+      L.append(hdr, mk('div', 'colhint', 'Sits on top of every object\'s own Hears range'), top, P.hearG);
+      (split ? R : L).append(a, b);
+    } else if (t.group) {
+      const [a, b] = halves(rows);
+      if (t.id === 'fx') L.append(hdr, P.hitG, a); else L.append(hdr, a);
+      (split ? R : L).append(b);
+    } else if (t.id === 'timeline') {
+      L.append(hdr, P.tlG, P.hitG, P.tlWrap, P.editing);
+      (split ? R : L).append($('#tab-timeline'));
+      $('#tab-timeline').classList.add('on');
+      renderLooks(); renderLanes();
+    } else if (t.id === 'export') {
+      L.append(hdr, mk('div', 'colhint', 'Shape on screen'), $('#aspectSeg'), P.tlWrap, mk('p', 'hint', 'Drag on the timeline to jump. Set IN / OUT under Timeline & moves for a Shorts clip.'));
+      (split ? R : L).append($('#tab-export'));
+      $('#tab-export').classList.add('on');
+    } else if (t.id === 'presets') {
+      L.append(hdr, $('.presetbox')); document.body.classList.add('soloL');
+    } else if (t.id === 'hudtext') {
+      L.append(hdr, $('#hudColors')); document.body.classList.add('soloL');
+    } else if (t.id === 'help') {
+      L.append(hdr, $('#tab-help')); $('#tab-help').classList.add('on'); document.body.classList.add('soloL');
     }
   }
-  if (!ui.active.length) {
-    const hint = document.createElement('p');
-    hint.className = 'hint';
-    hint.textContent = 'Tap an object at the top of the screen to see its controls.';
-    L.append(hint);
-  }
-  for (const sec of SECTIONS) {
-    sec.chip.classList.toggle('on', ui.active.includes(sec.id));
-    sec.chip.classList.toggle('drag', ui.drag === sec.id);
-  }
-  L.scrollTop = scrollL; R.scrollTop = scrollR;
-  if (sectionShown('timeline')) { renderLooks(); renderLanes(); }
+  L.scrollTop = 0; R.scrollTop = 0;
+  updateTopBar(true);
   drawTimeline();
 }
-const sectionShown = (id) => ui.active.includes(id);
-function updateChipDots() {
-  for (const sec of SECTIONS) {
-    if (!sec.group) continue;
-    const on = sec.group.params.find((p) => p.id.endsWith('On'));
-    sec.chip.classList.toggle('lit', on ? !!state.eff[on.id] : false);
-  }
-}
+// kept for the frame loop: refresh the object buttons when looks turn objects on or off
+function updateChipDots() { updateTopBar(false); }
 
 function setHudHidden(h) {
   ui.hidden = h;
+  if (h) closeSheet();
   document.body.classList.toggle('hudHidden', h);
   setTimeout(layout, 30);
 }
@@ -1134,15 +1433,7 @@ function applyMobile() {
   if (m !== startedMobile) { saveNow(); location.reload(); return; }
   document.body.classList.toggle('mobile', m);
   if (m) {
-    // pieces of the transport for the two thumb bars
-    const barL = document.createElement('div'); barL.id = 'barL'; barL.className = 'hbar';
-    barL.append($('#restartBtn'), $('#playBtn'), $('#time'), $('#meters'));
-    const barR = document.createElement('div'); barR.id = 'barR'; barR.className = 'hbar';
-    barR.append($('#hudHideBtn'), $('#aspectSeg'), $('#fsBtn'));
-    const [hearG, hitG, tlG] = $$('#pads .padgroup');
-    ui.pieces = { barL, barR, hearG, hitG, tlG, tlWrap: $('#tlWrap') };
-    buildSections();
-    buildChips();
+    buildMobile();
     renderHud();
     window.addEventListener('resize', () => { renderHud(); });
   }
@@ -1156,7 +1447,7 @@ $('#unhideBtn').addEventListener('click', () => setHudHidden(false));
 const pointers = new Map();
 let gesture = null;
 function dragGroup() {
-  const g = GROUPS.find((x) => x.id === ui.drag && x.move);
+  const g = GROUPS.find((x) => x.id === ui.sel && x.move);
   if (g) return g;
   if (state.eff.imgOn) return GROUPS.find((x) => x.id === 'image');
   return GROUPS.find((x) => x.id === 'core');
@@ -1164,6 +1455,7 @@ function dragGroup() {
 canvas.addEventListener('pointerdown', (e) => {
   if (state.exporting) return;
   try { canvas.setPointerCapture(e.pointerId); } catch {}
+  if (ui.paint) { ui.paint.down = true; paintStroke(e); return; }
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   const g = dragGroup();
   if (!g) return;
@@ -1175,6 +1467,7 @@ canvas.addEventListener('pointerdown', (e) => {
   state.touched.add(g.move + 'MX'); state.touched.add(g.move + 'MY');
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (ui.paint) { if (ui.paint.down) paintStroke(e); return; }
   if (!pointers.has(e.pointerId) || !gesture) return;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   const pts = [...pointers.values()];
@@ -1200,6 +1493,7 @@ canvas.addEventListener('pointermove', (e) => {
 });
 const endPointer = (e) => {
   pointers.delete(e.pointerId);
+  if (ui.paint) { ui.paint.down = false; $('#brushRing').style.display = 'none'; scheduleSave(); return; }
   if (gesture) {
     state.touched.delete(gesture.g.move + 'MX'); state.touched.delete(gesture.g.move + 'MY');
     const pts = [...pointers.values()];

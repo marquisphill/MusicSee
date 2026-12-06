@@ -8,7 +8,7 @@ import { AfterimagePass } from 'three/addons/postprocessing/AfterimagePass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RGBShiftShader } from 'three/addons/shaders/RGBShiftShader.js';
-import { SPEC_BINS, F_MIN, F_MAX } from './audio.js?v=8';
+import { SPEC_BINS, F_MIN, F_MAX } from './audio.js?v=9';
 
 const NOISE = /* glsl */ `
 vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
@@ -77,6 +77,19 @@ const col3 = (hex, out = new THREE.Color()) => out.set(hex);
 const deg = Math.PI / 180;
 
 // one point per distinct vertex (meshes repeat vertices, which would stack up as hot spots in points mode)
+// paint: every geometry carries an aPaint colour (rgb + amount) per vertex
+function ensurePaint(geo) {
+  const n = geo.attributes.position ? geo.attributes.position.count : 0;
+  if (!geo.attributes.aPaint || geo.attributes.aPaint.count !== n) geo.setAttribute('aPaint', new THREE.BufferAttribute(new Float32Array(n * 4), 4));
+  return geo.attributes.aPaint;
+}
+const qkey = (x, y, z) => `${Math.round(x * 1e3)},${Math.round(y * 1e3)},${Math.round(z * 1e3)}`;
+function posKeys(geo) {
+  const pos = geo.attributes.position, k = new Array(pos.count);
+  for (let i = 0; i < pos.count; i++) k[i] = qkey(pos.getX(i), pos.getY(i), pos.getZ(i));
+  return k;
+}
+
 function uniquePoints(g, max) {
   const pos = g.attributes.position, nor = g.attributes.normal;
   const seen = new Set(), P = [], N = [];
@@ -107,8 +120,10 @@ class CoreLayer {
     };
     const vs = NOISE + `
       uniform sampler2D uSpec; uniform float uFlow,uAmount,uNoise,uDrive,uSpecMix,uBeat,uPointSize,uPx;
+      attribute vec4 aPaint; varying vec4 vPaint;
       varying float vDisp; varying vec3 vN; varying vec3 vV;
       void main(){
+        vPaint=aPaint;
         vec3 p=position; vec3 n=normalize(normal);
         float lat=acos(clamp(normalize(p).y,-1.0,1.0))/3.14159265;
         float sv=texture2D(uSpec,vec2(clamp(1.0-abs(lat*2.0-1.0),0.01,0.99),0.5)).r;
@@ -122,12 +137,13 @@ class CoreLayer {
       }`;
     const fs = `
       uniform vec3 uColA,uColB; uniform float uGlow,uIsPoints;
-      varying float vDisp; varying vec3 vN; varying vec3 vV;
+      varying float vDisp; varying vec3 vN; varying vec3 vV; varying vec4 vPaint;
       void main(){
         if(uIsPoints>0.5){ vec2 c=gl_PointCoord-0.5; if(dot(c,c)>0.25) discard; }
         float fres=pow(1.0-abs(dot(vN,vV)),2.0);
         vec3 col=mix(uColA,uColB,clamp(vDisp*0.9,0.0,1.0));
         col+=uColB*fres*uGlow;
+        col=mix(col,vPaint.rgb*(1.0+fres*uGlow*0.6),vPaint.a);
         if(uIsPoints>0.5) col*=0.55;
         gl_FragColor=vec4(col,1.0);
       }`;
@@ -160,6 +176,7 @@ class CoreLayer {
     this.mesh.geometry = g;
     this.points.geometry.dispose();
     this.points.geometry = uniquePoints(g, 14000);
+    for (const gg of [this.mesh.geometry, this.points.geometry]) { ensurePaint(gg); gg.userData.pkeys = posKeys(gg); }
   }
   update(dt, a, p, beat) {
     this.group.visible = p.coreOn;
@@ -391,6 +408,7 @@ class ParticleLayer {
     this.rand = new Float32Array(PART_MAX);
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.base, 3));
     this.geo.setAttribute('aRand', new THREE.BufferAttribute(this.rand, 1));
+    ensurePaint(this.geo);
     this.uniforms = {
       uPhase: { value: 0 }, uWobble: { value: 0 }, uBurst: { value: 0 }, uSize: { value: 2 }, uHigh: { value: 0 },
       uColA: { value: new THREE.Color() }, uColB: { value: new THREE.Color() }, uGlow: { value: 1 }, uPx: { value: 1000 },
@@ -398,8 +416,9 @@ class ParticleLayer {
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       vertexShader: `
-        uniform float uPhase,uWobble,uBurst,uSize,uHigh,uPx; attribute float aRand; varying float vR;
+        uniform float uPhase,uWobble,uBurst,uSize,uHigh,uPx; attribute float aRand; attribute vec4 aPaint; varying float vR; varying vec4 vPaint;
         void main(){
+          vPaint=aPaint;
           vec3 p=position; float r=length(p.xz)+0.5;
           float ang=uPhase*(0.4+2.0/r);
           float s=sin(ang),c=cos(ang); p.xz=mat2(c,-s,s,c)*p.xz;
@@ -410,11 +429,11 @@ class ParticleLayer {
           vR=aRand; gl_Position=projectionMatrix*mv;
         }`,
       fragmentShader: `
-        uniform vec3 uColA,uColB; uniform float uGlow,uHigh; varying float vR;
+        uniform vec3 uColA,uColB; uniform float uGlow,uHigh; varying float vR; varying vec4 vPaint;
         void main(){
           float d=length(gl_PointCoord-0.5); if(d>0.5) discard;
           float a=smoothstep(0.5,0.0,d);
-          vec3 col=mix(uColA,uColB,vR)*(0.15+uGlow*(0.25+uHigh*0.8));
+          vec3 col=mix(mix(uColA,uColB,vR),vPaint.rgb,vPaint.a)*(0.15+uGlow*(0.25+uHigh*0.8));
           gl_FragColor=vec4(col*a,a);
         }`,
     });
@@ -737,12 +756,12 @@ class ImageObjectLayer {
     this.pointMat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
       vertexShader: common + `
-        attribute vec3 aCol; attribute float aLum; attribute float aRnd; varying vec3 vCol;
+        attribute vec3 aCol; attribute float aLum; attribute float aRnd; attribute vec4 aPaint; varying vec3 vCol;
         void main(){
           vec3 p = movePoint(position, aLum, aRnd);
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
           gl_PointSize = max(1.0, uPoint * uCell * uProj / max(0.05, -mv.z));
-          vCol = aCol; gl_Position = projectionMatrix * mv;
+          vCol = mix(aCol, aPaint.rgb, aPaint.a); gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: `
         uniform float uGlow, uOpacity; varying vec3 vCol;
@@ -752,23 +771,24 @@ class ImageObjectLayer {
     this.reliefMat = new THREE.ShaderMaterial({
       uniforms: this.uniforms, transparent: true, side: THREE.DoubleSide,
       vertexShader: common + `
-        uniform sampler2D uTex; varying vec2 vUv;
+        uniform sampler2D uTex; varying vec2 vUv; attribute vec4 aPaint; varying vec4 vPaint;
         void main(){
-          vUv = uv;
+          vUv = uv; vPaint = aPaint;
           vec3 c = texture2D(uTex, uv).rgb; float lum = dot(c, vec3(0.299, 0.587, 0.114));
           vec3 p = movePoint(position, lum, fract(sin(dot(uv, vec2(12.9898, 78.233))) * 43758.5453));
           gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
         }`,
       fragmentShader: `
-        uniform sampler2D uTex; uniform float uGlow, uOpacity, uKey; varying vec2 vUv;
+        uniform sampler2D uTex; uniform float uGlow, uOpacity, uKey; varying vec2 vUv; varying vec4 vPaint;
         void main(){
           vec4 c = texture2D(uTex, vUv); float lum = dot(c.rgb, vec3(0.299, 0.587, 0.114));
           if ((uKey > 0.5 && uKey < 1.5 && lum < 0.14) || (uKey > 1.5 && lum > 0.88)) discard;
-          gl_FragColor = vec4(c.rgb * uGlow, uOpacity);
+          gl_FragColor = vec4(mix(c.rgb, vPaint.rgb, vPaint.a) * uGlow, uOpacity);
         }`,
     });
     this.points = new THREE.Points(new THREE.BufferGeometry(), this.pointMat);
     this.relief = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.reliefMat);
+    ensurePaint(this.relief.geometry);
     this.points.frustumCulled = this.relief.frustumCulled = false;
     this.group.add(this.points, this.relief);
   }
@@ -787,7 +807,7 @@ class ImageObjectLayer {
     const c = document.createElement('canvas'); c.width = cols; c.height = rows;
     const g = c.getContext('2d'); g.drawImage(img, 0, 0, cols, rows);
     const d = g.getImageData(0, 0, cols, rows).data;
-    const pos = [], col = [], lum = [], rnd = [];
+    const pos = [], col = [], lum = [], rnd = [], pix = [];
     const rand = mulberry(99);
     for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
       const i = (y * cols + x) * 4;
@@ -799,16 +819,19 @@ class ImageObjectLayer {
       pos.push((x / (cols - 1) - 0.5) * aspect, 0.5 - y / (rows - 1), 0);
       // colours go linear for the renderer
       col.push(Math.pow(r, 2.2), Math.pow(gg, 2.2), Math.pow(b, 2.2));
-      lum.push(l); rnd.push(rr);
+      lum.push(l); rnd.push(rr); pix.push(y * cols + x);
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('aCol', new THREE.Float32BufferAttribute(col, 3));
     geo.setAttribute('aLum', new THREE.Float32BufferAttribute(lum, 1));
     geo.setAttribute('aRnd', new THREE.Float32BufferAttribute(rnd, 1));
+    ensurePaint(geo); geo.userData.pkeys = pix;
     this.points.geometry.dispose(); this.points.geometry = geo;
     this.relief.geometry.dispose();
     this.relief.geometry = new THREE.PlaneGeometry(aspect, 1, cols - 1, rows - 1);
+    ensurePaint(this.relief.geometry);
+    this.paintId = 'img:' + this.key;
     this.cellObj = aspect / (cols - 1);
     if (this.uniforms.uTex.value) this.uniforms.uTex.value.dispose();
     const t = new THREE.Texture(img); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
@@ -913,10 +936,17 @@ export class Stage {
     this.camera = new THREE.PerspectiveCamera(55, 16 / 9, 0.05, 600);
     this.scene.add(this.camera);
 
-    this.specData = new Float32Array(SPEC_BINS);
-    this.specTex = new THREE.DataTexture(this.specData, SPEC_BINS, 1, THREE.RedFormat, THREE.FloatType);
-    this.specTex.magFilter = this.specTex.minFilter = THREE.LinearFilter;
-    this.specTex.needsUpdate = true;
+    this.paint = {}; this.paintVer = 1;
+    const specTex = () => {
+      const d = new Float32Array(SPEC_BINS);
+      const tx = new THREE.DataTexture(d, SPEC_BINS, 1, THREE.RedFormat, THREE.FloatType);
+      tx.magFilter = tx.minFilter = THREE.LinearFilter;
+      tx.needsUpdate = true;
+      return tx;
+    };
+    // each shader object gets its own spectrum, squeezed into the range it hears
+    this.specTex = specTex();
+    this.objSpecTex = specTex();
 
     this.core = new CoreLayer(this.specTex);
     this.bars = new BarsLayer();
@@ -930,7 +960,7 @@ export class Stage {
     this.overlayScene.add(this.overlayCam);
     this.title = new TitleLayer(this.overlayCam);
     this.image = new ImageLayer(this.overlayScene, this.overlayCam, this.scene);
-    this.imageObj = new ImageObjectLayer(this.specTex);
+    this.imageObj = new ImageObjectLayer(this.objSpecTex);
     this.objScene = new THREE.Scene();
     // each object sits in a "mover" so it can be dragged around the screen
     const wrap = (group, scene) => { const m = new THREE.Group(); m.add(group); scene.add(m); return m; };
@@ -980,18 +1010,20 @@ export class Stage {
     const px = this.renderer.getDrawingBufferSize(this._v2 || (this._v2 = new THREE.Vector2())).y;
     this.core.uniforms.uPx.value = px;
     this.particles.uniforms.uPx.value = px;
-    for (let i = 0; i < SPEC_BINS; i++) this.specData[i] = a.spec[i];
-    this.specTex.needsUpdate = true;
+    const hear = (pre) => (a.view ? a.view(pre, p[pre + 'FLo'] ?? 20, p[pre + 'FHi'] ?? 16000) : a);
+    const fill = (tx, v) => { tx.image.data.set(v.spec); tx.needsUpdate = true; };
+    const aCore = hear('core'), aImg = hear('img');
+    fill(this.specTex, aCore); fill(this.objSpecTex, aImg);
     const beat = a.bands.beat;
     const strobe = p.strobePad ? (Math.floor(t * p.strobeRate * 2) % 2 === 0 ? 1 : 0) : 0;
 
     const cam = this.camera;
     const aspect = cam.aspect;
-    this.core.update(dt, a, p, beat);
-    this.bars.update(dt, a, p, beat);
-    this.particles.update(dt, a, p, beat);
-    this.terrain.update(dt, a, p, beat);
-    this.scope.update(dt, a, p, beat);
+    this.core.update(dt, aCore, p, beat);
+    this.bars.update(dt, hear('bars'), p, beat);
+    this.particles.update(dt, hear('part'), p, beat);
+    this.terrain.update(dt, hear('ter'), p, beat);
+    this.scope.update(dt, hear('scope'), p, beat);
 
     // camera
     const drive = a.bands.all;
@@ -1012,10 +1044,11 @@ export class Stage {
       this.movers[pre].position.copy(this._right).multiplyScalar(p[pre + 'MX'] || 0).addScaledVector(this._up, p[pre + 'MY'] || 0);
     }
     this.tunnel.group.rotation.y = this.orbit; // keep the tunnel pointing at the camera
-    this.tunnel.update(dt, a, p, beat, dist);
+    this.tunnel.update(dt, hear('tun'), p, beat, dist);
     this.title.update(dt, p, beat, this.overlayCam);
     this.image.update(dt, p, beat, this.overlayCam, cam);
-    this.imageObj.update(dt, a, p, beat, this.core.uniforms.uPx.value, cam);
+    this.imageObj.update(dt, aImg, p, beat, this.core.uniforms.uPx.value, cam);
+    this.syncPaint();
 
     // colour & fx
     this.scene.background = col3(p.bgCol, this.scene.background instanceof THREE.Color ? this.scene.background : new THREE.Color());
@@ -1044,6 +1077,91 @@ export class Stage {
   }
 
   render() { this.composer.render(); }
+
+  // ---- paint ----
+  // the geometry a finger paints on for each object, and where its colours are kept
+  paintTarget(id) {
+    if (id === 'core') { const c = this.core; if (!c.group.visible) return null; const m = c.points.visible ? c.points : c.mesh; return { store: 'core', obj: m, geo: m.geometry }; }
+    if (id === 'particles') { const pl = this.particles; if (!pl.points.visible) return null; return { store: 'particles', obj: pl.points, geo: pl.geo, n: pl.geo.drawRange.count, swirl: pl }; }
+    if (id === 'image') { const o = this.imageObj; if (!o.group.visible || !o.paintId) return null; const m = o.points.visible ? o.points : o.relief; return { store: o.paintId, obj: m, geo: m.geometry }; }
+    return null;
+  }
+  _paintGeos() {
+    const c = this.core, o = this.imageObj;
+    return [['core', c.mesh.geometry], ['core', c.points.geometry], ['particles', this.particles.geo], [o.paintId, o.points.geometry], [o.paintId, o.relief.geometry]];
+  }
+  _applyPaint(store, geo) {
+    const attr = ensurePaint(geo), arr = attr.array, keys = geo.userData.pkeys, map = this.paint[store];
+    arr.fill(0);
+    if (map && map.size) {
+      const c = this._pc || (this._pc = new THREE.Color());
+      for (let i = 0; i < attr.count; i++) {
+        const v = map.get(keys ? keys[i] : i);
+        if (v === undefined) continue;
+        c.setHex(v); arr[i * 4] = c.r; arr[i * 4 + 1] = c.g; arr[i * 4 + 2] = c.b; arr[i * 4 + 3] = 1;
+      }
+    }
+    attr.needsUpdate = true;
+    geo.userData.paintVer = this.paintVer;
+  }
+  syncPaint() {
+    for (const [store, geo] of this._paintGeos()) if (store && geo.attributes.position && geo.userData.paintVer !== this.paintVer) this._applyPaint(store, geo);
+  }
+  // paint (or erase, hex = null) every vertex of object id within r pixels of (x, y); w, h = canvas size in the same pixels
+  paintAt(id, x, y, r, w, h, hex) {
+    const t = this.paintTarget(id);
+    if (!t) return -1;
+    const map = this.paint[t.store] || (this.paint[t.store] = new Map());
+    const pos = t.geo.attributes.position, attr = ensurePaint(t.geo), arr = attr.array, keys = t.geo.userData.pkeys;
+    const n = Math.min(pos.count, t.n ?? pos.count);
+    const v = this._pv || (this._pv = new THREE.Vector3());
+    const mw = t.obj.matrixWorld, cam = this.camera;
+    const c = new THREE.Color(); if (hex != null) c.setHex(hex);
+    const sw = t.swirl, r2 = r * r;
+    let hits = 0;
+    for (let i = 0; i < n; i++) {
+      v.fromBufferAttribute(pos, i);
+      if (sw) { // follow the particle swirl the shader applies
+        const rr = Math.hypot(v.x, v.z) + 0.5, ang = sw.phase * (0.4 + 2 / rr), s = Math.sin(ang), co = Math.cos(ang);
+        const x0 = v.x, z0 = v.z; v.x = co * x0 + -s * z0; v.z = s * x0 + co * z0;
+        v.multiplyScalar(1 + sw.burst * (0.4 + sw.rand[i]));
+      }
+      v.applyMatrix4(mw).project(cam);
+      if (v.z > 1 || v.z < -1) continue;
+      const dx = (v.x + 1) * 0.5 * w - x, dy = (1 - v.y) * 0.5 * h - y;
+      if (dx * dx + dy * dy > r2) continue;
+      const k = keys ? keys[i] : i;
+      if (hex == null) { map.delete(k); arr[i * 4 + 3] = 0; }
+      else { map.set(k, hex); arr[i * 4] = c.r; arr[i * 4 + 1] = c.g; arr[i * 4 + 2] = c.b; arr[i * 4 + 3] = 1; }
+      hits++;
+    }
+    if (hits) {
+      attr.needsUpdate = true;
+      // the other geometry of the same object (solid / points) picks the change up too
+      this.paintVer++; t.geo.userData.paintVer = this.paintVer;
+    }
+    return hits;
+  }
+  clearPaint(id) {
+    const t = id === 'image' ? this.imageObj.paintId : id;
+    if (id === 'image') { for (const k of Object.keys(this.paint)) if (k.startsWith('img:')) delete this.paint[k]; }
+    else delete this.paint[t];
+    this.paintVer++;
+  }
+  hasPaint(id) {
+    if (id === 'image') return Object.keys(this.paint).some((k) => k.startsWith('img:') && this.paint[k].size);
+    return !!(this.paint[id] && this.paint[id].size);
+  }
+  getPaint() {
+    const o = {};
+    for (const k in this.paint) if (this.paint[k].size) o[k] = [...this.paint[k]];
+    return o;
+  }
+  setPaint(o) {
+    this.paint = {};
+    for (const k in o || {}) this.paint[k] = new Map(o[k]);
+    this.paintVer++;
+  }
 
   // put an object's spin back to zero so it lines up perfectly again
   resetSpin(id) {

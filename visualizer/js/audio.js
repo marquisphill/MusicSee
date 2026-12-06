@@ -241,6 +241,7 @@ export class Analyzer {
     // waveform around t
     const c = Math.round(t * this.sr), W = this.wave.length;
     const step = Math.max(1, Math.round(this.sr / 44100 * 2));
+    this._waveC = c; this._waveStep = step; this._waveGen = (this._waveGen || 0) + 1;
     for (let i = 0; i < W; i++) {
       const kk = c + (i - W / 2) * step;
       this.wave[i] = kk >= 0 && kk < this.mono.length ? this.mono[kk] : 0;
@@ -249,6 +250,16 @@ export class Analyzer {
 
   drive(name) {
     return this.bands[name] ?? this.bands.all;
+  }
+
+  // what one object hears: the song squeezed into its own frequency range [lo, hi] Hz
+  view(key, lo, hi) {
+    const l = Math.max(F_MIN, Math.min(lo, hi)), h = Math.min(F_MAX, Math.max(lo, hi));
+    if (l <= F_MIN * 1.01 && h >= F_MAX * 0.99) return this;
+    if (!this._views) this._views = {};
+    const v = this._views[key] || (this._views[key] = new AnalyzerView(this));
+    v.set(l, Math.max(h, l * 1.02));
+    return v;
   }
 
   // sample the smoothed spectrum at u in 0..1 across [lo, hi] Hz (log)
@@ -276,5 +287,66 @@ export class Analyzer {
     }
     this.peaks = p;
     return p;
+  }
+}
+
+// band-pass biquad (RBJ), run over a short window
+function biquad(x, type, f, sr) {
+  const w = (2 * Math.PI * Math.min(f, sr * 0.45)) / sr, cs = Math.cos(w), al = Math.sin(w) / (2 * 0.707);
+  let b0, b1, b2;
+  if (type === 'lp') { b0 = (1 - cs) / 2; b1 = 1 - cs; b2 = b0; } else { b0 = (1 + cs) / 2; b1 = -(1 + cs); b2 = b0; }
+  const a0 = 1 + al, a1 = -2 * cs, a2 = 1 - al;
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  for (let i = 0; i < x.length; i++) {
+    const x0 = x[i];
+    const y0 = (b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2) / a0;
+    x2 = x1; x1 = x0; y2 = y1; y1 = y0; x[i] = y0;
+  }
+}
+
+export class AnalyzerView {
+  constructor(a) {
+    this.a = a;
+    this.spec = new Float32Array(SPEC_BINS);
+    this.bands = { sub: 0, bass: 0, lowmid: 0, mid: 0, highmid: 0, air: 0, all: 0, beat: 0 };
+    this._wave = new Float32Array(a.wave.length);
+    this._gen = -1;
+  }
+  get hit() { return this.a.hit; }
+  get beatCount() { return this.a.beatCount; }
+  set(lo, hi) {
+    this.lo = lo; this.hi = hi;
+    const a = this.a;
+    for (let i = 0; i < SPEC_BINS; i++) this.spec[i] = a.sample(i / (SPEC_BINS - 1), lo, hi);
+    let s = 0, n = 0;
+    for (let i = 0; i < SPEC_BINS; i++) { const f = a.binF[i]; if (f >= lo && f <= hi) { s += a.spec[i]; n++; } }
+    const level = Math.min(1, (n ? s / n : a.sample(0.5, lo, hi)) * 1.1);
+    for (const k in this.bands) this.bands[k] = level;
+    this.bands.beat = a.bands.beat;
+    this.level = level;
+  }
+  drive(name) { return name === 'beat' ? this.a.bands.beat : this.level; }
+  sample(u, lo = F_MIN, hi = F_MAX) {
+    let L = Math.max(lo, this.lo), H = Math.min(hi, this.hi);
+    if (H <= L * 1.01) { L = this.lo; H = this.hi; }
+    return this.a.sample(u, L, H);
+  }
+  // the waveform with only this range left in it
+  get wave() {
+    const a = this.a;
+    if (this._gen === a._waveGen) return this._wave;
+    this._gen = a._waveGen;
+    const W = this._wave.length, warm = 384, step = a._waveStep || 1, c = a._waveC || 0, sr = a.sr / step;
+    const buf = new Float32Array(W + warm);
+    for (let i = 0; i < buf.length; i++) {
+      const k = c + (i - warm - W / 2) * step;
+      buf[i] = k >= 0 && k < a.mono.length ? a.mono[k] : 0;
+    }
+    if (this.lo > F_MIN * 1.01) { biquad(buf, 'hp', this.lo, sr); biquad(buf, 'hp', this.lo, sr); }
+    if (this.hi < F_MAX * 0.99) { biquad(buf, 'lp', this.hi, sr); biquad(buf, 'lp', this.hi, sr); }
+    // narrow bands are quiet: lift them back to a similar size as the full wave
+    const g = Math.min(4, Math.max(1, Math.sqrt(Math.log(F_MAX / F_MIN) / Math.log(this.hi / this.lo))));
+    for (let i = 0; i < W; i++) this._wave[i] = buf[i + warm] * g;
+    return this._wave;
   }
 }
