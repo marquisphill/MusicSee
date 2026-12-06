@@ -344,7 +344,7 @@
   // When the storm's music loops, the ring splits into two spotlights, one roaming each half of the screen, and a second hole appears.
   function splitRing(now) {
     const st = S.storm; st.phase = 'B'; const ringDots = S.dots.filter((d) => d.ring && !d.dying);
-    if (ringDots.length < 20 || !S.spots.length) { for (const d of ringDots) d.ring = false; return; }
+    if (!S.spots.length) { for (const d of ringDots) d.ring = false; return; } // the split always happens; the ring just makes it bigger
     const h = S.hole, R = S.spots[0].R, { hx, hy } = bounds(), off = R * 1.4;
     const mk = (x, half) => ({ x: Math.max(-hx + R, Math.min(hx - R, x)), y: h.y, vx: 0, vy: 0, R, tx: x, ty: h.y, next: now + 1.2, half });
     S.spots = [mk(h.x - off, -1), mk(h.x + off, 1)];
@@ -372,8 +372,11 @@
     const anyPerfect = holes.some((hh) => hh.spotIdx >= 0), double = holes.length > 1 && holes.every((hh) => hh.spotIdx >= 0);
     const st = S.storm;
     if (st && anyPerfect) { if (now - st.lastPerfect > 4) toast(double ? 'Double perfect!' : 'Perfect: dead centre!', false, S.target); st.lastPerfect = now; }
-    if (st && st.phase === 'A' && anyPerfect) st.perf += dt;
-    const spewing = lv.twin && st && st.phase === 'A' && now - st.t0 > 2 && st.perf / (now - st.t0) >= .5;
+    // "in the cluster" = hole within half the spotlight's radius of its centre. Time spent there earns the thumb spew.
+    const inCluster = canEat && holes.some((hh) => spots.some((sp) => Math.hypot(hh.x - sp.x, hh.y - sp.y) < sp.R * .5));
+    if (st && st.phase === 'A' && inCluster) st.perf += dt;
+    const spewing = lv.twin && st && st.phase === 'A' && inCluster && now - st.t0 > 1.5 && st.perf / (now - st.t0) >= .3;
+    if (spewing && !st.spewSaid) { st.spewSaid = true; toast('Your thumb is making particles!', false, S.target); }
     S.surge *= Math.exp(-dt * 9);
     for (const hit of beatHits(now)) { const k = Math.max(hit.m, hit.h * .8);
       S.surge = Math.max(S.surge, k / 9);
