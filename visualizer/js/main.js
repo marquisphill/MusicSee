@@ -3,6 +3,7 @@ import { GROUPS, PARAMS, PRESETS, defaults, isLookParam, addCopy, removeCopy, CO
 import { Stage } from './scene.js?v=16';
 import { Timeline } from './timeline.js?v=16';
 import * as Exp from './export.js?v=16';
+import { parseMidi } from './midi.js?v=16';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -109,6 +110,7 @@ async function loadSong(name, arrayBuffer) {
   }
   refreshAll();
   loadStoredStems(name);
+  loadStoredMidi(name);
 }
 
 // ---------------- params ----------------
@@ -1110,6 +1112,7 @@ const OBJ_INFO = {
   image: 'Your picture, flat or as a 3D copy',
   map: 'A 2D level the song builds as it plays',
   player: 'Runs and jumps over the map',
+  roll: 'The notes of a MIDI file, scrolling past',
   title: 'Song title and artist name',
 };
 const SLOT_NAMES = ['Size', 'Spin', 'Hears', 'Listens to', 'Beat on', 'Beat sensitivity', 'Colour', 'Colour 2', 'Glow', 'Opacity'];
@@ -1124,14 +1127,16 @@ const COMMON = {
   title: ['titleSize', null, null, null, null, null, 'titleCol', null, null, 'titleOpacity'],
   map: ['mapSize', null, 'HZ', 'mapSrc', 'mapGrid', 'mapBeatSens', 'mapColA', 'mapColB', 'mapGlow', null],
   player: ['plSize', null, 'HZ', 'plSrc', 'plGrid', 'plBeatSens', 'plCol', 'plCol2', 'plGlow', null],
+  roll: ['rollSize', null, null, 'rollMidi', null, null, 'rollColA', 'rollColB', 'rollGlow', null],
 };
 // categories: each one has its own set of objects; Title works in every category
 const CATEGORIES = [
   { id: 'default', name: 'Default', icon: '◆', info: '3D objects: core, bars, tunnel, particles, terrain, waveform, picture' },
   { id: 'side', name: 'Side scroller', icon: '🎮', info: 'A 2D game level built from the song, and a player that jumps the spikes' },
+  { id: 'piano', name: 'Piano roll', icon: '🎹', info: 'Terrain plus a scrolling piano roll for each MIDI file you add' },
 ];
-const catOf = (g) => g.cat || 'default';
-const inCategory = (g) => g.id === 'title' || catOf(g) === (state.base.category || 'default');
+const catsOf = (g) => g.cats || (g.copyOf && GROUPS.find((x) => x.id === g.copyOf)?.cats) || [g.cat || (g.copyOf && GROUPS.find((x) => x.id === g.copyOf)?.cat) || 'default'];
+const inCategory = (g) => g.id === 'title' || catsOf(g).includes(state.base.category || 'default');
 const commonOf = (g) => (g.copyOf ? COMMON[g.copyOf].map((id) => (id && id !== 'HZ' ? cloneId(id, g.copyOf, g.n) : id)) : COMMON[g.id] || []);
 const g$ = (id) => GROUPS.find((g) => g.id === id);
 const TOOLS = [
@@ -1146,6 +1151,8 @@ const TOOLS = [
   { id: 'hudtext', short: 'HUD text colour', icon: 'Aa', tip: 'Colour of this text' },
   { id: 'help', short: 'Help', icon: '?', tip: 'How it all works' },
 ];
+// piano roll lanes are named after the MIDI file they play
+const objLabel = (g) => { const m = g.params.find((p) => p.midi); return (m && state.base[m.id]) || g.short; };
 const isTool = (id) => TOOLS.some((t) => t.id === id);
 
 const mk = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
@@ -1202,10 +1209,14 @@ function buildMobile() {
   const r1 = mk('div', 'row'); r1.append(fileLab, demo);
   const stemLab = mk('label', 'btn big1', '<input id="stemIn" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac" multiple class="vh">🎚 Add stems');
   const stemList = mk('div'); stemList.id = 'stemList';
-  song.append(name, r1, restart, loop, timeRow, mk('div', 'colhint own', 'Stems'), stemLab, stemList,
+  const midiLab = mk('label', 'btn big1', '<input id="midiIn" type="file" accept=".mid,.midi,audio/midi,audio/x-midi" multiple class="vh">🎹 Add MIDI files');
+  const midiList = mk('div'); midiList.id = 'midiList';
+  song.append(name, r1, restart, loop, timeRow, mk('div', 'colhint own', 'Stems'), stemLab, stemList, mk('div', 'colhint own', 'MIDI (Piano roll)'), midiLab, midiList,
     mk('p', 'hint', 'Projects keep every look and move for this song.'), projRow);
   park.appendChild(song);
   $('#stemIn').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; addStems(f); });
+  $('#midiIn').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; addMidi(f); });
+  renderMidiList();
   renderStemList();
   restart.addEventListener('click', () => closeSheet());
 
@@ -1359,13 +1370,13 @@ function placePill() {
 function updateTopBar(force) {
   if (!ui.built) return;
   const vis = OBJECTS.filter(isVisible);
-  const sig = vis.map((g) => g.id).join(',') + '|' + ui.sel + '|' + ui.open;
+  const sig = vis.map((g) => g.id + objLabel(g)).join(',') + '|' + ui.sel + '|' + ui.open;
   if (!force && sig === ui.sig) return;
   ui.sig = sig;
   const box = $('#objChips');
   box.replaceChildren();
   for (const g of vis) {
-    const c = btn('chip obj' + (ui.obj === g.id ? ' on' : '') + (ui.sel === g.id && ui.open ? ' open' : ''), `<span>${g.short}</span>`, () => select(g.id), `Pick ${g.short}; tap again for its controls`);
+    const c = btn('chip obj' + (ui.obj === g.id ? ' on' : '') + (ui.sel === g.id && ui.open ? ' open' : ''), `<span>${escapeHtml(objLabel(g))}</span>`, () => select(g.id), `Pick ${g.short}; tap again for its controls`);
     box.appendChild(c);
   }
   if (!vis.length) box.appendChild(mk('span', 'nochips', 'Nothing on screen. Tap ＋ Add.'));
@@ -1761,6 +1772,102 @@ async function loadStemSlots() {
   renderStemSlots();
   closeStemSlots();
 }
+// ---------------- MIDI (Piano roll category) ----------------
+state.midi = [];
+stage.midi = {};
+const MIDI_IDS = () => Object.keys(PARAMS).filter((id) => PARAMS[id].midi);
+const LANE_COLS = ['#3d9bff', '#ff2bd6', '#ffd34d', '#3dff9a', '#ff7a2b', '#b48cff', '#00e5ff', '#ff3b4e'];
+function refreshMidiOptions() {
+  const opts = [['', state.midi.length ? 'None' : 'No MIDI yet'], ...state.midi.map((m) => [m.name, m.name])];
+  for (const id of MIDI_IDS()) {
+    PARAMS[id].options = opts;
+    const c = ctlEls[id];
+    if (!c) continue;
+    const v = state.base[id] || '';
+    c.input.innerHTML = '';
+    for (const [val, label] of opts) c.input.add(new Option(label, val));
+    if (v && !opts.some(([val]) => val === v)) c.input.add(new Option(`${v} (not loaded)`, v));
+    c.input.value = v;
+  }
+  stage.midi = Object.fromEntries(state.midi.map((m) => [m.name, m.data]));
+  renderMidiList();
+}
+function renderMidiList() {
+  const box = document.getElementById('midiList');
+  if (!box) return;
+  box.replaceChildren();
+  if (!state.midi.length) { box.appendChild(mk('p', 'hint', 'In FL Studio, export each channel\'s notes as a MIDI file (piano roll › Export as MIDI), then add them here. Each file gets its own piano roll lane in the Piano roll category.')); return; }
+  for (const m of state.midi) {
+    const users = MIDI_IDS().filter((id) => state.base[id] === m.name).map((id) => GROUPS.find((g) => g.id === PARAMS[id].group)?.short).filter(Boolean);
+    const row = mk('div', 'stemrow', `<b>${escapeHtml(m.name)}</b><small>${m.data.notes.length} notes${users.length ? ' → ' + users.join(', ') : ''}</small>`);
+    row.appendChild(btn('btn small ghost', '✕', () => removeMidi(m.name), 'Remove this MIDI file'));
+    box.appendChild(row);
+  }
+}
+const midiKey = () => 'midi:' + (state.song ? state.song.name : '(no song)');
+async function addMidi(files, persist = true) {
+  let added = 0;
+  const fresh = [];
+  for (const f of files) {
+    try {
+      const bytes = f instanceof Blob ? await f.arrayBuffer() : f.bytes;
+      const name = f.midiName || (f.name || 'MIDI').replace(/\.(mid|midi)$/i, '').replace(/_+/g, ' ').trim().slice(0, 40);
+      const data = parseMidi(bytes.slice(0), name);
+      state.midi = state.midi.filter((m) => m.name !== name);
+      state.midi.push({ name, bytes, data });
+      fresh.push(name); added++;
+    } catch (e) { console.warn('midi', e); toast(`Couldn't read ${f.name || f.midiName}: ${e.message}`); }
+  }
+  if (!added) return;
+  refreshMidiOptions();
+  if (persist) { saveMidi(); assignLanes(fresh); }
+  refreshMidiOptions();
+  if (persist) toast(`${added} MIDI file${added > 1 ? 's' : ''} added${(state.base.category || 'default') === 'piano' ? '' : '. Switch to the Piano roll category (⚙ › Category) to see them'}.`);
+}
+// every new MIDI file gets a lane: an empty lane first, otherwise a new copy of the piano roll
+function assignLanes(names) {
+  const lanes = () => GROUPS.filter((g) => (g.copyOf || g.id) === 'roll');
+  for (const name of names) {
+    if (MIDI_IDS().some((id) => state.base[id] === name)) continue;
+    let g = lanes().find((x) => !state.base[x.params.find((p) => p.midi).id]);
+    if (!g) g = duplicateObject(lanes()[lanes().length - 1]);
+    if (!g) continue;
+    const mid = g.params.find((p) => p.midi).id;
+    state.base[mid] = name;
+    const i = lanes().indexOf(g);
+    const col = g.params.find((p) => p.id.endsWith('ColA')).id;
+    const looks = [state.base, ...state.tl.markers.map((m) => m.look)];
+    for (const L of looks) { L[col] = LANE_COLS[i % LANE_COLS.length]; L[g.params.find((p) => p.id.endsWith('On')).id] = true; }
+  }
+  computeEff(now()); syncControls(true);
+  if (ui.built) { updateTopBar(true); renderHud(); }
+  scheduleSave();
+}
+function removeMidi(name) {
+  state.midi = state.midi.filter((m) => m.name !== name);
+  for (const id of MIDI_IDS()) if (state.base[id] === name) state.base[id] = '';
+  refreshMidiOptions(); saveMidi(); scheduleSave();
+}
+async function saveMidi() {
+  try {
+    const db = await idb();
+    db.transaction('stems', 'readwrite').objectStore('stems').put(state.midi.map((m) => ({ name: m.name, bytes: m.bytes })), midiKey());
+  } catch {}
+}
+async function loadStoredMidi() {
+  state.midi = [];
+  refreshMidiOptions();
+  const key = midiKey();
+  try {
+    const db = await idb();
+    const list = await new Promise((res) => {
+      const r = db.transaction('stems').objectStore('stems').get(key);
+      r.onsuccess = () => res(r.result || []); r.onerror = () => res([]);
+      setTimeout(() => res([]), 3000);
+    });
+    if (list.length && midiKey() === key) await addMidi(list.map((x) => ({ midiName: x.name, bytes: x.bytes })), false);
+  } catch {}
+}
 
 // ---------------- tempo tools: detect, tap, nudge ----------------
 const taps = [];
@@ -1841,7 +1948,7 @@ function setCategory(id) {
   setParam('category', id);
   catPicked = true;
   // the first time a project goes 2D, tone down the 3D glow so the game stays crisp
-  if (id === 'side' && !state.base.sideInit) {
+  if ((id === 'side' || id === 'piano') && !state.base.sideInit) {
     state.base.sideInit = true;
     for (const [k, v] of Object.entries({ bloom: 0.3, bloomThresh: 0.6, bloomReact: 0.15, trails: 0, rgb: 0, rgbBeat: 0, hueDrift: 0, hueBeat: 0, beatFlash: 0, vignette: 0.3, bgCol: '#05030c' })) setParam(k, v);
   }
@@ -1892,7 +1999,7 @@ function registerCopy(type, n) {
     if (after) after.after(el); else root.appendChild(el);
     if (document.body.classList.contains('mobile')) for (const p of g.params) if (ctlEls[p.id]) $('#parking').appendChild(ctlEls[p.id].row);
   }
-  refreshObjects(); recalcStemIds(); refreshStemOptions();
+  refreshObjects(); recalcStemIds(); refreshStemOptions(); refreshMidiOptions();
   return g;
 }
 function unregisterCopy(gid) {
@@ -1936,7 +2043,7 @@ function duplicateObject(src) {
   }
   // the copy shows up only in the look being edited now, a little to the right of the original
   const onId = g.params.find((p) => p.id.endsWith('On')).id, mx = g.move + 'MX';
-  for (const L of looks) { L[onId] = L === here; L[mx] = (L[from(o0(type) + 'MX')] || 0) + 1.5; }
+  for (const L of looks) { L[onId] = L === here; L[mx] = (L[from(o0(type) + 'MX')] || 0) + (g.screen ? 0 : 1.5); }
   // paint comes along too
   const P = stage.getPaint();
   const pre = (src.copyOf ? 'img' + src.n : 'img') + ':';
@@ -1952,7 +2059,7 @@ function duplicateObject(src) {
   toast(`${g.short} added${state.tl.markers.length ? ` to ${activeMarker() ? activeMarker().name : 'Start look'}` : ''}. It has its own settings; drag it where you want it.`);
   return g;
 }
-const o0 = (type) => ({ core: 'core', bars: 'bars', tunnel: 'tun', particles: 'part', terrain: 'ter', scope: 'scope', image: 'img' })[type];
+const o0 = (type) => ({ core: 'core', bars: 'bars', tunnel: 'tun', particles: 'part', terrain: 'ter', scope: 'scope', image: 'img', roll: 'roll' })[type];
 // two taps to delete, so a stray tap can't throw a copy away
 function deleteCopy(g, el) {
   if (el && el.dataset.armed !== '1') {
@@ -2013,9 +2120,10 @@ function renderHud() {
       }
     });
     const own = g.params.filter((p) => ctlEls[p.id] && !common.includes(p.id) && !p.id.endsWith('On') && !/F(Lo|Hi)$/.test(p.id)).map((p) => ctlEls[p.id].row);
+    if ((g.copyOf || g.id) === 'roll' && rowOf('midiOffset')) own.push(rowOf('midiOffset'));
     const og = mk('div', 'secgrid own' + (split ? '' : ' two'));
     og.append(...own);
-    const hdr = head(g.short, '✥ drag', [
+    const hdr = head(escapeHtml(objLabel(g)), '✥ drag', [
       btn('btn small', '⌖', () => recenter(g), 'Recenter: back to the middle, spin lined up'),
       btn('btn small ghost', '↺', () => resetGroup(g), `Reset every ${g.short} control`),
       ...(PAINTABLE.includes(g.copyOf || g.id) ? [btn('btn small paintbtn', '🖌', () => startPaint(g), `Paint ${g.short} with your finger`)] : []),
@@ -2189,12 +2297,14 @@ setHudColor(savedHud, false);
 buildControls();
 buildTempoTools();
 $('#stemSlotsBtn').addEventListener('click', () => openStemSlots());
+$('#midiInDesk').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; addMidi(f); });
 applyMobile();
 buildPresetSelect();
 const hadProject = restore('(no song)');
 applyCategoryUi(true);
 refreshAll();
+loadStoredMidi();
 { let asked = false; try { asked = !!localStorage.getItem(LS + 'catAsked'); } catch {} if (!hadProject && !asked) setTimeout(askCategory, 600); }
 requestAnimationFrame(frame);
-window.__viz = { openStemSlots, state, stage, step, computeEff, loadSong, seek, play, pause, finalRender, setAspect, duplicateObject, deleteCopy, GROUPS, COPIES, saveNow };
+window.__viz = { openStemSlots, addMidi, state, stage, step, computeEff, loadSong, seek, play, pause, finalRender, setAspect, duplicateObject, deleteCopy, GROUPS, COPIES, saveNow };
 void F_MIN; void F_MAX;
