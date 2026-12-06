@@ -22,10 +22,10 @@
 .key { width: 26px; height: 44px; border-radius: 0 0 6px 6px; border: 1px solid #ffffff40; background: #fff4ea22; font-size: 9px; padding: 0; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 3px; }
 .key.black { background: #00000088; height: 32px; }
 .key.on { background: var(--pink); color: #210d32; border-color: var(--pink); }
-#toast { position: fixed; left: 50%; top: auto; bottom: max(24px, env(safe-area-inset-bottom)); text-transform: none; letter-spacing: 0; color: var(--ink); transform: translateX(-50%); z-index: 6; background: #2a0f48ee; border: 1px solid #ffffff30; border-radius: 18px;
+#toast { position: fixed; left: 50%; top: 62px; bottom: auto; text-transform: none; letter-spacing: 0; color: var(--ink); transform: translateX(-50%); z-index: 6; background: #2a0f48ee; border: 1px solid #ffffff30; border-radius: 18px;
   padding: 8px 16px; font-weight: 700; font-size: 14px; opacity: 0; transition: opacity .25s; pointer-events: none; }
 #toast.show { opacity: 1; }
-#presets { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 5; width: min(440px, 94vw); max-height: calc(100vh - 90px); overflow-y: auto;
+#presets { position: fixed; left: 50%; top: 108px; transform: translateX(-50%); z-index: 5; width: min(440px, 94vw); max-height: calc(100vh - 124px); overflow-y: auto;
   background: #12022aee; border: 1px solid #ffffff2a; border-radius: 18px; padding: 12px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 #presets .head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 #presets .head b { color: var(--cream); font-size: 16px; }

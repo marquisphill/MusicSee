@@ -28,7 +28,7 @@
   const chordNotes = (root, qual) => QUALS[qual].map((iv) => KEY_LO + root + iv).filter((m) => m < KEY_LO + KEY_N).sort((a, b) => a - b);
   let nextId = 1;
   function makeStack(o) {
-    const s = Object.assign({ x: .5, y: .3, root: 0, qual: 'maj', dir: 'up', rate: 4, range: 1, gate: .6, hold: 4, col: COLS[0] }, o);
+    const s = Object.assign({ x: .5, y: .3, root: 0, qual: 'maj', dir: 'up', rate: 4, range: 1, gate: .6, hold: 4, col: COLS[0], sound: 'pluck' }, o);
     s.id = nextId++; if (!s.notes) s.notes = chordNotes(s.root, s.qual);
     s.held = []; s.i = 0; s.next = 0; s.fx = []; s.flash = 0; return s;
   }
@@ -61,9 +61,14 @@
       st(TOP, 0, 'custom', 'random', 8, 3, .3, { notes: [60, 64, 67, 71, 74, 79] }), st(BOT, 9, 'custom', 'up', 2, 1, .8, { notes: [57 + 12, 64 + 12] }),
       st(P4[0], 5, 'maj7', 'updown', 4, 1), st(P4[1], 7, 'sus4', 'down', 4, 1)] },
   ];
+  // a sound for each preset stack, in order
+  const PRESET_SOUNDS = { 'Pop Loop': ['pluck', 'bell', 'pad', 'bass'], 'Buzz Town Night': ['lead', 'pluck', 'chip', 'bass'], 'Dreamy Sevenths': ['keys', 'bell', 'pad', 'marimba'],
+    'Sus Shimmer': ['bell', 'chip', 'pluck', 'pad'], 'Andalusian': ['marimba', 'pluck', 'keys', 'lead'], 'Add9 Sunrise': ['keys', 'pluck', 'bell', 'bass'],
+    'Call and Answer': ['pluck', 'marimba'], 'Arp Storm': ['chip', 'bass', 'pad', 'bell'] };
+  for (const p of PRESETS) p.stacks.forEach((o, k) => { o.sound = (PRESET_SOUNDS[p.name] || [])[k] || 'pluck'; });
   const T = { bpm: 175, stacks: [], balls: [], sparks: [], sel: null, muted: false };
   function save() {
-    try { localStorage.setItem('bhd.toy', JSON.stringify({ bpm: T.bpm, stacks: T.stacks.map(({ x, y, root, qual, notes, dir, rate, range, gate, hold, col }) => ({ x, y, root, qual, notes, dir, rate, range, gate, hold, col })) })); } catch (e) {}
+    try { localStorage.setItem('bhd.toy', JSON.stringify({ bpm: T.bpm, stacks: T.stacks.map(({ x, y, root, qual, notes, dir, rate, range, gate, hold, col, sound }) => ({ x, y, root, qual, notes, dir, rate, range, gate, hold, col, sound })) })); } catch (e) {}
   }
   function load() {
     let d = null; try { d = JSON.parse(localStorage.getItem('bhd.toy') || 'null'); } catch (e) {}
@@ -86,13 +91,50 @@
   let ctx = null, master = null, pluckBuf = null, t0 = 0;
   const now = () => ctx ? ctx.currentTime : performance.now() / 1000;
   async function loadPluck() { try { const r = await fetch('sounds/toy-pluck-C4.wav'); if (r.ok) pluckBuf = await ctx.decodeAudioData(await r.arrayBuffer()); } catch (e) {} }
-  function pluck(m, when, len) {
-    const gn = ctx.createGain(), rate = Math.pow(2, (m - 60) / 12); gn.connect(master);
-    gn.gain.setValueAtTime(.42, when); gn.gain.setValueAtTime(.42, when + len); gn.gain.linearRampToValueAtTime(0, when + len + .05);
-    let src;
-    if (pluckBuf) { src = ctx.createBufferSource(); src.buffer = pluckBuf; src.playbackRate.value = rate; }
-    else { src = ctx.createOscillator(); src.type = 'triangle'; src.frequency.value = 261.63 * rate; }
-    src.connect(gn); src.start(when); src.stop(when + len + .06);
+  // ---------- sounds: every stack picks one ----------
+  // pluck = the sample file; the rest are small Web Audio synths; "Your sample" = a file you load (recorded at C4, pitched for every note)
+  const SOUNDS = [['pluck', 'Pluck'], ['bell', 'Bell'], ['marimba', 'Marimba'], ['keys', 'Keys'], ['pad', 'Pad'], ['lead', 'Saw lead'], ['chip', 'Chiptune'], ['bass', 'Bass']];
+  const samples = {};   // name -> AudioBuffer, for sounds you load yourself
+  const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+  function env(gn, when, peak, a, len, rel) { gn.gain.setValueAtTime(0, when); gn.gain.linearRampToValueAtTime(peak, when + a); gn.gain.setValueAtTime(peak, when + Math.max(a, len)); gn.gain.linearRampToValueAtTime(0, when + Math.max(a, len) + rel); return when + Math.max(a, len) + rel + .02; }
+  function osc(type, f, when, end, out, detune = 0) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = detune; o.connect(out); o.start(when); o.stop(end); return o; }
+  function voice(sound, m, when, len) {
+    const gn = ctx.createGain(); gn.connect(master); const f = hz(m);
+    const buf = sound === 'pluck' ? pluckBuf : sound.startsWith('sample:') ? samples[sound.slice(7)] : null;
+    if (buf || sound === 'pluck' || sound.startsWith('sample:')) {
+      if (!buf) return voice('keys', m, when, len);                      // file not loaded: stand in with a synth
+      const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = Math.pow(2, (m - 60) / 12); src.connect(gn);
+      const end = env(gn, when, .42, .003, len, .05); src.start(when); src.stop(end); return; }
+    if (sound === 'bell') {     // FM bell: rings past the gate
+      const end = env(gn, when, .32, .004, len * .3, 1.1), mod = ctx.createOscillator(), mg = ctx.createGain(), car = ctx.createOscillator();
+      mod.frequency.value = f * 3.5; mg.gain.setValueAtTime(f * 2.2, when); mg.gain.exponentialRampToValueAtTime(f * .05, end); mod.connect(mg); car.frequency.value = f; mg.connect(car.frequency); car.connect(gn);
+      mod.start(when); car.start(when); mod.stop(end); car.stop(end); return; }
+    if (sound === 'marimba') {  // sine + quick 4th-partial knock
+      const end = env(gn, when, .5, .002, .02, .45); osc('sine', f, when, end, gn);
+      const k = ctx.createGain(); k.connect(gn); k.gain.setValueAtTime(.5, when); k.gain.exponentialRampToValueAtTime(.001, when + .08); osc('sine', f * 4, when, when + .1, k); return; }
+    if (sound === 'keys') {     // soft electric-piano style: triangle + a touch of the octave
+      const end = env(gn, when, .32, .005, len, .25); osc('triangle', f, when, end, gn); const o2 = ctx.createGain(); o2.gain.value = .25; o2.connect(gn); osc('sine', f * 2, when, end, o2); return; }
+    if (sound === 'pad') {      // two detuned saws through a soft filter, slow attack
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400; lp.connect(gn);
+      const end = env(gn, when, .16, .06, len, .3); osc('sawtooth', f, when, end, lp, -9); osc('sawtooth', f, when, end, lp, 9); return; }
+    if (sound === 'lead') {     // saw lead with a filter blip
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 6; lp.frequency.setValueAtTime(4200, when); lp.frequency.exponentialRampToValueAtTime(700, when + .18); lp.connect(gn);
+      const end = env(gn, when, .2, .004, len, .06); osc('sawtooth', f, when, end, lp); return; }
+    if (sound === 'chip') {     // square wave, short and bright
+      const end = env(gn, when, .12, .001, len * .8, .02); osc('square', f, when, end, gn); return; }
+    if (sound === 'bass') {     // an octave down: sine + triangle
+      const end = env(gn, when, .5, .004, len, .08); osc('sine', f / 2, when, end, gn); const t2 = ctx.createGain(); t2.gain.value = .35; t2.connect(gn); osc('triangle', f / 2, when, end, t2); return; }
+    return voice('pluck', m, when, len);
+  }
+  // your own samples are kept in the browser (IndexedDB) so they come back next time
+  const idb = () => new Promise((res, rej) => { const r = indexedDB.open('bhd-toy', 1); r.onupgradeneeded = () => r.result.createObjectStore('samples'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  const within = (ms, p) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
+  async function storeSample(name, bytes) { try { const db = await within(1500, idb()); if (!db) return; db.transaction('samples', 'readwrite').objectStore('samples').put(bytes, name); } catch (e) {} }
+  async function loadSamples() {
+    try { const db = await within(1500, idb()); if (!db) return; const tx = db.transaction('samples'), os = tx.objectStore('samples');
+      const keys = await new Promise((res) => { const r = os.getAllKeys(); r.onsuccess = () => res(r.result); r.onerror = () => res([]); });
+      for (const k of keys) { const bytes = await new Promise((res) => { const r = db.transaction('samples').objectStore('samples').get(k); r.onsuccess = () => res(r.result); r.onerror = () => res(null); });
+        if (bytes) try { samples[k] = await ctx.decodeAudioData(bytes.slice(0)); } catch (e) {} } } catch (e) {}
   }
   const stepDur = (s) => 60 / T.bpm / s.rate;
   function realign() { t0 = now() + .05; for (const s of T.stacks) s.next = 0; }
@@ -110,7 +152,7 @@
   function step(s, when) {
     const idx = heldIdx(s, when); if (!idx.length) { s.i = 0; return; }
     const seq = sequence(s, idx), n = s.dir === 'random' ? seq[Math.floor(Math.random() * seq.length)] : seq[s.i % seq.length]; s.i++;
-    if (!T.muted) pluck(n.m, when, Math.max(.03, stepDur(s) * s.gate));
+    if (!T.muted) voice(s.sound || 'pluck', n.m, when, Math.max(.03, stepDur(s) * s.gate));
     s.fx.push({ at: when, i: n.i, o: n.o, len: stepDur(s) * s.gate });
   }
   function schedule() {
@@ -176,8 +218,17 @@
     chips($('dirs'), DIRS, s.dir, (v) => { s.dir = v; s.i = 0; changed(); });
     chips($('rates'), RATES, s.rate, (v) => { s.rate = v; s.next = 0; changed(); });
     chips($('ranges'), [[1, '1 oct'], [2, '2'], [3, '3']], s.range, (v) => { s.range = v; changed(); });
+    const snd = SOUNDS.concat(Object.keys(samples).map((k) => ['sample:' + k, '♪ ' + k.replace(/\.[^.]+$/, '').slice(0, 14)])).concat([['load', '＋ Your sample']]);
+    chips($('sounds'), snd, s.sound || 'pluck', (v) => { if (v === 'load') return $('sampleFile').click(); s.sound = v; changed(); preview(s); });
     $('gate').value = s.gate; $('hold').value = s.hold; $('holdVal').textContent = s.hold + 's';
   }
+  function preview(s) { if (!ctx || T.muted) return; voice(s.sound || 'pluck', s.notes[0], ctx.currentTime + .02, .25); }
+  $('sampleFile').onchange = async (e) => {
+    const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f || !ctx) return;
+    try { const bytes = await f.arrayBuffer(); samples[f.name] = await ctx.decodeAudioData(bytes.slice(0)); storeSample(f.name, bytes);
+      if (T.sel) { T.sel.sound = 'sample:' + f.name; changed(); preview(T.sel); } toast(`${f.name} loaded. It plays as C4 and is pitched for each note`); }
+    catch (err) { toast('Could not read that file. Try a WAV or MP3'); }
+  };
   function setNotes(s, ns) { s.notes = ns; s.held = []; s.i = 0; changed(); }
   function changed() { save(); renderEdit(); }
   $('gate').oninput = (e) => { if (T.sel) { T.sel.gate = +e.target.value; save(); } };
@@ -213,7 +264,7 @@
   $('startBtn').onclick = async () => {
     ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9; master.connect(ctx.destination);
     try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1500))]); } catch (e) {}
-    await Promise.race([loadPluck(), new Promise((r) => setTimeout(r, 4000))]);
+    await Promise.race([Promise.all([loadPluck(), loadSamples()]), new Promise((r) => setTimeout(r, 4000))]);
     realign(); $('title').hidden = true; $('bar').hidden = false; toast('Hold anywhere to fire. Drag to aim.');
   };
 
@@ -255,6 +306,7 @@
     g.globalCompositeOperation = 'source-over';
     drawCannon(t);
   }
+  const soundName = (s) => { const v = s.sound || 'pluck'; if (v.startsWith('sample:')) return '♪ ' + v.slice(7).replace(/\.[^.]+$/, '').slice(0, 10); const x = SOUNDS.find((q) => q[0] === v); return x ? x[1].toLowerCase() : v; };
   function drawStack(s, t) {
     const r = stackRect(s), sel = T.sel === s, fl = Math.max(0, 1 - (t - s.flash) / .25);
     g.fillStyle = rgba('#12022A', .82); rrect(r.x, r.y, r.w, r.h, 12); g.fill();
@@ -273,7 +325,7 @@
       }
     });
     g.fillStyle = rgba(s.col, .95); g.font = '800 11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'bottom';
-    const label = (s.qual === 'custom' ? 'custom' : NAMES[s.root] + ' ' + s.qual) + '  ' + DIR_ICON[s.dir] + ' ' + RATES.find((x) => x[0] === s.rate)[1] + (s.range > 1 ? ' ×' + s.range : '');
+    const label = (s.qual === 'custom' ? 'custom' : NAMES[s.root] + ' ' + s.qual) + '  ' + DIR_ICON[s.dir] + ' ' + RATES.find((x) => x[0] === s.rate)[1] + (s.range > 1 ? ' ×' + s.range : '') + '  ' + soundName(s);
     g.fillText(label, r.x + r.w / 2, r.y - 6); g.textAlign = 'left';
   }
   function drawCannon(t) {
