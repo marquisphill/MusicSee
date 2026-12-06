@@ -9,8 +9,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { RGBShiftShader } from 'three/addons/shaders/RGBShiftShader.js';
-import { SPEC_BINS, F_MIN, F_MAX, gridPulse } from './audio.js?v=10';
-import { applyMaster, GRID_MULT } from './params.js?v=10';
+import { SPEC_BINS, F_MIN, F_MAX, gridPulse } from './audio.js?v=11';
+import { applyMaster, GRID_MULT, COPIES, copyView, TYPE_PRE } from './params.js?v=11';
 
 const NOISE = /* glsl */ `
 vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
@@ -836,7 +836,7 @@ class ImageObjectLayer {
     this.relief.geometry.dispose();
     this.relief.geometry = new THREE.PlaneGeometry(aspect, 1, cols - 1, rows - 1);
     ensurePaint(this.relief.geometry);
-    this.paintId = 'img:' + this.key;
+    this.paintId = (this.paintNs || 'img') + ':' + this.key;
     this.cellObj = aspect / (cols - 1);
     if (this.uniforms.uTex.value) this.uniforms.uTex.value.dispose();
     const t = new THREE.Texture(img); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
@@ -969,13 +969,14 @@ export class Stage {
     this.scene.add(this.camera);
 
     this.paint = {}; this.paintVer = 1; this._fwd = new THREE.Vector3();
-    const specTex = () => {
+    this.copies = {};
+    const specTex = (this._specTex = () => {
       const d = new Float32Array(SPEC_BINS);
       const tx = new THREE.DataTexture(d, SPEC_BINS, 1, THREE.RedFormat, THREE.FloatType);
       tx.magFilter = tx.minFilter = THREE.LinearFilter;
       tx.needsUpdate = true;
       return tx;
-    };
+    });
     // each shader object gets its own spectrum, squeezed into the range it hears
     this.specTex = specTex();
     this.objSpecTex = specTex();
@@ -1025,6 +1026,35 @@ export class Stage {
   reset() {
     this.orbit = 0; this.hue = 0; this.hueKick = 0; this.flashEnv = 0; this.lastBeatCount = -1;
     for (const l of [this.core, this.bars, this.tunnel, this.particles, this.terrain, this.scope]) l.reset();
+    for (const gid in this.copies || {}) { const l = this.copies[gid].layer; if (l.reset) l.reset(); }
+  }
+
+  // ---- copies (Duplicate) ----
+  addCopy(gid, type) {
+    if (this.copies[gid]) return;
+    let layer, spec = null, scene = this.scene, depth = [];
+    switch (type) {
+      case 'core': spec = this._specTex(); layer = new CoreLayer(spec); depth = [layer.mesh]; break;
+      case 'bars': layer = new BarsLayer(); depth = [layer.boxes, layer.orbs]; break;
+      case 'tunnel': layer = new TunnelLayer(); depth = [layer.group]; break;
+      case 'particles': layer = new ParticleLayer(); break;
+      case 'terrain': layer = new TerrainLayer(); depth = [layer.lines]; break;
+      case 'scope': layer = new ScopeLayer(); depth = [layer.group]; break;
+      case 'image': spec = this._specTex(); layer = new ImageObjectLayer(spec); layer.paintNs = TYPE_PRE.image[0] + gid.slice(5); scene = this.objScene; break;
+      default: return;
+    }
+    for (const m of depth) if (m) m.traverse((o) => o.layers.enable(2));
+    const mover = new THREE.Group(); mover.add(layer.group); scene.add(mover);
+    this.copies[gid] = { type, layer, spec, mover };
+  }
+  removeCopy(gid) {
+    const c = this.copies[gid];
+    if (!c) return;
+    c.mover.parent.remove(c.mover);
+    c.mover.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) [].concat(o.material).forEach((m) => m.dispose()); });
+    if (c.spec) c.spec.dispose();
+    delete this.copies[gid];
+    for (const k of Object.keys(this.paint)) if (k === gid || (c.layer.paintNs && k.startsWith(c.layer.paintNs + ':'))) delete this.paint[k];
   }
 
   setSize(w, h, ratio = 1) {
@@ -1040,21 +1070,27 @@ export class Stage {
 
   // stems: { name: Analyzer } for objects that listen to one stem instead of the full mix
   update(t, dt, a, p, stems = {}) {
+    const raw = p;
     p = applyMaster(p);
-    this.ringDepth = p.imgInRing !== false && (p.barsOn || p.coreOn || p.tunOn || p.terOn || p.scopeOn);
+    // each copy sees its own values under the original names, with the master on top
+    const cps = [];
+    for (const gid in this.copies) if (COPIES[gid]) cps.push([gid, this.copies[gid], applyMaster(copyView(raw, gid))]);
+    const ringWanted = p.imgInRing !== false || cps.some(([, c, q]) => c.type === 'image' && q.imgOn && q.imgInRing !== false);
+    const DEPTH_ON = { core: 'coreOn', bars: 'barsOn', tunnel: 'tunOn', terrain: 'terOn', scope: 'scopeOn' };
+    this.ringDepth = ringWanted && (p.barsOn || p.coreOn || p.tunOn || p.terOn || p.scopeOn || cps.some(([, c, q]) => DEPTH_ON[c.type] && q[DEPTH_ON[c.type]]));
     const px = this.renderer.getDrawingBufferSize(this._v2 || (this._v2 = new THREE.Vector2())).y;
     this.core.uniforms.uPx.value = px;
     this.particles.uniforms.uPx.value = px;
-    const hear = (pre) => {
-      const src = p[pre + 'Src'];
+    const hear = (pre, P = p, key = pre) => {
+      const src = P[pre + 'Src'];
       const A = (src && src !== 'mix' && stems[src]) || a;
-      return A.view ? A.view(pre, p[pre + 'FLo'] ?? 20, p[pre + 'FHi'] ?? 16000, p[pre + 'BeatSens'] ?? 0.5) : A;
+      return A.view ? A.view(key, P[pre + 'FLo'] ?? 20, P[pre + 'FHi'] ?? 16000, P[pre + 'BeatSens'] ?? 0.5) : A;
     };
     // tempo lock: beats come from the BPM grid, gated so an object only pulses while its sound is playing
     const lock = p.tempoLock && p.bpm > 0;
     const gridOf = (g) => (lock && GRID_MULT[g] ? gridPulse(t, p.bpm, p.bar1 || 0, GRID_MULT[g], p.beatDecay).beat : null);
-    const beatOf = (pre, A) => {
-      const g = p[pre + 'Grid'] === 'master' || !p[pre + 'Grid'] ? p.gridMaster : p[pre + 'Grid'];
+    const beatOf = (pre, A, P = p) => {
+      const g = P[pre + 'Grid'] === 'master' || !P[pre + 'Grid'] ? p.gridMaster : P[pre + 'Grid'];
       const gb = gridOf(g);
       if (gb == null) return A.bands.beat;
       return gb * Math.min(1, A.bands.all * 4);
@@ -1075,6 +1111,15 @@ export class Stage {
     this.particles.update(dt, aPart, p, beatOf('part', aPart));
     this.terrain.update(dt, aTer, p, beatOf('ter', aTer), this.orbit);
     this.scope.update(dt, aScope, p, beatOf('scope', aScope));
+    for (const cp of cps) {
+      const [gid, c, q] = cp, pre = TYPE_PRE[c.type][0], A = hear(pre, q, gid), b = beatOf(pre, A, q), L = c.layer;
+      cp.push(pre, A, b);
+      if (c.spec) fill(c.spec, A);
+      if (c.type === 'core') { L.uniforms.uPx.value = px; L.update(dt, A, q, b); }
+      else if (c.type === 'particles') { L.uniforms.uPx.value = px; L.update(dt, A, q, b); }
+      else if (c.type === 'bars' || c.type === 'scope') L.update(dt, A, q, b);
+      else if (c.type === 'terrain') L.update(dt, A, q, b, this.orbit);
+    }
 
     // camera
     const drive = a.bands.all;
@@ -1095,6 +1140,14 @@ export class Stage {
       this.movers[pre].position.copy(this._right).multiplyScalar(p[pre + 'MX'] || 0).addScaledVector(this._up, p[pre + 'MY'] || 0);
       this.movers[pre].scale.setScalar(p.allSize ?? 1);
       if (pre === 'img' && p.imgZ) this.movers.img.position.addScaledVector(this._fwd.copy(cam.position).normalize(), p.imgZ);
+    }
+    for (const [, c, q, pre, A, b] of cps) {
+      c.mover.position.copy(this._right).multiplyScalar(q[pre + 'MX'] || 0).addScaledVector(this._up, q[pre + 'MY'] || 0);
+      c.mover.scale.setScalar(q.allSize ?? 1);
+      if (c.type === 'image') {
+        if (q.imgZ) c.mover.position.addScaledVector(this._fwd.copy(cam.position).normalize(), q.imgZ);
+        c.layer.update(dt, A, q, b, px, cam);
+      } else if (c.type === 'tunnel') { c.layer.group.rotation.y = this.orbit; c.layer.update(dt, A, q, b, dist); }
     }
     this.tunnel.group.rotation.y = this.orbit; // keep the tunnel pointing at the camera
     this.tunnel.update(dt, aTun, p, beatOf('tun', aTun), dist);
@@ -1138,11 +1191,25 @@ export class Stage {
     if (id === 'core') { const c = this.core; if (!c.group.visible) return null; const m = c.points.visible ? c.points : c.mesh; return { store: 'core', obj: m, geo: m.geometry }; }
     if (id === 'particles') { const pl = this.particles; if (!pl.points.visible) return null; return { store: 'particles', obj: pl.points, geo: pl.geo, n: pl.geo.drawRange.count, swirl: pl }; }
     if (id === 'image') { const o = this.imageObj; if (!o.group.visible || !o.paintId) return null; const m = o.points.visible ? o.points : o.relief; return { store: o.paintId, obj: m, geo: m.geometry }; }
+    const c = this.copies[id];
+    if (c) {
+      const L = c.layer;
+      if (c.type === 'core') { if (!L.group.visible) return null; const m = L.points.visible ? L.points : L.mesh; return { store: id, obj: m, geo: m.geometry }; }
+      if (c.type === 'particles') { if (!L.points.visible) return null; return { store: id, obj: L.points, geo: L.geo, n: L.geo.drawRange.count, swirl: L }; }
+      if (c.type === 'image') { if (!L.group.visible || !L.paintId) return null; const m = L.points.visible ? L.points : L.relief; return { store: L.paintId, obj: m, geo: m.geometry }; }
+    }
     return null;
   }
   _paintGeos() {
     const c = this.core, o = this.imageObj;
-    return [['core', c.mesh.geometry], ['core', c.points.geometry], ['particles', this.particles.geo], [o.paintId, o.points.geometry], [o.paintId, o.relief.geometry]];
+    const out = [['core', c.mesh.geometry], ['core', c.points.geometry], ['particles', this.particles.geo], [o.paintId, o.points.geometry], [o.paintId, o.relief.geometry]];
+    for (const gid in this.copies) {
+      const { type, layer: L } = this.copies[gid];
+      if (type === 'core') out.push([gid, L.mesh.geometry], [gid, L.points.geometry]);
+      else if (type === 'particles') out.push([gid, L.geo]);
+      else if (type === 'image') out.push([L.paintId, L.points.geometry], [L.paintId, L.relief.geometry]);
+    }
+    return out;
   }
   _applyPaint(store, geo) {
     const attr = ensurePaint(geo), arr = attr.array, keys = geo.userData.pkeys, map = this.paint[store];
@@ -1196,14 +1263,17 @@ export class Stage {
     }
     return hits;
   }
+  // pictures keep paint per picture, so their stores are 'img:<picture>' (copies: 'img2:<picture>')
+  _paintNs(id) { if (id === 'image') return 'img'; const c = this.copies[id]; return c && c.type === 'image' ? c.layer.paintNs : null; }
   clearPaint(id) {
-    const t = id === 'image' ? this.imageObj.paintId : id;
-    if (id === 'image') { for (const k of Object.keys(this.paint)) if (k.startsWith('img:')) delete this.paint[k]; }
-    else delete this.paint[t];
+    const ns = this._paintNs(id);
+    if (ns) { for (const k of Object.keys(this.paint)) if (k.startsWith(ns + ':')) delete this.paint[k]; }
+    else delete this.paint[id];
     this.paintVer++;
   }
   hasPaint(id) {
-    if (id === 'image') return Object.keys(this.paint).some((k) => k.startsWith('img:') && this.paint[k].size);
+    const ns = this._paintNs(id);
+    if (ns) return Object.keys(this.paint).some((k) => k.startsWith(ns + ':') && this.paint[k].size);
     return !!(this.paint[id] && this.paint[id].size);
   }
   getPaint() {
@@ -1219,6 +1289,16 @@ export class Stage {
 
   // put an object's spin back to zero so it lines up perfectly again
   resetSpin(id) {
+    const c = this.copies[id];
+    if (c) {
+      const L = c.layer;
+      if (c.type === 'core') L.group.rotation.set(0, 0, 0);
+      else if (c.type === 'particles') { L.phase = 0; L.burst = 0; }
+      else if (c.type === 'tunnel') { L.spin = 0; L.offset = 0; }
+      else if (c.type === 'image') { L.spin = 0; L.burst = 0; }
+      else L.spin = 0;
+      return;
+    }
     switch (id) {
       case 'core': this.core.group.rotation.set(0, 0, 0); break;
       case 'bars': this.bars.spin = 0; break;
