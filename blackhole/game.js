@@ -412,9 +412,16 @@
         const d = spawnDot(sp.x + Math.cos(a) * rr, sp.y + Math.sin(a) * rr, false, sp.vx + rnd(-.3, .3) * vc, sp.vy + rnd(-.3, .3) * vc, decoyCol()); d.lit = true; d.si = i; } });
   }
   // When the storm's music loops, the ring splits into two spotlights, one roaming each half of the screen, and a second hole appears.
+  // Phill (Dec 6): no second hole for now. When the storm loops, the thumb ring pours into the spotlight instead of splitting.
+  // Set TWO_HOLES = true to bring back the split into two spotlights + a second black hole.
+  const TWO_HOLES = false;
   function splitRing(now) {
     const st = S.storm; st.phase = 'B'; const ringDots = S.dots.filter((d) => d.ring && !d.dying);
-    if (!S.spots.length) { for (const d of ringDots) d.ring = false; return; } // the split always happens; the ring just makes it bigger
+    if (!S.spots.length) { for (const d of ringDots) d.ring = false; return; }
+    if (!TWO_HOLES) { const sp = S.spots[0];
+      for (const d of ringDots) { d.ring = false; d.vx = (sp.x - d.x) * 1.5; d.vy = (sp.y - d.y) * 1.5; }
+      if (ringDots.length) { S.banner = { text: 'The ring pours in', sub: 'Stay dead centre', t0: now }; S.fx.push({ x: sp.x, y: sp.y, t0: now, c: S.target, s: sp.R / 40, life: 1 }); }
+      return; } // the split always happens; the ring just makes it bigger
     const h = S.hole, R = S.spots[0].R, { hx, hy } = bounds(), off = R * 1.4;
     const mk = (x, half) => ({ x: Math.max(-hx + R, Math.min(hx - R, x)), y: h.y, vx: 0, vy: 0, R, tx: x, ty: h.y, next: now + 1.2, half });
     S.spots = [mk(h.x - off, -1), mk(h.x + off, 1)];
