@@ -1024,11 +1024,13 @@ export class Stage {
 
     const cam = this.camera;
     const aspect = cam.aspect;
-    this.core.update(dt, aCore, p, beat);
-    this.bars.update(dt, hear('bars'), p, beat);
-    this.particles.update(dt, hear('part'), p, beat);
-    this.terrain.update(dt, hear('ter'), p, beat, this.orbit);
-    this.scope.update(dt, hear('scope'), p, beat);
+    // every object reacts only to what it hears: its own range, its own beats
+    const aBars = hear('bars'), aPart = hear('part'), aTer = hear('ter'), aScope = hear('scope'), aTun = hear('tun');
+    this.core.update(dt, aCore, p, aCore.bands.beat);
+    this.bars.update(dt, aBars, p, aBars.bands.beat);
+    this.particles.update(dt, aPart, p, aPart.bands.beat);
+    this.terrain.update(dt, aTer, p, aTer.bands.beat, this.orbit);
+    this.scope.update(dt, aScope, p, aScope.bands.beat);
 
     // camera
     const drive = a.bands.all;
@@ -1050,10 +1052,10 @@ export class Stage {
       this.movers[pre].scale.setScalar(p.allSize ?? 1);
     }
     this.tunnel.group.rotation.y = this.orbit; // keep the tunnel pointing at the camera
-    this.tunnel.update(dt, hear('tun'), p, beat, dist);
+    this.tunnel.update(dt, aTun, p, aTun.bands.beat, dist);
     this.title.update(dt, p, beat, this.overlayCam);
-    this.image.update(dt, p, beat, this.overlayCam, cam);
-    this.imageObj.update(dt, aImg, p, beat, this.core.uniforms.uPx.value, cam);
+    this.image.update(dt, p, aImg.bands.beat, this.overlayCam, cam);
+    this.imageObj.update(dt, aImg, p, aImg.bands.beat, this.core.uniforms.uPx.value, cam);
     this.syncPaint();
 
     // colour & fx
