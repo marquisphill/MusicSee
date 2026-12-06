@@ -20,7 +20,7 @@
     chopBars: 4,       // bars per chop
     drops: [ { chop: 8, len: 1 }, { chop: 20, len: 1 } ],
     levels: [
-      { name: 'Level 1', element: 'dot',     build: { chop: 2,  len: 1 }, drop: 0, clean: { chop: 9,  len: 2 },
+      { name: 'Level 1', element: 'dot', twin: true,     build: { chop: 2,  len: 1 }, drop: 0, clean: { chop: 9,  len: 2 },
         wavesToDrop: 5, burst: 600, bonus: 60, timer: 150, zoom: 1,   zoomTo: .8,
         decisions: [ { kind: 'yesno', afterWave: 1, correct: 'a' }, { kind: 'gostay', afterWave: 3, correct: 'a' } ] },
       { name: 'Level 2', element: 'dot',     build: { chop: 14, len: 1 }, drop: 1, clean: { chop: 21, len: 2 },

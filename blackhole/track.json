@@ -45,7 +45,8 @@
      "afterWave": 3,
      "correct": "a"
     }
-   ]
+   ],
+   "twin": true
   },
   {
    "name": "Level 2",
