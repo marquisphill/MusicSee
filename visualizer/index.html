@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05030a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>MusicSee Visualizer Builder</title>
+<link rel="stylesheet" href="style.css?v=9">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
+</script>
+</head>
+<body>
+<header id="top">
+  <div class="brand">Music<b>See</b> <span>Visualizer Builder</span></div>
+  <div class="song">
+    <label class="btn primary" title="Load an MP3 / WAV / M4A / OGG">
+      <input id="fileIn" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac" class="vh">Load song
+    </label>
+    <button id="demoBtn" class="btn">Demo song</button>
+    <span id="songName" class="muted">No song loaded</span>
+  </div>
+  <div class="proj">
+    <button id="saveProj" class="btn ghost" title="Download this song's looks, moves and settings as a file">Save project</button>
+    <label class="btn ghost" title="Open a project file you saved earlier">
+      <input id="openProj" type="file" accept=".json,application/json" class="vh">Open project
+    </label>
+  </div>
+</header>
+
+<main>
+  <section id="left">
+    <div id="stage">
+      <canvas id="view"></canvas>
+      <div id="frameGuide"><span></span></div>
+      <div id="dropHint" class="overlay">
+        <div>
+          <h2 class="desk">Drop a song here</h2>
+          <h2 class="touch">Tap to choose a song</h2>
+          <p><button id="hintPick" class="btn primary">Choose a song</button> <button id="hintDemo" class="btn">Try the demo</button></p>
+          <p class="desk">Then press <kbd>Space</kbd> to play.</p>
+          <p class="touch">Then tap ▶ to play.</p>
+        </div>
+      </div>
+      <div id="busy" class="overlay hidden">
+        <div>
+          <h2 id="busyTitle">Rendering…</h2>
+          <div class="bar"><i id="busyBar"></i></div>
+          <p id="busyText"></p>
+          <button id="busyCancel" class="btn">Cancel</button>
+        </div>
+      </div>
+      <div id="recBadge" class="hidden">● REC</div>
+    </div>
+
+    <div id="transport">
+      <button id="restartBtn" class="btn round" title="Play from the start">⏮</button>
+      <button id="playBtn" class="btn primary round" title="Play / pause (Space)">▶</button>
+      <span id="time" class="mono">0:00.0 / 0:00</span>
+      <canvas id="meters" width="168" height="36" title="Live band levels: sub, bass, low mids, mids, high mids, air, beat"></canvas>
+      <div class="seg" id="aspectSeg" title="Video shape">
+        <button data-a="16:9" class="on">16:9</button><button data-a="9:16">9:16</button><button data-a="1:1">1:1</button>
+      </div>
+      <span class="grow"></span>
+      <button id="performBtn" class="btn ghost" title="Hide the side panel (P)">Perform view</button>
+      <button id="fsBtn" class="btn ghost" title="Full screen">⛶</button>
+      <button id="hudHideBtn" class="btn ghost" title="Hide the controls">Hide HUD</button>
+    </div>
+
+    <div id="pads">
+      <div class="padgroup" title="Which frequencies the visuals can react to">
+        <span class="lbl">Hear</span>
+        <button class="pad focus" data-focus="low">LOW <kbd>1</kbd></button>
+        <button class="pad focus" data-focus="mid">MID <kbd>2</kbd></button>
+        <button class="pad focus" data-focus="high">HIGH <kbd>3</kbd></button>
+        <button class="pad focus" data-focus="all">ALL <kbd>4</kbd></button>
+      </div>
+      <div class="padgroup">
+        <span class="lbl">Hit</span>
+        <button class="pad mom" data-pad="flashPad">FLASH <kbd>F</kbd></button>
+        <button class="pad mom" data-pad="strobePad">STROBE <kbd>S</kbd></button>
+      </div>
+      <div class="padgroup">
+        <span class="lbl">Timeline</span>
+        <button class="pad rec" id="recBtn" title="While playing, every control you move is recorded as a move (R)">● REC MOVES <kbd>R</kbd></button>
+        <button class="pad" id="lookBtn" title="Start a new look at the playhead (L)">+ LOOK HERE <kbd>L</kbd></button>
+        <button class="pad small" id="inBtn" title="Set the export start at the playhead (I)">IN <kbd>I</kbd></button>
+        <button class="pad small" id="outBtn" title="Set the export end at the playhead (O)">OUT <kbd>O</kbd></button>
+      </div>
+    </div>
+
+    <div id="tlWrap">
+      <canvas id="timeline" height="76"></canvas>
+    </div>
+    <div id="editing"></div>
+    <div id="hudColors" title="Text colour for the controls">
+      <span class="lbl">Text colour</span>
+      <button data-c="#ffffff" style="--c:#ffffff" aria-label="White"></button>
+      <button data-c="#7df9ff" style="--c:#7df9ff" aria-label="Cyan"></button>
+      <button data-c="#ff7ae6" style="--c:#ff7ae6" aria-label="Pink"></button>
+      <button data-c="#b6ff5c" style="--c:#b6ff5c" aria-label="Lime"></button>
+      <button data-c="#ffd34d" style="--c:#ffd34d" aria-label="Gold"></button>
+      <button data-c="#ff9b4d" style="--c:#ff9b4d" aria-label="Orange"></button>
+      <button data-c="#c9b8ff" style="--c:#c9b8ff" aria-label="Lavender"></button>
+      <label class="custom" title="Any colour"><input type="color" id="hudColorIn" value="#ffffff"><span>+</span></label>
+    </div>
+  </section>
+
+  <aside id="panel">
+    <nav class="tabs">
+      <button data-tab="look" class="on">Look</button>
+      <button data-tab="timeline">Timeline</button>
+      <button data-tab="export">Export</button>
+      <button data-tab="help">Help</button>
+    </nav>
+
+    <div class="tab on" id="tab-look">
+      <div class="presetbox">
+        <label>Start from a preset
+          <select id="presetSel"></select>
+        </label>
+        <div class="row2">
+          <input id="presetName" placeholder="Name this look…" maxlength="40">
+          <button id="presetSave" class="btn">Save as preset</button>
+        </div>
+      </div>
+      <div id="controls"></div>
+    </div>
+
+    <div class="tab" id="tab-timeline">
+      <p class="hint"><b>Looks</b> are full sets of settings placed at points in the song (intro, drop, breakdown). Changing any control edits the look you are currently inside. A fade blends from the previous look.</p>
+      <div id="lookList"></div>
+      <button id="lookBtn2" class="btn">+ New look at playhead</button>
+      <hr>
+      <p class="hint"><b>Moves</b> are single controls you recorded live. Arm <b>REC MOVES</b>, play the song and move sliders or hit pads: the moves replay every time and go into the final render. Right-click a control to clear its moves.</p>
+      <div id="laneList"></div>
+      <button id="clearLanes" class="btn ghost">Clear all moves</button>
+      <hr>
+      <p class="hint"><b>Export range</b>: <span id="rangeText">whole song</span> <button id="clearRange" class="btn ghost small">Clear in/out</button></p>
+    </div>
+
+    <div class="tab" id="tab-export">
+      <div class="form">
+        <label>Video shape
+          <select id="exAspect"><option>16:9</option><option>9:16</option><option>1:1</option></select>
+        </label>
+        <label>Resolution
+          <select id="exRes"><option>720p</option><option selected>1080p</option><option>1440p</option><option>4K</option></select>
+        </label>
+        <label>Frame rate
+          <select id="exFps"><option value="30">30 fps</option><option value="60" selected>60 fps</option></select>
+        </label>
+        <label>Quality
+          <select id="exQ"><option value="0.1">Standard</option><option value="0.19" selected>High</option><option value="0.32">Max</option></select>
+        </label>
+        <label>Range
+          <select id="exRange"><option value="all">Whole song</option><option value="inout">In → Out only (Shorts clip)</option></select>
+        </label>
+      </div>
+      <p class="muted small" id="exInfo"></p>
+      <div class="exbtns">
+        <button id="quickBtn" class="btn big">● Quick record<small>plays in real time, records what you see</small></button>
+        <button id="renderBtn" class="btn big primary">Render final video<small>frame-perfect, smooth on any PC</small></button>
+      </div>
+      <p class="hint"><b>Quick record</b> captures your live performance, pad hits included, but a slow PC can drop frames. <b>Render final video</b> rebuilds every frame from your looks and recorded moves, so it is always smooth. Live tweaks only appear in it if you recorded them with REC MOVES.</p>
+      <p class="hint">YouTube: upload the MP4 as is. For Shorts pick 9:16 and an In → Out range under 60 seconds.</p>
+    </div>
+
+    <div class="tab" id="tab-help">
+      <h3>How it works</h3>
+      <ol class="hint">
+        <li>Load a song. Your settings are saved per song in this browser, so each track keeps its own vibe.</li>
+        <li>Pick a preset in <b>Look</b>, then shape it: every slider changes how the sound is turned into shapes.</li>
+        <li>Use the <b>Hear</b> pads (or Focus sliders) to make the visuals react only to the low end, mids or highs.</li>
+        <li>At the drop, press <b>+ LOOK HERE</b> and change things. That look starts at that moment.</li>
+        <li>Arm <b>REC MOVES</b> and perform: slider moves and pad hits are saved onto the timeline.</li>
+        <li>Export: quick record for previews, final render for the upload.</li>
+      </ol>
+      <h3>Keys</h3>
+      <table class="keys">
+        <tr><td><kbd>Space</kbd></td><td>Play / pause</td></tr>
+        <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></td><td>Hear low / mid / high / all</td></tr>
+        <tr><td><kbd>F</kbd> <kbd>S</kbd> (hold)</td><td>Flash / strobe</td></tr>
+        <tr><td><kbd>R</kbd></td><td>Arm / disarm REC MOVES</td></tr>
+        <tr><td><kbd>L</kbd></td><td>New look at playhead</td></tr>
+        <tr><td><kbd>I</kbd> <kbd>O</kbd></td><td>Set export in / out</td></tr>
+        <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Seek 5 seconds</td></tr>
+        <tr><td><kbd>P</kbd></td><td>Perform view</td></tr>
+      </table>
+      <p class="hint">Click the timeline to jump. Drag a look's flag to move it.</p>
+    </div>
+  </aside>
+</main>
+<nav id="chips" aria-label="Objects"></nav>
+<div id="hud"><div id="hudL" class="hudcol"></div><div id="hudR" class="hudcol"></div></div>
+<div id="tlDock"></div>
+<button id="unhideBtn" class="btn">◉ Show HUD</button>
+<div id="toast"></div>
+<script type="module" src="js/main.js?v=9"></script>
+</body>
+</html>
