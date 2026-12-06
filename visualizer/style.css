@@ -139,61 +139,107 @@ body.perform #panel { display: none; }
 
 
 /* text colour swatches */
-#hudColors { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
-#hudColors .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-right: 2px; }
-#hudColors button, #hudColors .custom { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #ffffff30; background: var(--c); cursor: pointer; padding: 0; position: relative; }
-#hudColors button.on { outline: 2px solid var(--text); outline-offset: 2px; }
-#hudColors .custom { background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; }
-#hudColors .custom input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
-#hudColors .custom span { color: #000; font-weight: 800; pointer-events: none; text-shadow: 0 0 3px #fff; }
 
-#hud, #showHud { display: none; }
 
-/* ---------- phone / tablet: full-screen visual + scrolling HUD ---------- */
-body.mobile { --hudH: max(132px, 25dvh); height: 100dvh; overflow: hidden; background: #000; }
-body.mobile.hudBig { --hudH: 58dvh; }
-body.mobile main { display: block; }
-body.mobile #left { padding: 0; }
-body.mobile #stage { position: fixed; inset: 0; border-radius: 0; z-index: 1; }
-body.mobile #hud { display: flex; flex-direction: column; position: fixed; left: 0; right: 0; bottom: 0; height: var(--hudH); z-index: 5;
-  background: linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.28)); transition: height .2s;
-  text-shadow: 0 1px 3px rgba(0,0,0,.9); }
-body.mobile #hudTop { flex: none; padding: 0 12px 6px; }
-body.mobile #hudScroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
-  padding: 2px 12px calc(24px + env(safe-area-inset-bottom));
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px); mask-image: linear-gradient(to bottom, transparent 0, #000 14px); }
-body.mobile #hudScroll > * { margin-bottom: 12px; }
-#hudHandle { display: block; width: 100%; height: 18px; background: none; border: 0; cursor: pointer; padding: 0; }
-#hudHandle i { display: block; width: 44px; height: 5px; border-radius: 3px; background: var(--text); opacity: .6; margin: 7px auto 0; box-shadow: 0 1px 3px #000; }
-body.mobile #transport { gap: 10px; }
-body.mobile #transport .grow { display: none; }
-body.mobile #time { min-width: 0; font-size: 12px; }
-body.mobile #meters { width: 120px; height: 30px; background: rgba(0,0,0,.25); }
-body.mobile #top { padding: 0; background: none; border: 0; gap: 8px; }
-body.mobile .brand { display: none; }
-body.mobile .song { min-width: 0; flex-wrap: wrap; }
-body.mobile #songName { max-width: 100%; flex-basis: 100%; }
-body.mobile #panel { display: block; background: none; border: 0; }
-body.mobile .tabs { background: rgba(0,0,0,.18); border-radius: 8px; border: 0; }
-body.mobile .tabs button { text-shadow: inherit; }
-body.mobile .tab { overflow: visible; padding: 12px 0 0; }
-body.mobile .pad kbd, body.mobile .btn kbd { display: none; }
-body.mobile .pad, body.mobile .btn:not(.primary), body.mobile .seg, body.mobile select, body.mobile input[type=text], body.mobile input:not([type]), body.mobile #timeline,
-body.mobile details.group, body.mobile .presetbox, body.mobile .item { background: rgba(0,0,0,.22); border-color: rgba(255,255,255,.18); }
-body.mobile .pad { padding: 10px 12px; min-height: 40px; }
-body.mobile .pad.on { background: rgba(0,229,255,.25); }
-body.mobile .pad.mom.on { background: #fff; color: #000; }
-body.mobile .pad.rec.on { background: var(--rec); }
-body.mobile select option { background: #120f1d; }
-body.mobile.perform #hud { display: none; }
-body.mobile.perform #showHud { display: inline-flex; position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 6; background: rgba(0,0,0,.3); }
-body.mobile #toast { bottom: calc(var(--hudH) + 12px); }
 .vh { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
 #frameGuide { position: absolute; border: 1px dashed #ffffff55; pointer-events: none; display: none; border-radius: 2px; }
 #frameGuide span { position: absolute; top: 4px; left: 6px; font-size: 10px; color: #ffffffaa; letter-spacing: .5px; }
-body.mobile #frameGuide.show { display: block; }
-body.mobile #view { box-shadow: none; }
-body.mobile #stage { background: #000; }
 
 .imgctl { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .imgctl img { width: 56px; height: 56px; object-fit: cover; border-radius: 50%; border: 1px solid var(--line); display: none; }
+
+/* per-control reset */
+.rst { margin-left: auto; background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 13px; padding: 0 2px; line-height: 1; }
+.rst:hover { color: var(--text); }
+#restartBtn { font-size: 15px; }
+#hudHideBtn, #chips, #hud, #tlDock, #unhideBtn, .hbar { display: none; }
+
+/* ================= phone / Fold: full-screen visual + thumb HUD ================= */
+body.mobile { height: 100dvh; overflow: hidden; background: #000; --colW: min(310px, 37vw); }
+body.mobile #top, body.mobile #panel, body.mobile #transport, body.mobile #pads { display: none; }
+body.mobile #hud #top, body.mobile #hud #pads { display: flex; }
+body.mobile main { display: block; }
+body.mobile #left { padding: 0; }
+body.mobile #stage { position: fixed; inset: 0; border-radius: 0; z-index: 1; background: #000; }
+body.mobile #view { box-shadow: none; touch-action: none; }
+body.mobile #toast { top: 64px; bottom: auto; transform: translateX(-50%); }
+
+/* floating object buttons, stuck to the top */
+body.mobile #chips { display: flex; position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 8px; right: 8px; z-index: 7; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px; }
+body.mobile #chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid rgba(255,255,255,.25);
+  background: rgba(0,0,0,.35); color: var(--text); font: 600 14px inherit; font-family: inherit; text-shadow: 0 1px 3px #000; cursor: pointer; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.chip .dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,.25); }
+.chip.lit .dot { background: var(--accent2); box-shadow: 0 0 6px var(--accent2); }
+.chip.on { background: rgba(255,43,214,.35); border-color: var(--accent); }
+.chip.drag span::after { content: ' ✥'; opacity: .8; }
+
+/* the HUD: one column when folded */
+body.mobile #hud { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; pointer-events: none; }
+body.mobile .hudcol { pointer-events: auto; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; text-shadow: 0 1px 3px rgba(0,0,0,.95); }
+body.mobile #hudL { height: max(190px, 40dvh); padding: 8px 12px calc(20px + env(safe-area-inset-bottom));
+  background: linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.35) 30%); }
+body.mobile #hudR { display: none; }
+body.mobile .hudcol > * { margin-bottom: 10px; }
+body.mobile .hbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+body.mobile #time { font-size: 12px; min-width: 0; }
+body.mobile #meters { width: 110px; height: 30px; background: rgba(0,0,0,.25); }
+body.mobile #hudHideBtn { display: inline-flex; }
+body.mobile .padgroup { gap: 8px; }
+body.mobile .pad { min-height: 46px; min-width: 56px; padding: 0 14px; font-size: 13px; }
+body.mobile .pad kbd, body.mobile .btn kbd { display: none; }
+body.mobile .btn { min-height: 40px; }
+body.mobile .btn.round { width: 48px; height: 48px; }
+body.mobile .btn.small { min-height: 34px; padding: 0 10px; }
+body.mobile .pad, body.mobile .btn:not(.primary), body.mobile .seg, body.mobile select, body.mobile input[type=text], body.mobile input:not([type]),
+body.mobile #timeline, body.mobile .presetbox, body.mobile .item, body.mobile .chip { background-color: rgba(0,0,0,.3); border-color: rgba(255,255,255,.2); }
+body.mobile .pad.on { background: rgba(0,229,255,.3); }
+body.mobile .pad.mom.on { background: #fff; color: #000; text-shadow: none; }
+body.mobile .pad.rec.on { background: var(--rec); }
+body.mobile select option { background: #120f1d; }
+body.mobile #timeline { height: 56px; }
+body.mobile .tab { display: block; overflow: visible; padding: 0; }
+body.mobile .songbox > * { margin-bottom: 10px; }
+body.mobile .songbox #top { padding: 0; background: none; border: 0; gap: 8px; }
+body.mobile .songbox .brand { display: none; }
+body.mobile .songbox .song { min-width: 0; flex-wrap: wrap; }
+body.mobile .songbox #songName { max-width: 100%; flex-basis: 100%; }
+
+.sechead { display: flex; align-items: center; gap: 6px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.15); }
+.sechead b { font-size: 15px; margin-right: auto; }
+.sechead .close { min-width: 40px; justify-content: center; }
+
+/* controls: big thumbs, short travel */
+body.mobile .secgrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 12px; }
+body.mobile .secgrid.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+body.mobile .ctl { padding: 4px 0; gap: 0 6px; }
+body.mobile .ctl label { font-size: 12.5px; }
+body.mobile .ctl output { font-size: 12px; min-width: 38px; }
+body.mobile .rst { font-size: 18px; min-width: 32px; min-height: 30px; }
+body.mobile .ctl input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; max-width: 200px; height: 40px; background: transparent; margin: 0; touch-action: pan-y; }
+body.mobile .ctl input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: rgba(255,255,255,.28); }
+body.mobile .ctl input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px; height: 30px; margin-top: -11px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; box-shadow: 0 1px 6px rgba(0,0,0,.6); }
+body.mobile .ctl input[type=range]::-moz-range-track { height: 8px; border-radius: 4px; background: rgba(255,255,255,.28); }
+body.mobile .ctl input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; }
+body.mobile .ctl.automated input[type=range]::-webkit-slider-thumb { background: #ff9b2b; }
+body.mobile .ctl select { max-width: 100%; min-height: 38px; grid-column: 1 / -1; }
+body.mobile .switch { width: 50px; height: 28px; }
+body.mobile .switch span::after { width: 22px; height: 22px; }
+body.mobile .switch input:checked + span::after { transform: translateX(22px); }
+
+/* unfolded: split like a split keyboard, one block under each thumb */
+body.mobile.split #hud { top: 0; }
+body.mobile.split .hudcol { position: absolute; bottom: 0; width: var(--colW); height: min(66dvh, calc(100dvh - 70px)); display: block;
+  padding: 10px 12px calc(16px + env(safe-area-inset-bottom)); background: linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.32) 18%); }
+body.mobile.split #hudL { left: 0; }
+body.mobile.split #hudR { right: 0; }
+body.mobile.split #tlDock { display: block; position: fixed; z-index: 5; bottom: calc(10px + env(safe-area-inset-bottom)); left: calc(var(--colW) + 10px); right: calc(var(--colW) + 10px); }
+body.mobile.split #tlDock #timeline { height: 64px; }
+
+/* hide HUD: only the visual and one button */
+body.mobile.hudHidden #chips, body.mobile.hudHidden #hud, body.mobile.hudHidden #tlDock { display: none; }
+body.mobile.hudHidden #unhideBtn { display: inline-flex; position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 8; min-height: 46px; background: rgba(0,0,0,.35); border-color: rgba(255,255,255,.3); }
+body.mobile.split #hudR { display: block; }
+body.mobile:not(.split) .padgroup .lbl { display: none; }
+body.mobile:not(.split) .pad { min-width: 0; padding: 0 11px; font-size: 12px; min-height: 42px; }
+body.mobile:not(.split) .hudcol > .padgroup { display: inline-flex; margin-right: 6px; vertical-align: top; }

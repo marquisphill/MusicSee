@@ -13,7 +13,7 @@ export const DRIVES = [
 
 export const GROUPS = [
   {
-    id: 'sound', title: 'Sound reaction', open: true,
+    id: 'sound', short: 'Sound', title: 'Sound reaction', open: true,
     hint: 'How the song is heard. The focus window decides which frequencies any visual can react to.',
     params: [
       R('focusLo', 'Focus from (Hz)', 20, 16000, 1, 20, { log: true }),
@@ -28,10 +28,12 @@ export const GROUPS = [
     ],
   },
   {
-    id: 'core', title: 'Core shape', open: true,
+    id: 'core', short: 'Core', move: 'core', size: 'coreSize', title: 'Core shape', open: true,
     hint: 'A 3D object that warps with the spectrum. Spikes = how far it bends.',
     params: [
       T('coreOn', 'Show', true),
+      R('coreMX', 'Move ↔', -15, 15, 0.01, 0),
+      R('coreMY', 'Move ↕', -15, 15, 0.01, 0),
       S('coreShape', 'Shape', [['sphere', 'Sphere'], ['torus', 'Torus'], ['knot', 'Knot'], ['cube', 'Cube'], ['crystal', 'Crystal']], 'sphere'),
       S('coreMode', 'Draw as', [['solid', 'Solid'], ['wire', 'Wireframe'], ['points', 'Points']], 'solid'),
       R('coreSize', 'Size', 0.2, 4, 0.01, 1.3),
@@ -49,10 +51,12 @@ export const GROUPS = [
     ],
   },
   {
-    id: 'bars', title: 'Spectrum bars',
+    id: 'bars', short: 'Bars', move: 'bars', size: 'barsRadius', title: 'Spectrum bars',
     hint: 'One bar per frequency. Morph bends the row from a line into a ring, spiral and helix.',
     params: [
       T('barsOn', 'Show', true),
+      R('barsMX', 'Move ↔', -15, 15, 0.01, 0),
+      R('barsMY', 'Move ↕', -15, 15, 0.01, 0),
       R('barsCount', 'Bars', 16, 256, 1, 96),
       R('barsMorph', 'Shape: line → ring → spiral → helix', 0, 3, 0.01, 1),
       R('barsRadius', 'Radius', 0.5, 10, 0.01, 2.6),
@@ -71,10 +75,12 @@ export const GROUPS = [
     ],
   },
   {
-    id: 'tunnel', title: 'Tunnel',
+    id: 'tunnel', short: 'Tunnel', move: 'tun', size: 'tunRadius', title: 'Tunnel',
     hint: 'Rings fly at the camera carrying the spectrum. Sides changes the ring from a triangle to a circle.',
     params: [
       T('tunOn', 'Show', false),
+      R('tunMX', 'Move ↔', -15, 15, 0.01, 0),
+      R('tunMY', 'Move ↕', -15, 15, 0.01, 0),
       R('tunSides', 'Sides (3 = triangle, 64 = circle)', 3, 64, 1, 6),
       R('tunRadius', 'Radius', 1, 12, 0.01, 4),
       R('tunDepth', 'Length', 10, 150, 1, 70),
@@ -92,10 +98,12 @@ export const GROUPS = [
     ],
   },
   {
-    id: 'particles', title: 'Particles',
+    id: 'particles', short: 'Particles', move: 'part', size: 'partSpread', title: 'Particles',
     hint: 'A cloud of points that bursts outward on beats.',
     params: [
       T('partOn', 'Show', true),
+      R('partMX', 'Move ↔', -15, 15, 0.01, 0),
+      R('partMY', 'Move ↕', -15, 15, 0.01, 0),
       R('partCount', 'Count', 1000, 40000, 1000, 9000),
       S('partShape', 'Shape', [['shell', 'Shell'], ['sphere', 'Ball'], ['galaxy', 'Galaxy'], ['cube', 'Cube'], ['ring', 'Ring']], 'shell'),
       R('partSpread', 'Spread', 1, 40, 0.1, 9),
@@ -109,10 +117,12 @@ export const GROUPS = [
     ],
   },
   {
-    id: 'terrain', title: 'Terrain',
+    id: 'terrain', short: 'Terrain', move: 'ter', size: 'terWidth', title: 'Terrain',
     hint: 'The spectrum over time, scrolling away like a landscape.',
     params: [
       T('terOn', 'Show', false),
+      R('terMX', 'Move ↔', -15, 15, 0.01, 0),
+      R('terMY', 'Move ↕', -15, 15, 0.01, 0),
       R('terHeight', 'Height', 0, 8, 0.01, 2.5),
       R('terWidth', 'Width', 4, 80, 0.1, 24),
       R('terDepth', 'Depth', 4, 120, 0.1, 40),
@@ -126,10 +136,12 @@ export const GROUPS = [
     ],
   },
   {
-    id: 'scope', title: 'Waveform',
+    id: 'scope', short: 'Wave', move: 'scope', size: 'scopeRadius', title: 'Waveform',
     hint: 'The raw sound wave drawn as a ring or a line.',
     params: [
       T('scopeOn', 'Show', false),
+      R('scopeMX', 'Move ↔', -15, 15, 0.01, 0),
+      R('scopeMY', 'Move ↕', -15, 15, 0.01, 0),
       S('scopeShape', 'Shape', [['ring', 'Ring'], ['line', 'Line']], 'ring'),
       R('scopeRadius', 'Radius / width', 0.5, 12, 0.01, 3.4),
       R('scopeAmp', 'Wave height', 0, 5, 0.01, 1.2),
@@ -139,10 +151,12 @@ export const GROUPS = [
     ],
   },
   {
-    id: 'image', title: 'Picture',
+    id: 'image', short: 'Picture', move: 'img', size: 'imgSize', title: 'Picture',
     hint: 'Your artwork or profile picture, cut to a circle or square, pulsing with the beat.',
     params: [
       T('imgOn', 'Show', false),
+      R('imgMX', 'Move ↔', -15, 15, 0.01, 0),
+      R('imgMY', 'Move ↕', -15, 15, 0.01, 0),
       { id: 'imgData', label: 'Picture', type: 'image', def: 'assets/chillistick.jpg', global: true },
       S('imgStyle', 'Style', [['flat', 'Flat badge'], ['relief', '3D copy (solid, bends with the music)'], ['particles', '3D copy made of pixels (can burst apart)']], 'flat'),
       S('imgPlace', 'Where', [['center', 'Centre (crisp, in front)'], ['scene', 'Inside the 3D scene (glows)'], ['top', 'Top'], ['bottom', 'Bottom'], ['corner', 'Corner badge']], 'center'),
@@ -169,10 +183,12 @@ export const GROUPS = [
     ],
   },
   {
-    id: 'title', title: 'Title text',
+    id: 'title', short: 'Title', move: 'title', size: 'titleSize', overlay: true, title: 'Title text',
     hint: 'Song and artist name burned into the video.',
     params: [
       T('titleOn', 'Show', false),
+      R('titleMX', 'Move ↔', -6, 6, 0.01, 0),
+      R('titleMY', 'Move ↕', -6, 6, 0.01, 0),
       X('titleText', 'Song title', 'Buzz Town'),
       X('artistText', 'Artist', 'Phill'),
       S('titleFont', 'Font', [['sans', 'Clean'], ['wide', 'Wide'], ['serif', 'Serif'], ['mono', 'Mono']], 'wide', { global: true }),
@@ -184,7 +200,7 @@ export const GROUPS = [
     ],
   },
   {
-    id: 'camera', title: 'Camera',
+    id: 'camera', short: 'Camera', title: 'Camera',
     hint: 'Where you watch from, and how hard the camera reacts.',
     params: [
       R('camDist', 'Distance', 2, 50, 0.01, 9),
@@ -198,7 +214,7 @@ export const GROUPS = [
     ],
   },
   {
-    id: 'fx', title: 'Colour & FX',
+    id: 'fx', short: 'FX', title: 'Colour & FX',
     hint: 'Glow, trails, colour shifting and flashes for the whole picture.',
     params: [
       C('bgCol', 'Background', '#05030a'),

@@ -8,7 +8,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>MusicSee Visualizer Builder</title>
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
 </script>
@@ -57,6 +57,7 @@
     </div>
 
     <div id="transport">
+      <button id="restartBtn" class="btn round" title="Play from the start">⏮</button>
       <button id="playBtn" class="btn primary round" title="Play / pause (Space)">▶</button>
       <span id="time" class="mono">0:00.0 / 0:00</span>
       <canvas id="meters" width="168" height="36" title="Live band levels: sub, bass, low mids, mids, high mids, air, beat"></canvas>
@@ -66,6 +67,7 @@
       <span class="grow"></span>
       <button id="performBtn" class="btn ghost" title="Hide the side panel (P)">Perform view</button>
       <button id="fsBtn" class="btn ghost" title="Full screen">⛶</button>
+      <button id="hudHideBtn" class="btn ghost" title="Hide the controls">Hide HUD</button>
     </div>
 
     <div id="pads">
@@ -192,14 +194,11 @@
     </div>
   </aside>
 </main>
-<div id="hud">
-  <div id="hudTop">
-    <button id="hudHandle" aria-label="Make the controls bigger or smaller"><i></i></button>
-  </div>
-  <div id="hudScroll"></div>
-</div>
-<button id="showHud" class="btn">☰ Controls</button>
+<nav id="chips" aria-label="Objects"></nav>
+<div id="hud"><div id="hudL" class="hudcol"></div><div id="hudR" class="hudcol"></div></div>
+<div id="tlDock"></div>
+<button id="unhideBtn" class="btn">◉ Show HUD</button>
 <div id="toast"></div>
-<script type="module" src="js/main.js?v=7"></script>
+<script type="module" src="js/main.js?v=8"></script>
 </body>
 </html>

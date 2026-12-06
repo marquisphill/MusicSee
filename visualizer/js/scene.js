@@ -8,7 +8,7 @@ import { AfterimagePass } from 'three/addons/postprocessing/AfterimagePass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RGBShiftShader } from 'three/addons/shaders/RGBShiftShader.js';
-import { SPEC_BINS, F_MIN, F_MAX } from './audio.js?v=7';
+import { SPEC_BINS, F_MIN, F_MAX } from './audio.js?v=8';
 
 const NOISE = /* glsl */ `
 vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
@@ -705,7 +705,7 @@ class ImageLayer {
     if (p.imgPlace === 'top') y = visH / 2 - base * 0.65;
     else if (p.imgPlace === 'bottom') y = -visH / 2 + base * 0.65;
     else if (p.imgPlace === 'corner') { x = visW / 2 - base * 0.7; y = visH / 2 - base * 0.7; }
-    this.front.position.set(x, y, -dist);
+    this.front.position.set(x + p.imgMX * 0.55, y + p.imgMY * 0.55, -dist);
   }
 }
 
@@ -897,7 +897,7 @@ class TitleLayer {
     this.mesh.scale.set(w / 4, w / 4, 1);
     const h = w / 4;
     const y = p.titlePos === 'top' ? visH / 2 - h * 0.7 : p.titlePos === 'center' ? 0 : -visH / 2 + h * 0.7;
-    this.mesh.position.set(0, y, -dist);
+    this.mesh.position.set(p.titleMX, y + p.titleMY, -dist);
     this.mat.opacity = p.titleOpacity;
   }
 }
@@ -932,8 +932,16 @@ export class Stage {
     this.image = new ImageLayer(this.overlayScene, this.overlayCam, this.scene);
     this.imageObj = new ImageObjectLayer(this.specTex);
     this.objScene = new THREE.Scene();
-    this.objScene.add(this.imageObj.group);
-    for (const l of [this.core, this.bars, this.tunnel, this.particles, this.terrain, this.scope]) this.scene.add(l.group);
+    // each object sits in a "mover" so it can be dragged around the screen
+    const wrap = (group, scene) => { const m = new THREE.Group(); m.add(group); scene.add(m); return m; };
+    this.movers = {
+      core: wrap(this.core.group, this.scene), bars: wrap(this.bars.group, this.scene), tun: wrap(this.tunnel.group, this.scene),
+      part: wrap(this.particles.group, this.scene), ter: wrap(this.terrain.group, this.scene), scope: wrap(this.scope.group, this.scene),
+      img: wrap(this.imageObj.group, this.objScene),
+    };
+    this.inScene = this.image.inScene;
+    this.movers.img.add(this.image.inScene);
+    this._right = new THREE.Vector3(); this._up = new THREE.Vector3();
 
     this.composer = new EffectComposer(this.renderer);
     this.renderPass = new RenderPass(this.scene, this.camera);
@@ -997,6 +1005,12 @@ export class Stage {
     cam.position.set(Math.sin(this.orbit) * dist + sx * shake, p.camHeight + sy * shake, Math.cos(this.orbit) * dist);
     cam.lookAt(0, 0, 0);
     cam.rotateZ(p.camRoll * deg);
+    cam.updateMatrixWorld();
+    this._right.setFromMatrixColumn(cam.matrixWorld, 0);
+    this._up.setFromMatrixColumn(cam.matrixWorld, 1);
+    for (const pre in this.movers) {
+      this.movers[pre].position.copy(this._right).multiplyScalar(p[pre + 'MX'] || 0).addScaledVector(this._up, p[pre + 'MY'] || 0);
+    }
     this.tunnel.group.rotation.y = this.orbit; // keep the tunnel pointing at the camera
     this.tunnel.update(dt, a, p, beat, dist);
     this.title.update(dt, p, beat, this.overlayCam);
@@ -1030,4 +1044,18 @@ export class Stage {
   }
 
   render() { this.composer.render(); }
+
+  // put an object's spin back to zero so it lines up perfectly again
+  resetSpin(id) {
+    switch (id) {
+      case 'core': this.core.group.rotation.set(0, 0, 0); break;
+      case 'bars': this.bars.spin = 0; break;
+      case 'tunnel': this.tunnel.spin = 0; this.tunnel.offset = 0; break;
+      case 'particles': this.particles.phase = 0; this.particles.burst = 0; break;
+      case 'scope': this.scope.spin = 0; break;
+      case 'image': this.image.spin = 0; this.imageObj.spin = 0; this.imageObj.burst = 0; break;
+      case 'camera': this.orbit = 0; break;
+      case 'fx': this.hue = 0; this.hueKick = 0; break;
+    }
+  }
 }
