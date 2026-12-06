@@ -229,7 +229,7 @@
   let aimAng = -Math.PI / 2; try { aimAng = clamp(+(localStorage.getItem('bhd.toy.aim') || -Math.PI / 2), AIM_MIN, AIM_MAX); } catch (e) {}
   let aim = { x: Math.cos(aimAng), y: Math.sin(aimAng) }, firing = null, fireAcc = 0, drag = null, railTarget = railX;
   const pads = new Map();   // pointer id -> where that thumb is
-  function setAimAng(a) { aimAng = clamp(a, AIM_MIN, AIM_MAX); aim = { x: Math.cos(aimAng), y: Math.sin(aimAng) }; }
+  function setAimAng(a) { if (!isFinite(a)) return; aimAng = clamp(a, AIM_MIN, AIM_MAX); aim = { x: Math.cos(aimAng), y: Math.sin(aimAng) }; }
   function padsChanged() {
     let aimPad = null; for (const p of pads.values()) { if (p.y >= H - stripH()) railTarget = clamp(p.x / W, RAIL_PAD / W, 1 - RAIL_PAD / W); else aimPad = p; }
     firing = aimPad; pointAt();
@@ -392,7 +392,7 @@
   const G_RATE = 1.5, G_BOOST = 6, G_SWEET_BOOST = 10, BOOST_SEC = 10;
   const gFireRate = () => G.on && now() < G.boostUntil ? G.boostRate : G_RATE;
   function gBoost(rate) { const t = now(); G.boostRate = Math.max(rate, t < G.boostUntil ? G.boostRate : 0); G.boostUntil = t + BOOST_SEC; gHud(); }
-  const gMaxOnScreen = () => Math.min(6, 3 + Math.floor(G.cleared / 4));
+  const gMaxOnScreen = () => Math.min(5, 2 + Math.floor(G.cleared / 6));   // Phill: too many shapes too early made it unbeatable
   // a regular polygon with a flat bottom edge, and its walls with a gap (the opening) cut out of the bottom
   function makeShape(n, R, edge) {
     const v = []; for (let k = 0; k < n; k++) { const a = Math.PI / 2 + Math.PI / n + 2 * Math.PI * k / n; v.push([Math.cos(a) * R, Math.sin(a) * R]); }
@@ -448,7 +448,7 @@
   function gSpawn(y) {
     const need = gNeed(), R = gR(need);
     let x = 0, ok = false;
-    for (let tries = 0; tries < 14 && !ok; tries++) { x = R + 10 + Math.random() * Math.max(1, W - 2 * R - 20); ok = G.stacks.every((o) => Math.hypot(o.x - x, o.y - y) > o.R + R + 24); }
+    for (let tries = 0; tries < 14 && !ok; tries++) { x = R + 10 + Math.random() * Math.max(1, W - 2 * R - 20); ok = G.stacks.every((o) => Math.hypot(o.x - x, o.y - y) > o.R + R + 70); }
     if (!ok) return false;
     const [shape, n] = SHAPES[gCount % SHAPES.length];
     G.stacks.push(gMake(x, y, n, shape, need, R)); return true;
@@ -550,8 +550,17 @@
       }
     }
     // keep it readable: at most 2 per target, and no two circles on top of each other
-    const out = []; for (const s of shots.sort((a, b) => a.S[1] - b.S[1])) {
-      if (out.filter((o) => o.T === s.T).length >= 2) continue; if (out.some((o) => Math.hypot(o.S[0] - s.S[0], o.S[1] - s.S[1]) < 26)) continue; out.push(s); }
+    // how many shapes each shot can clear: after its shape goes, the same line runs on (banking off side walls) into the next opening?
+    for (const s of shots) { let n = 1, px = s.D[0], py = s.D[1], dx = s.r[0], dy = s.r[1]; const gone = [s.T];
+      for (let k = 0; k < 4; k++) {
+        const segs = all.filter((o) => !gone.includes(o)).flatMap((o) => absSegs(o, BALL_R + 1)).concat([[4, 0, 4, H], [W - 4, 0, W - 4, H]]);
+        const hs = rayHit(px, py, dx, dy, segs, 2000), doors = targets.filter((o) => !gone.includes(o)).map((o) => ({ o, h: raySeg(px, py, dx, dy, [o.x + o.doorSeg[0][0], o.y + o.doorSeg[0][1], o.x + o.doorSeg[1][0], o.y + o.doorSeg[1][1]]) })).filter((d) => d.h && (!hs || d.h.t < hs.t) && dx * d.o.doorN[0] + dy * d.o.doorN[1] < -.3).sort((a, b) => a.h.t - b.h.t);
+        if (doors.length) { const d = doors[0]; n++; gone.push(d.o); px += dx * d.h.t; py += dy * d.h.t; continue; }
+        if (hs && hs.seg.length === 4) { px += dx * hs.t; py += dy * hs.t; dx = -dx; continue; }   // a side wall: bank and carry on
+        break; }
+      s.clears = n; }
+    const out = []; for (const s of shots.sort((a, b) => b.clears - a.clears || a.S[1] - b.S[1])) {
+      if (out.length >= 4) break; if (out.filter((o) => o.T === s.T).length >= 2) continue; if (out.some((o) => Math.hypot(o.S[0] - s.S[0], o.S[1] - s.S[1]) < 26)) continue; out.push(s); }
     return out;
   }
   // real aim for a shot: seen from the falling shapes a ball moves at v·aim − (0, fall), so the barrel leads a little
@@ -565,7 +574,7 @@
       const cx = W * (.25 + Math.random() * .5), c = { x: cx, y: cy }, placed = [], plan = [];
       let ok = true;
       for (let k = 0; k < n && ok; k++) {
-        let S, r, D; const mode = k > 0 && Math.random() < .3 ? 'chain' : k > 0 && Math.random() < .45 ? 'shape' : 'wall';
+        let S, r, D, chainFrom = null; const mode = k > 0 && Math.random() < .3 ? 'chain' : k > 0 && Math.random() < .45 ? 'shape' : 'wall';
         if (mode === 'wall') {
           const wx = Math.random() < .5 ? 4 : W - 4; S = [wx, bandTop + 40 + Math.random() * (bandBot - bandTop - 40)];
           let dx = S[0] - cx, dy = S[1] - cy; const l = Math.hypot(dx, dy); dx /= l; dy /= l; if (dy > -.3) { ok = false; break; }
@@ -577,15 +586,15 @@
           const dn = dx * sg[4] + dy * sg[5]; if (dn > -.2) { ok = false; break; } r = [dx - 2 * dn * sg[4], dy - 2 * dn * sg[5]];
           const L = 80 + Math.random() * 150; D = [S[0] + r[0] * L, S[1] + r[1] * L];
         } else {   // chain: carry on past an earlier shape's opening along the same line
-          const A = plan[Math.floor(Math.random() * plan.length)]; r = A.r; const L = 2 * A.R + 30 + Math.random() * 120; D = [A.D[0] + r[0] * L, A.D[1] + r[1] * L]; S = A.S;
+          const A = plan[Math.floor(Math.random() * plan.length)]; chainFrom = A; r = A.r; const L = 2 * A.R + 30 + Math.random() * 120; D = [A.D[0] + r[0] * L, A.D[1] + r[1] * L]; S = A.S;
         }
         const [nn, shape] = polys[Math.floor(Math.random() * polys.length)], need = 3 + Math.min(5, G.groupsDone) + Math.floor(Math.random() * 2);
         const R = Math.max(nn === 6 ? 56 : nn === 5 ? 50 : 44, Math.min(62, 40 + need * 1.6)), e = edgeOf(nn, R, r); if (e < 0) { ok = false; break; }
         const ea = Math.PI / 2 + Math.PI / nn + 2 * Math.PI * (e + .5) / nn, ap = R * Math.cos(Math.PI / nn);
         const ox = D[0] - Math.cos(ea) * ap, oy = D[1] - Math.sin(ea) * ap;
         if (ox < R + 6 || ox > W - R - 6 || oy - R < bandTop - 30 || oy + R > bandBot + 60) { ok = false; break; }
-        if (placed.some((o) => Math.hypot(o.x - ox, o.y - oy) < o.R + R + 14)) { ok = false; break; }
-        const geo = makeShape(nn, R, e), ds = geo.doorSeg, o = { x: ox, y: oy, R, n: nn, shape, need, edge: e, segs: geo.segs, dc: [(ds[0][0] + ds[1][0]) / 2, (ds[0][1] + ds[1][1]) / 2], doorN: geo.doorN };
+        if (placed.some((o, i) => Math.hypot(o.x - ox, o.y - oy) < o.R + R + (mode === 'chain' && plan[i] === chainFrom ? 14 : 50))) { ok = false; break; }   // room around shapes, unless a chain needs them close
+        const geo = makeShape(nn, R, e), ds = geo.doorSeg, o = { x: ox, y: oy, R, n: nn, shape, need, edge: e, segs: geo.segs, doorSeg: ds, dc: [(ds[0][0] + ds[1][0]) / 2, (ds[0][1] + ds[1][1]) / 2], doorN: geo.doorN };
         placed.push(o); plan.push({ S, r, D, R, mode });
       }
       if (!ok) continue;
@@ -609,7 +618,7 @@
   function sweetSpawn(sw, t) {   // phase 2: the group slides in from the top
     const bot = Math.max(...sw.design.placed.map((o) => o.y + o.R)), o0 = -(bot + 12);
     for (const o of sw.design.placed) { const st = gMake(o.x, o.y + o0, o.n, o.shape, o.need, o.R, o.edge); st.group = sw; G.stacks.push(st); sw.members.push(st); sw.targets.push(st); }
-    sw.phase = 'group'; G.groupsDone++;
+    sw.phase = 'group'; sw.slide = -o0; G.groupsDone++;   // it glides down to its spot in a couple of seconds, then cascades normally
   }
   function sweetStep(fall, t) {
     const sw = G.sweet;
@@ -617,10 +626,12 @@
     sw.onRail = Math.abs(cannon().x - sw.rx) < SW_TOL;
     sw.held = sw.onRail ? sw.held + fall / Math.max(1e-6, gFall()) : 0;
     if (sw.phase === 'zone') { const age = t - sw.t0; if ((sw.onRail && age >= ZONE_LEAD) || age >= ZONE_FORCE) sweetSpawn(sw, t); return; }
+    if (sw.slide > .5) { const dt = fall / Math.max(1e-6, gFall()), ex = sw.slide * Math.min(1, dt * 1.6); sw.slide -= ex;
+      for (const m of sw.members) if (G.stacks.includes(m)) m.y += ex; for (const b of T.balls) if (b.inside && sw.members.includes(b.inside)) b.y += ex; }
     if (sw.targets.some((s) => !s.cleared && !G.stacks.includes(s))) return sweetEnd(false, t);   // one fell off: the chance is gone
-    if (sw.onRail && sw.held >= SPOT_DELAY) {
+    if (sw.onRail) {   // Phill: show the best shots as soon as the cannon is in the zone
       if (!sw.solveAt || t - sw.solveAt > .05) { sw.solveAt = t; const live = sw.targets.filter((s) => G.stacks.includes(s));
-        sw.shots = bankShots(cannon(), live, live, G.stacks).filter((s) => s.S[1] > 60 && s.T.y - s.T.R > 56); }   // only shapes fully below the top bar
+        sw.shots = bankShots(cannon(), live, live, G.stacks).filter((s) => s.S[1] > 40 && s.D[1] > 40); }
     } else { sw.shots = []; sw.lock = false; }
   }
   function sweetCheck(grp, t) { if (grp === G.sweet && grp.targets.every((s) => s.cleared)) sweetEnd(true, t); }
@@ -726,7 +737,7 @@
     sweetStep(fall, t);
     // keep new shapes coming from the top (held back while a sweet-spot group is still sliding in, so nothing lands in its paths)
     const holdBack = G.sweet && (G.sweet.phase === 'zone' || G.sweet.members.some((m) => G.stacks.includes(m) && m.y - m.R < 150));
-    if (!holdBack && G.stacks.length < gMaxOnScreen() && t > G.spawnNext) { if (gSpawn(-90)) G.spawnNext = t + 2.2 / (1 + .08 * G.cleared); }
+    if (!holdBack && G.stacks.length < gMaxOnScreen() && t > G.spawnNext) { if (gSpawn(-90)) G.spawnNext = t + 3.5 / (1 + .05 * G.cleared); }
     if (Math.floor(t * 4) !== G.hudTick) { G.hudTick = Math.floor(t * 4); gHud(); }
     // balls: three small sub-steps so they can't skip through thin walls
     for (let i = T.balls.length - 1; i >= 0; i--) {
