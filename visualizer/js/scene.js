@@ -9,6 +9,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RGBShiftShader } from 'three/addons/shaders/RGBShiftShader.js';
 import { SPEC_BINS, F_MIN, F_MAX } from './audio.js?v=9';
+import { applyMaster } from './params.js?v=9';
 
 const NOISE = /* glsl */ `
 vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
@@ -1007,6 +1008,7 @@ export class Stage {
   }
 
   update(t, dt, a, p) {
+    p = applyMaster(p);
     const px = this.renderer.getDrawingBufferSize(this._v2 || (this._v2 = new THREE.Vector2())).y;
     this.core.uniforms.uPx.value = px;
     this.particles.uniforms.uPx.value = px;
@@ -1042,6 +1044,7 @@ export class Stage {
     this._up.setFromMatrixColumn(cam.matrixWorld, 1);
     for (const pre in this.movers) {
       this.movers[pre].position.copy(this._right).multiplyScalar(p[pre + 'MX'] || 0).addScaledVector(this._up, p[pre + 'MY'] || 0);
+      this.movers[pre].scale.setScalar(p.allSize ?? 1);
     }
     this.tunnel.group.rotation.y = this.orbit; // keep the tunnel pointing at the camera
     this.tunnel.update(dt, hear('tun'), p, beat, dist);

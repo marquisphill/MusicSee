@@ -1002,6 +1002,7 @@ const COMMON = {
 const g$ = (id) => GROUPS.find((g) => g.id === id);
 const TOOLS = [
   { id: 'sound', short: 'Master sound', icon: '〰', tip: 'Master frequency range, sensitivity, beat', group: g$('sound') },
+  { id: 'master', short: 'All objects', icon: '◇', tip: 'Move, size, spin, glow and tint every object at once', group: g$('master') },
   { id: 'camera', short: 'Camera', icon: '◎', tip: 'Distance, orbit, shake, roll', group: g$('camera') },
   { id: 'fx', short: 'Colour & FX', icon: '✺', tip: 'Background, bloom, trails, hue, flash', group: g$('fx') },
   { id: 'presets', short: 'Presets', icon: '★', tip: 'Start from a ready-made look' },
@@ -1035,8 +1036,10 @@ function buildMobile() {
   toolB.id = 'toolsBtn';
   const master = btn('chip icon', '〰', () => select('sound'), 'Master frequency control for every object');
   master.id = 'masterBtn';
+  const allB = btn('chip icon', '◇', () => select('master'), 'All objects: master move, size, spin, glow, tint');
+  allB.id = 'allBtn';
   const hide = $('#hudHideBtn'); hide.className = 'chip icon'; hide.innerHTML = '👁'; hide.title = 'Hide HUD: only the visual';
-  tools.append(master, songB, play, toolB, hide);
+  tools.append(master, allB, songB, play, toolB, hide);
   bar.append(add, tools, objs);
 
   // pop-up sheet
@@ -1150,7 +1153,8 @@ function updateTopBar(force) {
     box.appendChild(c);
   }
   if (!vis.length) box.appendChild(mk('span', 'nochips', 'Nothing on screen. Tap ＋ Add.'));
-  $('#toolsBtn').classList.toggle('on', isTool(ui.sel) && ui.sel !== 'sound');
+  $('#toolsBtn').classList.toggle('on', isTool(ui.sel) && ui.sel !== 'sound' && ui.sel !== 'master');
+  $('#allBtn').classList.toggle('on', ui.sel === 'master');
   $('#masterBtn').classList.toggle('on', ui.sel === 'sound');
 }
 
@@ -1393,6 +1397,10 @@ function renderHud() {
       const [a, b] = halves(rest);
       L.append(hdr, mk('div', 'colhint', 'Sits on top of every object\'s own Hears range'), top, P.hearG);
       (split ? R : L).append(a, b);
+    } else if (t.id === 'master') {
+      const [a, b] = halves(rows);
+      L.append(hdr, mk('div', 'colhint', 'Sits on top of every object\'s own controls'), a);
+      (split ? R : L).append(b);
     } else if (t.group) {
       const [a, b] = halves(rows);
       if (t.id === 'fx') L.append(hdr, P.hitG, a); else L.append(hdr, a);

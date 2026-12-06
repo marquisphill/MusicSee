@@ -214,6 +214,19 @@ export const GROUPS = [
     ],
   },
   {
+    id: 'master', short: 'All objects', title: 'All objects (master)',
+    hint: 'Sits on top of every object\'s own controls: moves, sizes, spins, glows and tints all of them together.',
+    params: [
+      R('allMX', 'Move all ↔', -15, 15, 0.01, 0),
+      R('allMY', 'Move all ↕', -15, 15, 0.01, 0),
+      R('allSize', 'Size of all ×', 0.2, 3, 0.01, 1),
+      R('allSpin', 'Spin of all ×', 0, 4, 0.01, 1),
+      R('allGlow', 'Glow of all ×', 0, 3, 0.01, 1),
+      C('allTint', 'Tint colour for all', '#ffffff'),
+      R('allTintAmt', 'Tint amount', 0, 1, 0.01, 0),
+    ],
+  },
+  {
     id: 'camera', short: 'Camera', title: 'Camera',
     hint: 'Where you watch from, and how hard the camera reacts.',
     params: [
@@ -278,6 +291,24 @@ function hexToRgb(h) {
 function rgbToHex([r, g, b]) {
   return '#' + [r, g, b].map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
 }
+// the "All objects" master controls, applied on top of every object's own values
+const M_SPIN = ['coreSpin', 'barsSpin', 'tunSpin', 'partSwirl', 'scopeSpin', 'imgSpin'];
+const M_GLOW = ['coreGlow', 'barsGlow', 'tunGlow', 'partGlow', 'terGlow', 'scopeGlow', 'objGlow'];
+const M_COL = ['coreColA', 'coreColB', 'barsColA', 'barsColB', 'tunColA', 'tunColB', 'partColA', 'partColB', 'terColA', 'terColB', 'scopeCol', 'titleCol', 'imgRingCol'];
+const M_MOVE = ['core', 'bars', 'tun', 'part', 'ter', 'scope', 'img'];
+export function applyMaster(p) {
+  const mx = p.allMX || 0, my = p.allMY || 0, sz = p.allSize ?? 1, sp = p.allSpin ?? 1, gl = p.allGlow ?? 1, ta = p.allTintAmt || 0;
+  if (!mx && !my && sz === 1 && sp === 1 && gl === 1 && !ta) return p;
+  const q = { ...p };
+  for (const pre of M_MOVE) { q[pre + 'MX'] = (p[pre + 'MX'] || 0) + mx; q[pre + 'MY'] = (p[pre + 'MY'] || 0) + my; }
+  q.titleMX = (p.titleMX || 0) + mx * 0.4; q.titleMY = (p.titleMY || 0) + my * 0.4;
+  q.titleSize = p.titleSize * sz;
+  for (const id of M_SPIN) q[id] = p[id] * sp;
+  for (const id of M_GLOW) q[id] = p[id] * gl;
+  if (ta) for (const id of M_COL) q[id] = blendValue(id, p[id], p.allTint, ta);
+  return q;
+}
+
 export function blendValue(id, a, b, k) {
   const p = PARAMS[id];
   if (!p || k <= 0) return a;
