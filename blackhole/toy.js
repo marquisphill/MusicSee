@@ -316,6 +316,18 @@
   }
   $('gameBtn').onclick = () => gStart();
   $('gExit').onclick = () => gExit();
+  // full screen (Phill): ⛶ in both bars toggles it; the title card can start straight into it. Hidden where the browser can't do it.
+  const fsEl = document.documentElement, fsOK = !!(fsEl.requestFullscreen || fsEl.webkitRequestFullscreen);
+  const fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  function fsToggle() {
+    try { if (fsOn()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      else { const p = (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl, { navigationUI: 'hide' }); if (p && p.catch) p.catch(() => toast('Full screen isn’t allowed here')); } } catch (e) { toast('Full screen isn’t allowed here'); }
+  }
+  document.querySelectorAll('.fsBtn').forEach((b) => { if (!fsOK) b.hidden = true; });
+  document.querySelectorAll('.fsToggle').forEach((b) => b.onclick = fsToggle);
+  const fsSync = () => document.querySelectorAll('.fsToggle').forEach((b) => { b.textContent = fsOn() ? '⤡' : '⛶'; b.title = fsOn() ? 'Exit full screen' : 'Full screen'; });
+  document.addEventListener('fullscreenchange', fsSync); document.addEventListener('webkitfullscreenchange', fsSync);
+  $('fsStart').onclick = () => { if (!fsOn()) fsToggle(); $('startBtn').click(); };
   // the game's sound picker: pauses the game while it's open
   let sampleForGame = false;
   function renderGSounds() {

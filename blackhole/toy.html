@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#100122">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Arp Cannon · MusicSee toy</title>
 <link rel="stylesheet" href="style.css">
@@ -16,6 +19,7 @@
     <h1>Arp <em>Cannon</em></h1>
     <p>The cannon rides a rail along the bottom. Slide your thumb along the bottom strip to move it; touch anywhere above and it aims at your thumb and fires. Each chord stack is a box with a door: a ball that gets in through the door bounces around inside and holds one of its notes (hitting the outside makes no sound), and the stack arpeggiates whatever is held, like FL Studio's arpeggiator. Tap a stack to change it, or hold and drag it to move it. Tap ▶ Game for the Stack Fall level.</p>
     <button id="startBtn" class="primary">Start ▸</button>
+    <button id="fsStart" class="pill fsBtn">⛶ Start full screen</button>
     <p class="links"><a href="index.html">♫ Song game</a> · <a href="plucks.html">♪ Pluck game</a></p>
   </div>
 </section>
@@ -27,11 +31,13 @@
   <button id="clearBtn" class="pill ghost">Clear</button>
   <button id="gameBtn" class="pill game">▶ Game</button>
   <button id="muteBtn" class="icon" aria-pressed="false" title="Mute">♪</button>
+  <button class="icon fsBtn fsToggle" title="Full screen">⛶</button>
 </header>
 
 <header id="gbar" hidden>
   <span class="gstat">Stacks <b id="gScore">0</b></span><span class="gstat">Best <b id="gBest">0</b></span><span class="gstat">🔥 <b id="gRate">0.8</b>/s</span><span class="gstat">♪ <b id="gChord">Cmaj7</b></span>
   <button id="gSoundBtn" class="icon" title="Ball sound">🔊</button>
+  <button class="icon fsBtn fsToggle" title="Full screen">⛶</button>
   <button id="gExit" class="pill ghost">✕ Toy</button>
 </header>
 <section id="gsound" class="overlay" hidden>
