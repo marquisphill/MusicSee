@@ -1,5 +1,5 @@
 // Arp Cannon · MusicSee v3 toy
-// A cannon rides an invisible rail along the bottom. One finger anywhere: slide sideways to move it, up/down to aim; in the toy it fires while held.
+// A cannon rides a rail along the bottom. Touch the bottom strip to slide it under your thumb; touch anywhere above to point the barrel at your thumb (the toy fires while held).
 // Chord stacks sit around the screen. Each ball that lands in a stack holds one of its notes (lowest free note first) for a few seconds.
 // Every stack runs an arpeggiator over the notes that are held right now, like FL Studio's channel arpeggiator:
 // direction Up / Down / Up-Down / Up-Down with doubled ends / Random, Time (1/8, 1/16, 1/32), Gate (note length) and Range (octaves).
@@ -218,43 +218,46 @@
   }
 
   // ---------- input ----------
-  // Two thumbs: the left half of the screen aims (slide up/down; fires while held), the right half moves (swipe left/right).
+  // Thumb controls (Claude's pick): the screen has two zones.
+  //   bottom strip (where the cannon rides): touch or slide there and the cannon glides to sit right under your thumb
+  //   anywhere above it: the barrel points straight at your thumb (in the toy, it also fires while you hold)
+  // Zones go by where the thumb is right now, so one thumb can slide along the bottom, then push up to aim. Two thumbs work too.
   // Touches that start on a stack still pick it up / open its editor.
-  const AIM_MIN = -Math.PI + .12, AIM_MAX = -.12, AIM_GAIN = Math.PI / 260;   // a ~260 px slide sweeps the whole half-circle
+  const AIM_MIN = -Math.PI + .12, AIM_MAX = -.12, stripH = () => Math.max(96, H * .16);
   let aimAng = -Math.PI / 2; try { aimAng = clamp(+(localStorage.getItem('bhd.toy.aim') || -Math.PI / 2), AIM_MIN, AIM_MAX); } catch (e) {}
-  let aim = { x: Math.cos(aimAng), y: Math.sin(aimAng) }, firing = null, mover = null, fireAcc = 0, drag = null;
+  let aim = { x: Math.cos(aimAng), y: Math.sin(aimAng) }, firing = null, fireAcc = 0, drag = null, railTarget = railX;
+  const pads = new Map();   // pointer id -> where that thumb is
   function setAimAng(a) { aimAng = clamp(a, AIM_MIN, AIM_MAX); aim = { x: Math.cos(aimAng), y: Math.sin(aimAng) }; }
+  function padsChanged() {
+    let aimPad = null; for (const p of pads.values()) { if (p.y >= H - stripH()) railTarget = clamp(p.x / W, RAIL_PAD / W, 1 - RAIL_PAD / W); else aimPad = p; }
+    firing = aimPad; pointAt();
+  }
+  function pointAt() { if (!firing || firing.key) return; const c = cannon(); setAimAng(Math.atan2(Math.min(firing.y, c.y - 20) - c.y, firing.x - c.x)); }
+  function controlsStep(dt) { railX += (railTarget - railX) * Math.min(1, dt * 14); pointAt(); }   // the cannon glides; the barrel keeps pointing at your thumb
   cv.addEventListener('pointerdown', (e) => {
     if (!ctx) return;
-    const hit = G.on ? null : [...T.stacks].reverse().find((s) => inRect(stackRect(s), e.clientX, e.clientY, 10));
+    const hit = G.on || e.clientY >= H - stripH() ? null : [...T.stacks].reverse().find((s) => inRect(stackRect(s), e.clientX, e.clientY, 10));
     if (hit && !drag) { drag = { id: e.pointerId, s: hit, ox: e.clientX - hit.x * W, oy: e.clientY - hit.y * H, sx: e.clientX, sy: e.clientY, moved: false }; cv.setPointerCapture(e.pointerId); return; }
-    // one finger does it all: slide sideways to move the cannon along the rail, up/down to aim (and, in the toy, it fires while held)
-    if (!firing) { firing = { id: e.pointerId, lx: e.clientX, ly: e.clientY }; cv.setPointerCapture(e.pointerId); }
-    else if (!mover) { mover = { id: e.pointerId, lx: e.clientX, ly: e.clientY }; cv.setPointerCapture(e.pointerId); }
+    pads.set(e.pointerId, { x: e.clientX, y: e.clientY }); cv.setPointerCapture(e.pointerId); padsChanged();
   });
   cv.addEventListener('pointermove', (e) => {
     if (drag && drag.id === e.pointerId) {
       if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8) drag.moved = true;
       if (drag.moved) { drag.s.x = clamp((e.clientX - drag.ox) / W, .05, .95); drag.s.y = clamp((e.clientY - drag.oy) / H, .1, .95); }
     }
-    // left thumb: slide up = swing the barrel to the right, slide down = to the left
-    // (a second finger does the same, so two thumbs still work)
-    for (const f of [firing, mover]) if (f && f.id === e.pointerId) {
-      setAimAng(aimAng - (e.clientY - f.ly) * AIM_GAIN); railX = clamp(railX + (e.clientX - f.lx) / W, RAIL_PAD / W, 1 - RAIL_PAD / W); f.lx = e.clientX; f.ly = e.clientY; }
+    const p = pads.get(e.pointerId); if (p) { p.x = e.clientX; p.y = e.clientY; padsChanged(); }
   });
   const up = (e) => {
     if (drag && drag.id === e.pointerId) { if (!drag.moved) select(drag.s); else save(); drag = null; }
-    if (firing && firing.id === e.pointerId) { firing = mover; mover = null; }
-    else if (mover && mover.id === e.pointerId) mover = null;
-    try { localStorage.setItem('bhd.toy.aim', aimAng); localStorage.setItem('bhd.toy.rail', railX); } catch (err) {}
+    if (pads.delete(e.pointerId)) { padsChanged(); try { localStorage.setItem('bhd.toy.aim', aimAng); localStorage.setItem('bhd.toy.rail', railTarget); } catch (err) {} }
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   // keyboard on a computer: ← → move, ↑ ↓ aim, space fires
   addEventListener('keydown', (e) => { if (!ctx || e.target.tagName === 'INPUT') return;
-    if (e.key === 'ArrowLeft') railX = clamp(railX - .02, 0, 1); else if (e.key === 'ArrowRight') railX = clamp(railX + .02, 0, 1);
+    if (e.key === 'ArrowLeft') railTarget = clamp(railTarget - .03, 0, 1); else if (e.key === 'ArrowRight') railTarget = clamp(railTarget + .03, 0, 1);
     else if (e.key === 'ArrowUp') setAimAng(aimAng + .06); else if (e.key === 'ArrowDown') setAimAng(aimAng - .06);
-    else if (e.key === ' ') { firing = firing || { id: 'key', ly: 0 }; e.preventDefault(); } });
-  addEventListener('keyup', (e) => { if (e.key === ' ' && firing && firing.id === 'key') firing = null; });
+    else if (e.key === ' ') { firing = firing || { key: true }; e.preventDefault(); } });
+  addEventListener('keyup', (e) => { if (e.key === ' ' && firing && firing.key) firing = null; });
 
   // ---------- edit panel ----------
   function chips(el, items, cur, on) {
@@ -324,7 +327,7 @@
     ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9; master.connect(ctx.destination);
     try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1500))]); } catch (e) {}
     await Promise.race([Promise.all([loadPluck(), loadSamples()]), new Promise((r) => setTimeout(r, 4000))]);
-    realign(); $('title').hidden = true; $('bar').hidden = false; toast('Hold to fire. Slide sideways to move, up and down to aim.');
+    realign(); $('title').hidden = true; $('bar').hidden = false; toast('Slide along the bottom to move. Touch above to aim and fire.');
   };
 
   // ======================================================================
@@ -527,7 +530,16 @@
     const label = (s.qual === 'custom' ? 'custom' : NAMES[s.root] + ' ' + s.qual) + '  ' + DIR_ICON[s.dir] + ' ' + RATES.find((x) => x[0] === s.rate)[1] + (s.range > 1 ? ' ×' + s.range : '') + '  ' + soundName(s);
     g.fillText(label, r.x + r.w / 2, r.y - 6); g.textAlign = 'left';
   }
+  function drawStrip(t) {
+    const y = H - stripH(), moving = [...pads.values()].some((p) => p.y >= y);
+    const gr = g.createLinearGradient(0, y, 0, H); gr.addColorStop(0, rgba('#AC4FFB', moving ? .16 : .07)); gr.addColorStop(1, rgba('#AC4FFB', 0)); g.fillStyle = gr; g.fillRect(0, y, W, H - y);
+    g.strokeStyle = rgba('#AC4FFB', moving ? .55 : .25); g.lineWidth = 1; g.setLineDash([2, 8]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
+    g.fillStyle = rgba('#FDE8B9', moving ? .5 : .28); g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('◀ slide to move ▶', 12, y + 8);
+    if (firing && !firing.key) { const c = cannon(); g.strokeStyle = rgba('#FDE8B9', .25); g.setLineDash([3, 9]); g.beginPath(); g.moveTo(c.x, c.y); g.lineTo(firing.x, firing.y); g.stroke(); g.setLineDash([]);
+      g.strokeStyle = rgba('#FDE8B9', .5); g.beginPath(); g.arc(firing.x, firing.y, 18, 0, 7); g.stroke(); }
+  }
   function drawCannon(t) {
+    drawStrip(t);
     const c = cannon(), on = !!firing || (G.on && !G.over), ang = Math.atan2(aim.y, aim.x);
     g.save(); g.translate(c.x, c.y); g.rotate(ang);
     g.fillStyle = '#2a0f48'; g.strokeStyle = on ? '#FDE8B9' : '#AC4FFB'; g.lineWidth = 2.5; g.shadowColor = on ? '#FDE8B9' : '#AC4FFB'; g.shadowBlur = on ? 22 : 12;
@@ -538,7 +550,7 @@
   }
   function frame() {
     const tt = performance.now() / 1000, dt = Math.min(.05, tt - last); last = tt;
-    if (ctx) { if (G.on) gUpdate(dt, now()); else update(dt, now()); }
+    if (ctx) { controlsStep(dt); if (G.on) gUpdate(dt, now()); else update(dt, now()); }
     draw(now());
     requestAnimationFrame(frame);
   }
