@@ -329,7 +329,7 @@
   }
   function gSoundOpen(on) {
     if (on && (!G.on || G.over)) return;
-    if (on) { G.paused = true; G.pauseAt = performance.now(); renderGSounds(); }
+    if (on) { dronesStopAll(); G.paused = true; G.pauseAt = performance.now(); renderGSounds(); }
     else if (G.paused) { G.paused = false; G.t0 += (performance.now() - G.pauseAt) / 1000; }
     $('gsound').hidden = !on;
   }
@@ -411,13 +411,14 @@
     st.next = 0; G.stacks.push(st); return true;
   }
   function gStart() {
-    G.on = true; G.over = false; G.stacks = []; G.cleared = 0; G.landed = 0; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; $('gChord').textContent = GPROG[0].name;
+    G.on = true; G.over = false; G.stacks = []; G.cleared = 0; G.landed = 0; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; dronesStopAll(); $('gChord').textContent = GPROG[0].name;
     T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true;
     for (const yy of [.14, .3, .46]) gSpawn(yy * H);
     $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in every shape. Don’t let one touch the cannon!');
   }
-  function gExit() { gSoundOpen(false); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
+  function gExit() { gSoundOpen(false); dronesStopAll(); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
   function gOver(t) {
+    dronesStopAll();
     G.over = true; const secs = Math.round(t - G.t0), best = G.cleared > G.best; if (best) { G.best = G.cleared; try { localStorage.setItem('bhd.toy.best', G.best); } catch (e) {} }
     $('goBody').textContent = `You satisfied ${G.cleared} stack${G.cleared === 1 ? '' : 's'} and landed ${G.landed} balls in ${secs}s.`;
     $('goSmall').textContent = best ? 'New best!' : `Best: ${G.best}`; $('gameover').hidden = false;
@@ -438,7 +439,7 @@
   function gHit(s, b, t) {
     if (t - (s.lastHit || 0) < HIT_GAP) return; s.lastHit = t;
     const seq = sequence(s, s.notes.map((_, i) => i)), n = s.dir === 'random' ? seq[Math.floor(Math.random() * seq.length)] : seq[s.i % seq.length]; s.i++;
-    if (!T.muted) voice(s.sound, n.m, t + .005, .25);
+    if (!T.muted) voice(s.sound, n.m - gBend(s), t + .005, .25);
     b.note = n.i; b.hitAt = t; s.fx.push({ at: t, i: n.i, o: n.o, len: .12 });
   }
   function gEnter(s, b, t) {
@@ -447,16 +448,53 @@
     if (s.got >= s.need) gClear(s, t);
   }
   function gClear(s, t) {
-    G.cleared++; gHud();
+    G.cleared++; G.zone = Math.max(ZONE_MIN, G.zone - ZONE_CLEAR); gHud();
     // flourish: the whole chord, quickly, upward
-    if (!T.muted) s.notes.forEach((m, i) => voice(s.sound, m + 12, t + .02 + i * .05, .25));
+    if (!T.muted) s.notes.forEach((m, i) => voice(s.sound, m + 12 - gBend(s), t + .02 + i * .05, .25));
     burst(s.x, s.y, s.col, t, 40); for (const b of T.balls) if (b.inside === s) { b.inside = null; b.note = -1; b.t0 = t - BALL_LIFE + .4; }
     G.stacks = G.stacks.filter((x) => x !== s);
     if (G.cleared % 3 === 0) toast(`Faster! ${G.cleared} stacks down`);
   }
+  // ---------- the pitch-fall zone (Phill) ----------
+  // A band at the bottom of the screen. Its top edge creeps UP while you aren't clearing stacks and drops back down with every clear.
+  // A shape inside the band bends every sound it makes downward: the deeper it falls, the lower (up to an octave at the very bottom).
+  // A shape with no balls in it plays its chord as a sustained pad while it's in the band, bending down as it falls.
+  const ZONE_MIN = .24, ZONE_MAX = .62, ZONE_CREEP = .011, ZONE_CLEAR = .09, FALL_ST = 12;   // fractions of screen height; semitones at the bottom
+  const zoneTop = () => H * (1 - G.zone);
+  function gDepth(s) { const zt = zoneTop(), bot = s.y + s.R * .8; return clamp((bot - zt) / Math.max(40, H - zt), 0, 1); }
+  const gBend = (s) => FALL_ST * (s.d || 0);
+  function droneStart(s, t) {
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1200; lp.Q.value = .7; lp.connect(out); out.connect(master);
+    out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.1 / Math.sqrt(s.notes.length), t + .6);
+    s.drone = { out, lp, oscs: s.notes.map((m) => [-8, 8].map((dt) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m - gBend(s)); o.connect(lp); o.start(t); return o; })) };
+  }
+  function droneStop(s, t) {
+    const d = s.drone; if (!d) return; s.drone = null; t = t || now();
+    d.out.gain.cancelScheduledValues(t); d.out.gain.setValueAtTime(d.out.gain.value, t); d.out.gain.linearRampToValueAtTime(0, t + .35);
+    for (const pair of d.oscs) for (const o of pair) o.stop(t + .4);
+  }
+  const droned = new Set();
+  function dronesStopAll() { for (const s of droned) droneStop(s); droned.clear(); }
+  function gZone(dt, t) {
+    G.zone = clamp(G.zone + ZONE_CREEP * dt, ZONE_MIN, ZONE_MAX); G.zoneShow += (G.zone - G.zoneShow) * Math.min(1, dt * 4);
+    for (const s of G.stacks) {
+      s.d = gDepth(s);
+      const want = s.d > 0 && s.got === 0 && !T.muted;
+      if (want && !s.drone) { droneStart(s, t); droned.add(s); }
+      if (!want && s.drone) { droneStop(s, t); droned.delete(s); }
+      if (s.drone) s.drone.oscs.forEach((pair, i) => { const f = hz(s.notes[i % s.notes.length] - gBend(s)); for (const o of pair) o.frequency.setTargetAtTime(f, t, .06); });
+    }
+    for (const s of droned) if (!G.stacks.includes(s)) { droneStop(s, t); droned.delete(s); }
+  }
+  function drawZone(t) {
+    const zt = H * (1 - G.zoneShow), gr = g.createLinearGradient(0, zt, 0, H);
+    gr.addColorStop(0, 'rgba(109,59,248,0)'); gr.addColorStop(1, 'rgba(109,59,248,.22)'); g.fillStyle = gr; g.fillRect(0, zt, W, H - zt);
+    g.setLineDash([6, 8]); g.lineWidth = 1.5; g.strokeStyle = rgba('#AC4FFB', .55 + .2 * Math.sin(t * 3)); g.beginPath(); g.moveTo(0, zt); g.lineTo(W, zt); g.stroke(); g.setLineDash([]);
+    g.fillStyle = rgba('#AC4FFB', .8); g.font = '800 10px system-ui, sans-serif'; g.textAlign = 'right'; g.fillText('PITCH FALL ↓', W - 10, zt - 6); g.textAlign = 'left';
+  }
   function gUpdate(dt, t) {
     schedule(); if (G.over) { sparksStep(dt, t); return; }
-    gHarmony(t);
+    gHarmony(t); gZone(dt, t);
     const c = cannon(), fall = gFall() * dt;
     // the cannon fires by itself
     fireAcc += dt * gFireRate();
@@ -509,7 +547,7 @@
     const by = s.y + Math.max(...s.verts.map((p) => p[1])) * (s.n > 12 ? .995 : 1);
     g.setLineDash([1, 7]); g.lineWidth = 2; g.strokeStyle = rgba('#FDE8B9', .55 + .3 * Math.sin(t * 6)); g.beginPath(); g.moveTo(s.x - G_DOOR / 2, by); g.lineTo(s.x + G_DOOR / 2, by); g.stroke(); g.setLineDash([]);
     g.fillStyle = '#FFF4EA'; g.font = `800 ${Math.round(s.R * .5)}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(left, s.x, s.y + (s.n === 3 ? s.R * .18 : 0));
-    g.fillStyle = rgba(s.col, .95); g.font = '800 10px system-ui, sans-serif'; g.fillText(s.chordName + ' · ' + GROLES[s.role].name + ' ' + DIR_ICON[s.dir], s.x, s.y - s.R * (s.n === 3 ? .1 : .5)); g.textAlign = 'left';
+    g.fillStyle = rgba(s.col, .95); g.font = '800 10px system-ui, sans-serif'; g.fillText(s.chordName + ' · ' + GROLES[s.role].name + ' ' + DIR_ICON[s.dir] + (s.d > 0 ? '  ↓' + Math.round(gBend(s)) : ''), s.x, s.y - s.R * (s.n === 3 ? .1 : .5)); g.textAlign = 'left';
   }
 
   // ---------- update ----------
@@ -544,7 +582,7 @@
     g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'source-over';
     g.fillStyle = '#100122'; g.fillRect(0, 0, W, H);
     const vg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, 'rgba(74,14,109,.35)'); vg.addColorStop(1, 'rgba(16,1,34,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
-    if (G.on) for (const s of G.stacks) drawShape(s, t); else for (const s of T.stacks) drawStack(s, t);
+    if (G.on) { if (!G.over) drawZone(t); for (const s of G.stacks) drawShape(s, t); } else for (const s of T.stacks) drawStack(s, t);
     g.globalCompositeOperation = 'lighter';
     for (const b of T.balls) {
       if (b.inside) { const s = b.inside, act = G.on ? (t - (b.hitAt || -9) < .12 ? {} : null) : s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = G.on ? 9 : s.hold - (t - b.tin);
