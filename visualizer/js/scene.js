@@ -1044,7 +1044,7 @@ export class Stage {
     const px = this.renderer.getDrawingBufferSize(this._v2 || (this._v2 = new THREE.Vector2())).y;
     this.core.uniforms.uPx.value = px;
     this.particles.uniforms.uPx.value = px;
-    const hear = (pre) => (a.view ? a.view(pre, p[pre + 'FLo'] ?? 20, p[pre + 'FHi'] ?? 16000) : a);
+    const hear = (pre) => (a.view ? a.view(pre, p[pre + 'FLo'] ?? 20, p[pre + 'FHi'] ?? 16000, p[pre + 'BeatSens'] ?? 0.5) : a);
     const fill = (tx, v) => { tx.image.data.set(v.spec); tx.needsUpdate = true; };
     const aCore = hear('core'), aImg = hear('img');
     fill(this.specTex, aCore); fill(this.objSpecTex, aImg);

@@ -256,11 +256,14 @@ export class Analyzer {
   }
 
   // what one object hears: the song squeezed into its own frequency range [lo, hi] Hz
-  view(key, lo, hi) {
+  // sens: the object's own beat sensitivity, 0.5 = same as the master
+  view(key, lo, hi, sens = 0.5) {
     const l = Math.max(F_MIN, Math.min(lo, hi)), h = Math.min(F_MAX, Math.max(lo, hi));
-    if (l <= F_MIN * 1.01 && h >= F_MAX * 0.99) return this;
+    const full = l <= F_MIN * 1.01 && h >= F_MAX * 0.99;
+    if (full && Math.abs(sens - 0.5) < 0.005) return this;
     if (!this._views) this._views = {};
     const v = this._views[key] || (this._views[key] = new AnalyzerView(this));
+    v.sens = sens; v.full = full;
     v.set(l, Math.max(h, l * 1.02));
     return v;
   }
@@ -324,7 +327,7 @@ export class AnalyzerView {
     let s = 0, n = 0;
     for (let i = 0; i < SPEC_BINS; i++) { const f = a.binF[i]; if (f >= lo && f <= hi) { s += a.spec[i]; n++; } }
     const level = Math.min(1, (n ? s / n : a.sample(0.5, lo, hi)) * 1.1);
-    for (const k in this.bands) this.bands[k] = level;
+    if (this.full) Object.assign(this.bands, a.bands); else for (const k in this.bands) this.bands[k] = level;
     this.level = level;
     this._beat();
     this.bands.beat = this.beat;
@@ -334,7 +337,9 @@ export class AnalyzerView {
     if (o == null || t === this._bt) return;
     if (t < this._bt) { this.beat = 0; this.lastBeatT = -10; this.onsetAvg = 0.02; this.energyAvg = 0; }
     this._bt = t;
-    const flo = Math.max(this.lo, a._flo), fhi = Math.min(this.hi, a._fhi);
+    // full range: same beat source as the master (kick / snare / hats), only the sensitivity differs
+    const [blo, bhi] = this.full ? (BEAT_RANGES[o.beatSrc] || BEAT_RANGES.kick) : [this.lo, this.hi];
+    const flo = Math.max(blo, a._flo), fhi = Math.min(bhi, a._fhi);
     let eNow = 0, onset = 0;
     if (fhi > flo) {
       // narrow ranges may sit between bins: widen to at least one bin either side
@@ -343,14 +348,16 @@ export class AnalyzerView {
       onset = Math.max(0, eNow - a._beatEnergy(a._prev, lo, hi));
     }
     this.energyAvg += (eNow - this.energyAvg) * (1 - Math.exp(-dt / 1.2));
-    const thr = Math.max(0.025, this.onsetAvg * (3.2 - o.beatSens * 2.2));
+    // the object's own sensitivity rides on top of the master one
+    const sens = Math.max(0, Math.min(1, o.beatSens + ((this.sens ?? 0.5) - 0.5) * 2));
+    const thr = Math.max(0.025, this.onsetAvg * (3.2 - sens * 2.2));
     this.hit = false;
     if (onset > thr && eNow > this.energyAvg * 0.85 && eNow > 0.08 && t - this.lastBeatT > 0.14) {
       this.hit = true; this.lastBeatT = t; this.beatCount++; this.beat = 1;
     } else this.beat *= Math.exp(-dt * o.beatDecay);
     this.onsetAvg += (onset - this.onsetAvg) * (1 - Math.exp(-dt / 0.8));
   }
-  drive(name) { return name === 'beat' ? this.beat : this.level; }
+  drive(name) { return name === 'beat' ? this.beat : this.full ? this.a.drive(name) : this.level; }
   sample(u, lo = F_MIN, hi = F_MAX) {
     let L = Math.max(lo, this.lo), H = Math.min(hi, this.hi);
     if (H <= L * 1.01) { L = this.lo; H = this.hi; }

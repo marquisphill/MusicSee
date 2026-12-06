@@ -1006,16 +1006,16 @@ const OBJ_INFO = {
   image: 'Your picture, flat or as a 3D copy',
   title: 'Song title and artist name',
 };
-const SLOT_NAMES = ['Move ↔', 'Move ↕', 'Size', 'Spin', 'Hears', 'Colour', 'Colour 2', 'Glow', 'Opacity'];
+const SLOT_NAMES = ['Move ↔', 'Move ↕', 'Size', 'Spin', 'Hears', 'Beat sensitivity', 'Colour', 'Colour 2', 'Glow', 'Opacity'];
 const COMMON = {
-  core: ['coreMX', 'coreMY', 'coreSize', 'coreSpin', 'HZ', 'coreColA', 'coreColB', 'coreGlow', null],
-  bars: ['barsMX', 'barsMY', 'barsRadius', 'barsSpin', 'HZ', 'barsColA', 'barsColB', 'barsGlow', null],
-  tunnel: ['tunMX', 'tunMY', 'tunRadius', 'tunSpin', 'HZ', 'tunColA', 'tunColB', 'tunGlow', null],
-  particles: ['partMX', 'partMY', 'partSpread', 'partSwirl', 'HZ', 'partColA', 'partColB', 'partGlow', null],
-  terrain: ['terMX', 'terMY', 'terWidth', 'terSpin', 'HZ', 'terColA', 'terColB', 'terGlow', null],
-  scope: ['scopeMX', 'scopeMY', 'scopeRadius', 'scopeSpin', 'HZ', 'scopeCol', null, 'scopeGlow', null],
-  image: ['imgMX', 'imgMY', 'imgSize', 'imgSpin', 'HZ', null, null, 'objGlow', 'imgOpacity'],
-  title: ['titleMX', 'titleMY', 'titleSize', null, null, 'titleCol', null, null, 'titleOpacity'],
+  core: ['coreMX', 'coreMY', 'coreSize', 'coreSpin', 'HZ', 'coreBeatSens', 'coreColA', 'coreColB', 'coreGlow', null],
+  bars: ['barsMX', 'barsMY', 'barsRadius', 'barsSpin', 'HZ', 'barsBeatSens', 'barsColA', 'barsColB', 'barsGlow', null],
+  tunnel: ['tunMX', 'tunMY', 'tunRadius', 'tunSpin', 'HZ', 'tunBeatSens', 'tunColA', 'tunColB', 'tunGlow', null],
+  particles: ['partMX', 'partMY', 'partSpread', 'partSwirl', 'HZ', 'partBeatSens', 'partColA', 'partColB', 'partGlow', null],
+  terrain: ['terMX', 'terMY', 'terWidth', 'terSpin', 'HZ', 'terBeatSens', 'terColA', 'terColB', 'terGlow', null],
+  scope: ['scopeMX', 'scopeMY', 'scopeRadius', 'scopeSpin', 'HZ', 'scopeBeatSens', 'scopeCol', null, 'scopeGlow', null],
+  image: ['imgMX', 'imgMY', 'imgSize', 'imgSpin', 'HZ', 'imgBeatSens', null, null, 'objGlow', 'imgOpacity'],
+  title: ['titleMX', 'titleMY', 'titleSize', null, null, null, 'titleCol', null, null, 'titleOpacity'],
 };
 const g$ = (id) => GROUPS.find((g) => g.id === id);
 const TOOLS = [
@@ -1505,7 +1505,7 @@ function renderHud() {
       const r = id === 'HZ' ? rangeBar(g) : id && rowOf(id);
       if (r) { r.classList.add('slot'); cg.appendChild(r); }
       else {
-        const gh = mk('div', 'ctl ghostslot' + (i >= 5 && i <= 6 ? ' t-color' : ''), `<label><span>${SLOT_NAMES[i]}</span></label><span class="na">not for ${g.short}</span>`);
+        const gh = mk('div', 'ctl ghostslot' + (i >= 6 && i <= 7 ? ' t-color' : ''), `<label><span>${SLOT_NAMES[i]}</span></label><span class="na">not for ${g.short}</span>`);
         cg.appendChild(gh);
       }
     });
