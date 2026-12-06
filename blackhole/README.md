@@ -69,13 +69,15 @@ Level 3 reuses drop 2. The chopper opens this song and these picks when nothing 
 
 ## Pluck version (plucks.html)
 
-A second version with no song. The song's bar grid still runs silently, so waves and storms keep the same timing, and particles move on a steady pulse instead of the track's beat map. Every dot plays its own note when the hole swallows it:
+A second version with no song. The song's bar grid still runs silently, so waves and storms keep the same timing, and particles move on a steady pulse instead of the track's beat map. Every dot plays a note when the hole swallows it. Each shape has its own 6-note scale, and every swallow steps to the next note of that shape's scale, cycling back to the start. All four scales stay inside C major, so they always fit together:
 
-| Shape | Note | File |
-|---|---|---|
-| ● white circle | C5 | sounds/pluck-c5.wav |
-| ▲ yellow triangle | E5 | sounds/pluck-e5.wav |
-| ■ blue square | G5 | sounds/pluck-g5.wav |
-| ✚ orange plus | C6 | sounds/pluck-c6.wav |
+| Shape | Scale | Notes | File (= first note) |
+|---|---|---|---|
+| ● white circle | C major pentatonic | C D E G A C | sounds/circle-C5.wav |
+| ▲ yellow triangle | A aeolian | A B C D E F | sounds/triangle-A4.wav |
+| ■ blue square | G mixolydian | G A B C D E | sounds/square-G4.wav |
+| ✚ orange plus | D dorian | D E F G A B | sounds/plus-D5.wav |
 
-These are placeholder plucks. Replace a file with your own sound under the same name (or change `sound:` in `DOT_TYPES` in game.js). During a storm, plucks are spaced at least 35 ms apart, with at most 10 playing at once, so hundreds of dots sound like a flurry instead of a wall. The song version (index.html) is unchanged.
+The files are placeholder plucks. Replace one with your own sound, recorded at the scale's first note, under the same name; the game pitches it up for the other notes. Scales live in `steps` (semitones) in `DOT_TYPES` in game.js. Each shape plucks at most every 35 ms, with 14 voices at once, so a storm sounds like a flurry, not a wall.
+
+**Two spotlights, two shapes:** once the second black hole is in play, the left spotlight (the second hole's) gets its own target shape, announced in the centre and shown on the HUD as "catch ▲ yellow + ■ blue". Each hole only eats its own shape, so two melodies play at once. The song version (index.html) keeps one shape for both spotlights.

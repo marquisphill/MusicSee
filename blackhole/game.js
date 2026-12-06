@@ -11,10 +11,11 @@
   // Colour-blind safe: four colours far apart in brightness and hue (white, yellow, blue, orange; blue against orange stays
   // distinct for every common type of colour blindness), and every colour also has its own shape, so no one has to tell them apart by colour alone.
   const DOT_TYPES = [
-    { c: '#FFFFFF', name: 'white',  shape: 'circle',   glyph: '●', sound: 'sounds/pluck-c5.wav', hz: 523.25 },
-    { c: '#FFE14D', name: 'yellow', shape: 'triangle', glyph: '▲', sound: 'sounds/pluck-e5.wav', hz: 659.26 },
-    { c: '#3D9BFF', name: 'blue',   shape: 'square',   glyph: '■', sound: 'sounds/pluck-g5.wav', hz: 783.99 },
-    { c: '#FF5A1F', name: 'orange', shape: 'plus',     glyph: '✚', sound: 'sounds/pluck-c6.wav', hz: 1046.5 },
+    // pluck version: each shape has its own 6-note scale (all inside C major). The sound file is the scale's first note; the rest are pitched from it.
+    { c: '#FFFFFF', name: 'white',  shape: 'circle',   glyph: '●', sound: 'sounds/circle-C5.wav',   hz: 523.25, scale: 'C major pentatonic', steps: [0, 2, 4, 7, 9, 12] },
+    { c: '#FFE14D', name: 'yellow', shape: 'triangle', glyph: '▲', sound: 'sounds/triangle-A4.wav', hz: 440.00, scale: 'A aeolian',          steps: [0, 2, 3, 5, 7, 8] },
+    { c: '#3D9BFF', name: 'blue',   shape: 'square',   glyph: '■', sound: 'sounds/square-G4.wav',   hz: 392.00, scale: 'G mixolydian',       steps: [0, 2, 4, 5, 7, 9] },
+    { c: '#FF5A1F', name: 'orange', shape: 'plus',     glyph: '✚', sound: 'sounds/plus-D5.wav',     hz: 587.33, scale: 'D dorian',           steps: [0, 2, 3, 5, 7, 9] },
   ];
   const DOT_COLS = DOT_TYPES.map((t) => t.c);
   const TYPE_OF = Object.fromEntries(DOT_TYPES.map((t) => [t.c, t]));
@@ -92,18 +93,19 @@
   // No song plays. The song's bar grid still runs silently to time the waves and storms,
   // and every dot makes its own sound when the hole swallows it: each shape has its own note (sounds/ folder, swap in your own files).
   const PLUCK = !!window.BHD_PLUCK, plucks = {};
-  let lastPluck = 0, pluckVoices = 0;
+  let pluckVoices = 0; const lastPluck = {}, noteIdx = {};
   async function loadPlucks() {
     await Promise.all(DOT_TYPES.map(async (t) => { try { const r = await within(5000, fetch(t.sound)); if (r && r.ok) plucks[t.c] = await ctx.decodeAudioData(await r.arrayBuffer()); } catch (e) {} }));
   }
   function pluck(c) {
     if (!PLUCK || !ctx || muted) return; const now = ctx.currentTime, t = TYPE_OF[c] || DOT_TYPES[0];
-    if (now - lastPluck < .035 || pluckVoices > 10) return;                 // a storm swallows hundreds at once: keep it a flurry, not a wall
-    lastPluck = now; pluckVoices++;
+    if (now - (lastPluck[c] || 0) < .035 || pluckVoices > 14) return;       // a storm swallows hundreds at once: keep it a flurry, not a wall
+    lastPluck[c] = now; pluckVoices++;
+    const i = noteIdx[c] || 0; noteIdx[c] = (i + 1) % t.steps.length; const rate = Math.pow(2, t.steps[i] / 12);  // next note of this shape's scale, then cycle
     const g = ctx.createGain(); g.gain.value = .55; g.connect(master);
     let src;
-    if (plucks[c]) { src = ctx.createBufferSource(); src.buffer = plucks[c]; src.connect(g); src.start(now); }
-    else { src = ctx.createOscillator(); src.type = 'triangle'; src.frequency.value = t.hz; src.connect(g);  // stand-in if a file is missing
+    if (plucks[c]) { src = ctx.createBufferSource(); src.buffer = plucks[c]; src.playbackRate.value = rate; src.connect(g); src.start(now); }
+    else { src = ctx.createOscillator(); src.type = 'triangle'; src.frequency.value = t.hz * rate; src.connect(g);  // stand-in if a file is missing
       g.gain.setValueAtTime(.5, now); g.gain.exponentialRampToValueAtTime(.001, now + .3); src.start(now); src.stop(now + .32); }
     src.onended = () => { pluckVoices--; };
   }
@@ -171,7 +173,7 @@
   function startLevel(i, opts = {}) {
     S.L = i; S.lv = cfg.levels[i]; const lv = S.lv;
     if (params.get('fast')) lv.wavesToDrop = Math.min(lv.wavesToDrop, 3);
-    S.spots = []; S.storm = null; S.wave = 0; S.released = 0; S.captured = 0; S.timeLeft = lv.timer; S.dots = []; S.sucked = []; S.streams = []; S.elements = []; S.decision = null; S.decided = [];
+    S.spots = []; S.storm = null; S.target2 = null; S.wave = 0; S.released = 0; S.captured = 0; S.timeLeft = lv.timer; S.dots = []; S.sucked = []; S.streams = []; S.elements = []; S.decision = null; S.decided = [];
     hideDecision();
     if (Math.abs(cam.z - lv.zoom) > .001) { if (opts.instant) cam.z = cam.from = cam.to = lv.zoom; else zoomTo(lv.zoom, 1); }
     const h = S.hole; h.r = holeRadius(lv); h.neon = lv.element === 'crystal';
@@ -183,10 +185,19 @@
   }
   function waveCount(w) { return w === 0 ? 1 : w * 2; }
   function newTarget() { const prev = S.target; S.target = pick(DOT_COLS.filter((c) => c !== prev)); S.announce = { t0: clock(), c: S.target }; hud(); }
-  const decoyCol = () => pick(DOT_COLS.filter((c) => c !== S.target));
+  const decoyCol = () => pick(DOT_COLS.filter((c) => c !== S.target && c !== S.target2));
+  // Pluck version: when there are two spotlights, the left one (hole 2's) has a second target shape, S.target2.
+  const spotCol = (i) => (S.spots[i] && S.spots[i].c) || S.target;
+  const holeCol = (hh) => (hh === S.hole2 && S.target2) ? S.target2 : S.target;
+  function secondTarget(now) {
+    if (!PLUCK || S.spots.length < 2) return;
+    S.target2 = pick(DOT_COLS.filter((c) => c !== S.target)); S.spots[0].c = S.target2; S.spots[1].c = S.target;
+    for (const d of S.dots) if (d.c === S.target2) d.c = decoyCol();     // the new shape only exists inside its spotlight
+    S.announce = { t0: now + .9, c: S.target2 }; hud();
+  }
   // After the drop, a dot shows the target colour only while the spotlight is on it.
-  const colOf = (d) => (d.ring || (S.spots.length && d.lit)) ? S.target : d.c;
-  const isTarget = (d) => colOf(d) === S.target && !d.dying;
+  const colOf = (d) => d.ring ? S.target : (S.spots.length && d.lit) ? spotCol(d.si) : d.c;
+  const isTarget = (d) => { const c = colOf(d); return (c === S.target || (S.target2 && c === S.target2)) && !d.dying; };
   const targetsLeft = () => { let n = 0; for (const d of S.dots) if (S.spots.length ? !d.dying : isTarget(d)) n++; return n; };
   // Leftover decoys fade away when a wave or level is done, so the next one starts clean.
   function fadeDecoys() { const t = clock(); for (const d of S.dots) if (!d.dying) d.dying = t; }
@@ -240,7 +251,7 @@
     const R = Math.min(W, H) * .17 / lv.zoomTo, sa = Math.random() * 7;
     if (S.hole2) { const { hx: bx } = { hx: W / 2 / lv.zoomTo }; // two holes: two spotlights from the start, one per half
       S.spots = [-1, 1].map((half) => ({ x: half * bx * .45, y: 0, vx: 0, vy: 0, R, tx: half * bx * .45, ty: 0, next: clock() + 1, half }));
-      S.storm = { t0: clock(), perf: 0, phase: 'B', lastPerfect: -9 }; }
+      S.storm = { t0: clock(), perf: 0, phase: 'B', lastPerfect: -9 }; secondTarget(clock()); }
     else { S.spots = [{ x: h.x + Math.cos(sa) * R * 2.2, y: h.y + Math.sin(sa) * R * 2.2, vx: 0, vy: 0, R, tx: 0, ty: 0, next: 0 }];
       S.storm = { t0: clock(), perf: 0, phase: 'A', lastPerfect: -9 }; }
     for (let i = 0; i < lv.burst; i++) {
@@ -343,13 +354,13 @@
   // Fire a batch of dots straight into the hole on an arp note. Each one takes a 16th note and a half to land: as fast as the arps.
   function launch(h, n, pullR, now) {
     const cand = [], perfect = h.spotIdx >= 0;
-    for (const d of S.dots) { if (d.dying || d.ring || colOf(d) !== S.target) continue; const dist = Math.hypot(d.x - h.x, d.y - h.y);
+    for (const d of S.dots) { if (d.dying || d.ring || colOf(d) !== holeCol(h)) continue; const dist = Math.hypot(d.x - h.x, d.y - h.y);
       if (dist < pullR * 1.15 || (perfect && d.lit && d.si === h.spotIdx)) cand.push([dist, d]); }
     cand.sort((a, b) => a[0] - b[0]);
     for (const [, d] of cand.slice(0, n)) stream(d, h, now);
   }
-  function stream(d, h, now) { S.dots.splice(S.dots.indexOf(d), 1);
-    S.streams.push({ x0: d.x, y0: d.y, t0: now, dur: 22.5 / cfg.bpm, c: S.target, r: d.r, kind: d.kind, bend: rnd(-.35, .35), h }); }
+  function stream(d, h, now) { const c = colOf(d); S.dots.splice(S.dots.indexOf(d), 1);
+    S.streams.push({ x0: d.x, y0: d.y, t0: now, dur: 22.5 / cfg.bpm, c, r: d.r, kind: d.kind, bend: rnd(-.35, .35), h }); }
 
   // ---------- first storm extras: the thumb ring, then two spotlights and two black holes ----------
   // If you stayed dead centre for at least half of the storm so far, new dots spew out of your thumb (the grip)
@@ -388,7 +399,8 @@
     S.hole.side = 'right';
     S.hole2 = { x: S.spots[0].x, y: S.spots[0].y, r: h.r, a: 1, neon: h.neon, flash: 1, drag: null, moved: true, side: 'left', born: now };
     S.banner = { text: 'Two black holes', sub: 'One thumb on each spotlight', t0: now };
-    for (const sp of S.spots) S.fx.push({ x: sp.x, y: sp.y, t0: now, c: S.target, s: R / 40, life: 1 });
+    secondTarget(now);
+    for (const sp of S.spots) S.fx.push({ x: sp.x, y: sp.y, t0: now, c: sp.c || S.target, s: R / 40, life: 1 });
   }
   function update(now, dt) {
     if (cam.dur) { const k = Math.min(1, (now - cam.t0) / cam.dur); cam.z = cam.from + (cam.to - cam.from) * ease(k); if (k >= 1) cam.dur = 0; }
@@ -428,7 +440,9 @@
       if (d.dying) { d.x += d.vx * dt; d.y += d.vy * dt; if (now - d.dying > .5) S.dots.splice(i, 1); continue; }
       if (d.ring) { ringDot(d, now, dt); continue; }
       let hh = h, dist = Math.hypot(h.x - d.x, h.y - d.y);
-      if (S.hole2) { const d2 = Math.hypot(S.hole2.x - d.x, S.hole2.y - d.y); if (d2 < dist) { hh = S.hole2; dist = d2; } }
+      if (S.hole2) { const d2 = Math.hypot(S.hole2.x - d.x, S.hole2.y - d.y);
+        if (S.target2 && d.lit) { if (spotCol(d.si) === S.target2) { hh = S.hole2; dist = d2; } }   // each hole only eats its own shape
+        else if (d2 < dist) { hh = S.hole2; dist = d2; } }
       const dx = hh.x - d.x, dy = hh.y - d.y;
       let held = false;
       if (spots.length) { // the spotlight clusters: dots near one gather into a ring that travels with it
@@ -436,7 +450,7 @@
         const sp = spots[best], ex = sp.x - d.x, ey = sp.y - d.y; ed = ed || 1; d.lit = ed < sp.R; d.si = best;
         if (ed < sp.R * 2) { held = true; const pull = (ed - sp.R * .6) / sp.R * vc * 2.2;
           d.vx += ex / ed * pull * dt + (sp.vx - d.vx) * dt * .9 + (-ey / ed) * vc * .5 * dt; d.vy += ey / ed * pull * dt + (sp.vy - d.vy) * dt * .9 + (ex / ed) * vc * .5 * dt; } }
-      const tgt = colOf(d) === S.target, perfect = hh.spotIdx >= 0 && d.lit && d.si === hh.spotIdx;
+      const tgt = colOf(d) === holeCol(hh), perfect = hh.spotIdx >= 0 && d.lit && d.si === hh.spotIdx;
       // only the colour to catch feels the pull. Dead centre of a spotlight: every dot it lights streams in, fast
       if (canEat && tgt && perfect) { const f = vc * 14; d.vx += dx / dist * f * dt; d.vy += dy / dist * f * dt; d.vx *= .97; d.vy *= .97; }
       else if (canEat && dist < pullR && tgt) { const f = Math.pow(1 - dist / pullR, 1.4) * vc * 9 + vc * .6; d.vx += dx / dist * f * dt; d.vy += dy / dist * f * dt; }
@@ -445,7 +459,7 @@
       if (d.x < -hx + d.r) { d.x = -hx + d.r; d.vx = Math.abs(d.vx); bounce(d); } else if (d.x > hx - d.r) { d.x = hx - d.r; d.vx = -Math.abs(d.vx); bounce(d); }
       if (d.y < -hy + d.r) { d.y = -hy + d.r; d.vy = Math.abs(d.vy); bounce(d); } else if (d.y > hy - d.r) { d.y = hy - d.r; d.vy = -Math.abs(d.vy); bounce(d); }
       if (canEat && dist < hh.r * .85 && (tgt || !spots.length)) { S.dots.splice(i, 1); S.sucked.push({ a: Math.atan2(-dy, -dx), d: dist, c: d.c, r: d.r, t0: now, kind: d.kind, h: hh });
-        pluck(tgt ? S.target : d.c);
+        pluck(colOf(d));
         if (tgt) { S.captured++; hh.flash = 1; }
         else wrongColour(d, now);
         hudSoon(); }
@@ -464,7 +478,7 @@
       maybeDecision();
       if (S.wave >= lv.wavesToDrop) { S.phase = 'dropwait'; fadeDecoys(); toast('Here comes the storm'); } else spawnWave();
     }
-    if (S.phase === 'clean' && !targetsLeft() && !S.sucked.length && !S.streams.length && !cam.dur) { S.spots = []; S.storm = null; fadeDecoys(); levelDone(); }
+    if (S.phase === 'clean' && !targetsLeft() && !S.sucked.length && !S.streams.length && !cam.dur) { S.spots = []; S.storm = null; S.target2 = null; hud(); fadeDecoys(); levelDone(); }
     if (S.phase === 'transition') { const tr = S.transition, k = (now - tr.t0) / tr.dur; h.a = k < .4 ? 1 - k / .4 : Math.min(1, (k - .55) / .35);
       if (k > .5 && !h.neon) { h.x = 0; h.y = 0; h.neon = true; h.r = holeRadius(cfg.levels[tr.next]); if (S.hole2) { S.hole2.x = -W / 4 / cam.to; S.hole2.y = 0; h.x = W / 4 / cam.to; } }
       if (k >= 1) { h.a = 1; startLevel(tr.next, { sub: 'New black hole. Catch the crystals' }); } }
@@ -506,16 +520,16 @@
     g.lineWidth = 3 * px; g.strokeStyle = rgba(P.violet, .1 + .2 * pulse); g.strokeRect(-hx + px, -hy + px, hx * 2 - 2 * px, hy * 2 - 2 * px);
 
     for (const el of S.elements) drawElement(el, now, pulse);
-    if (S.hole2 && S.phase !== 'transition') { const h2 = S.hole2, k = Math.min(1, (now - h2.born) / .5); drawHoleBody(h2.x, h2.y, h2.r * k * (1 + .04 * pulse + .1 * h2.flash), k, h2.neon, now, pulse, px); }
+    if (S.hole2 && S.phase !== 'transition') { const h2 = S.hole2, k = Math.min(1, (now - h2.born) / .5); drawHoleBody(h2.x, h2.y, h2.r * k * (1 + .04 * pulse + .1 * h2.flash), k, h2.neon, now, pulse, px, holeCol(h2)); }
     drawHole(now, pulse, px);
     const crowd = S.dots.length > 300; // in a big storm, skip spinning to keep it smooth
     g.globalCompositeOperation = 'source-over';
     for (const d of S.dots) {
-      const c = colOf(d), lit = c === S.target, a = Math.min(1, (now - d.born) * 4) * (d.dying ? Math.max(0, 1 - (now - d.dying) / .5) : 1) * (lit || d.dying ? 1 : .7);
+      const c = colOf(d), lit = c === S.target || c === S.target2, a = Math.min(1, (now - d.born) * 4) * (d.dying ? Math.max(0, 1 - (now - d.dying) / .5) : 1) * (lit || d.dying ? 1 : .7);
       const t = TYPE_OF[c] || DOT_TYPES[0], spin = t.shape === 'circle' ? 0 : now * d.spin * .5;
       const r = d.r * (d.kind === 'crystal' ? 1 : 1.15) * (1 + .28 * S.surge) * (S.spots.length && lit ? 1.2 : 1);
       // for 2 seconds after a new target is announced, the dots to catch glow extra bright so you can spot them at once
-      const boost = lit && S.announce ? Math.max(0, 1 - (now - S.announce.t0) / 2) : 0;
+      const boost = lit && S.announce ? Math.max(0, Math.min(1, 1 - (now - S.announce.t0) / 2)) : 0;
       if (boost > 0) { glow(d.x, d.y, r * 1.6, c, boost * (.7 + .3 * Math.sin(now * 14))); ring(d.x, d.y, r * (2 + (now * 3 % 1) * 1.5), c, boost * .8, Math.max(1.5 / cam.z, r * .15)); }
       drawDot(d.x, d.y, r * (1 + .25 * boost), c, t.shape, a, crowd ? 0 : spin, d.kind === 'crystal');
     }
@@ -543,7 +557,7 @@
     if (h.a <= .01) return;
     if (S.phase === 'transition' && !h.neon) return;
     drawHoleBody(h.x, h.y, h.r * (1 + .04 * pulse + .1 * h.flash), h.a, h.neon, now, pulse, px);
-    for (const hh of allHoles()) if (hh.perfect > .01) { const k = (now * 2) % 1; ring(hh.x, hh.y, hh.r * (1.25 + k * .8), S.target, hh.perfect * (1 - k), 3 * px); ring(hh.x, hh.y, hh.r * 1.15, S.target, hh.perfect * .9, 2.5 * px); }
+    for (const hh of allHoles()) if (hh.perfect > .01) { const k = (now * 2) % 1; ring(hh.x, hh.y, hh.r * (1.25 + k * .8), holeCol(hh), hh.perfect * (1 - k), 3 * px); ring(hh.x, hh.y, hh.r * 1.15, holeCol(hh), hh.perfect * .9, 2.5 * px); }
     // countdown to the drop: an arc that fills around the hole
     if ((S.phase === 'dropwait' || S.phase === 'drop') && music.cur) {
       const left = S.phase === 'drop' ? S.dropAt - now : music.cur.end - now, total = chopSec(cfg) * (S.lv.build.len || 1);
@@ -555,15 +569,15 @@
     if (h.a <= .01 || !['build', 'dropwait', 'drop', 'clean'].includes(S.phase)) return;
     const [gx, gy] = gripPos(h), sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z, held = !!h.drag, ux = (gx - sx) / Math.hypot(gx - sx, gy - sy), uy = (gy - sy) / Math.hypot(gx - sx, gy - sy);
     g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'lighter';
-    const c1 = S.target, c2 = h.neon ? P.blue : P.violet;
+    const c1 = holeCol(h), c2 = h.neon ? P.blue : P.violet;
     g.setLineDash([3, 5]); g.lineWidth = 1.5; g.strokeStyle = rgba(c1, .55 * h.a); g.beginPath(); g.moveTo(sx + ux * h.r * cam.z * 1.15, sy + uy * h.r * cam.z * 1.15); g.lineTo(gx - ux * GRIP_R, gy - uy * GRIP_R); g.stroke(); g.setLineDash([]);
     g.fillStyle = rgba(c2, (held ? .35 : .18) * h.a); g.beginPath(); g.arc(gx, gy, GRIP_R, 0, 7); g.fill();
     ring(gx, gy, GRIP_R * (held ? 1.12 : 1 + .05 * pulse), c1, (held ? 1 : .8) * h.a, 2);
-    shape(gx, gy, 7, S.target, (TYPE_OF[S.target] || DOT_TYPES[0]).shape, h.a);
+    shape(gx, gy, 7, c1, (TYPE_OF[c1] || DOT_TYPES[0]).shape, h.a);
     if (!h.moved && S.L === 0) { const k = (now * .8) % 1; ring(gx, gy, GRIP_R * (1.2 + k * 1.4), P.cream, (1 - k) * .7, 2); }
     g.globalCompositeOperation = 'source-over';
   }
-  function drawHoleBody(x, y, r, a, neon, now, pulse, px) {
+  function drawHoleBody(x, y, r, a, neon, now, pulse, px, col = S.target) {
     if (r <= 0 || a <= 0) return;
     g.globalCompositeOperation = 'lighter';
     const field = g.createRadialGradient(x, y, r * .8, x, y, r * 4); field.addColorStop(0, rgba(P.violet, .22 * a)); field.addColorStop(1, rgba(P.violet, 0));
@@ -578,8 +592,8 @@
     g.fillStyle = core; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
     g.globalCompositeOperation = 'lighter';
     const bad = Math.max(0, 1 - (now - (S.hole.bad || -9)) / .6);
-    ring(x, y, r, bad > 0 ? P.mag : S.target, (.7 + .3 * pulse) * a, Math.max(2 * px, r * (.06 + .06 * bad)));
-    ring(x, y, r * 1.08, S.target, .35 * a, Math.max(1 * px, r * .03));
+    ring(x, y, r, bad > 0 ? P.mag : col, (.7 + .3 * pulse) * a, Math.max(2 * px, r * (.06 + .06 * bad)));
+    ring(x, y, r * 1.08, col, .35 * a, Math.max(1 * px, r * .03));
     if (neon) ring(x, y, r * 1.04, P.blue, .5 * a, Math.max(1 * px, r * .03));
   }
   function drawElement(el, now, pulse) {
@@ -613,7 +627,8 @@
   let hudPending = false;
   function hudSoon() { if (!hudPending) { hudPending = true; requestAnimationFrame(() => { hudPending = false; hud(); }); } }
   function hud() {
-    if (!S.lv) return; $('hLevel').textContent = S.lv.name; $('hLoose').textContent = targetsLeft(); $('hTarget').textContent = TYPE_OF[S.target].glyph; $('hTarget').style.color = S.target; $('hTargetName').textContent = TYPE_OF[S.target].name; $('hReleased').textContent = S.totalReleased;
+    if (!S.lv) return; $('hLevel').textContent = S.lv.name; $('hLoose').textContent = targetsLeft(); $('hTarget').textContent = TYPE_OF[S.target].glyph; $('hTarget').style.color = S.target; $('hTargetName').textContent = TYPE_OF[S.target].name;
+    if (S.target2) { $('hTargetName').innerHTML = `${TYPE_OF[S.target].name} + <span style="color:${S.target2}">${TYPE_OF[S.target2].glyph}</span> ${TYPE_OF[S.target2].name}`; } $('hReleased').textContent = S.totalReleased;
     $('hWave').textContent = S.phase === 'build' ? `wave ${S.wave} of ${S.lv.wavesToDrop}` : S.phase === 'clean' ? 'clean up' : S.phase === 'transition' ? '' : 'storm';
   }
   function hudTimer() { if (!S.lv) return; const k = S.timeLeft / S.lv.timer; $('hTimeFill').style.transform = `scaleX(${Math.max(0, k)})`; $('hTime').textContent = Math.ceil(S.timeLeft) + 's';
@@ -667,5 +682,5 @@
   $('muteBtn').onclick = () => { muted = !muted; if (master) master.gain.value = muted ? 0 : 1; $('muteBtn').setAttribute('aria-pressed', muted); };
 
   addEventListener('resize', resize); resize(); requestAnimationFrame(frame);
-  window.__bhd = { isTarget, S, cam, cfg: () => cfg, explode, choose, gripPos };
+  window.__bhd = { isTarget, S, cam, cfg: () => cfg, explode, choose, gripPos, splitRing };
 })();
