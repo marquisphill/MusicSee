@@ -156,6 +156,7 @@
     s.fx.push({ at: when, i: n.i, o: n.o, len: stepDur(s) * s.gate });
   }
   function schedule() {
+    if (G.on) return;   // in the game, notes play when balls enter, not on a timer
     if (!ctx) return; const t = now();
     for (const s of (G.on ? G.stacks : T.stacks)) {
       const d = stepDur(s); if (!s.next || s.next < t - .2) s.next = t0 + Math.ceil((t - t0) / d) * d;
@@ -368,7 +369,8 @@
     if (!ok) return false;
     const [shape, n] = SHAPES[gCount % SHAPES.length], [root, qual] = DIA[Math.floor(Math.random() * DIA.length)], geo = makeShape(n, R);
     const st = makeStack({ root, qual, dir: GDIRS[gCount % GDIRS.length], rate: Math.random() < .3 ? 2 : 4, hold: G_HOLD, gate: .55, col: COLS[gCount % COLS.length], sound: 'marimba' });   // Phill: one sound for every stack in the game, the marimba
-    Object.assign(st, { gx: true, x, y, R, shape, n, verts: geo.v, segs: geo.segs, need, got: 0 }); gCount++;
+    const by = Math.max(...geo.v.map((p) => p[1]));
+    Object.assign(st, { gx: true, x, y, R, shape, n, verts: geo.v, segs: geo.segs, door: [[-G_DOOR / 2 - 2, by], [G_DOOR / 2 + 2, by]], need, got: 0 }); gCount++;
     st.next = 0; G.stacks.push(st); return true;
   }
   function gStart() {
@@ -393,9 +395,12 @@
   }
   function inPoly(s, x, y) { let c = false; const v = s.verts; for (let i = 0, j = v.length - 1; i < v.length; j = i++) { const xi = v[i][0] + s.x, yi = v[i][1] + s.y, xj = v[j][0] + s.x, yj = v[j][1] + s.y;
     if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
+  // A ball gets in: it plays ONE note, the next one in the stack's arpeggio cycle (by its mode), then it's trapped inside for good.
   function gEnter(s, b, t) {
-    s.got++; G.landed++; b.inside = s; b.tin = t; const k = s.notes.findIndex((_, i) => !s.held[i]); b.note = k;
-    if (k >= 0) s.held[k] = { exp: t + s.hold, ball: b }; s.flash = t; burst(b.x, b.y, s.col, t, 4); gHud();
+    s.got++; G.landed++; b.inside = s; b.tin = t;
+    const seq = sequence(s, s.notes.map((_, i) => i)), n = s.dir === 'random' ? seq[Math.floor(Math.random() * seq.length)] : seq[s.i % seq.length]; s.i++;
+    if (!T.muted) voice(s.sound, n.m, t + .005, .3);
+    b.note = n.i; s.fx.push({ at: t, i: n.i, o: n.o, len: .18 }); s.flash = t; burst(b.x, b.y, s.col, t, 4); gHud();
     if (s.got >= s.need) gClear(s, t);
   }
   function gClear(s, t) {
@@ -412,7 +417,7 @@
     // the cannon fires by itself
     fireAcc += dt * gFireRate();
     while (fireAcc >= 1) { fireAcc--; const sp = (Math.random() - .5) * .08, ax = aim.x * Math.cos(sp) - aim.y * Math.sin(sp), ay = aim.x * Math.sin(sp) + aim.y * Math.cos(sp);
-      if (T.balls.length < 350) T.balls.push({ x: c.x + ax * 40, y: c.y + ay * 40, vx: ax * BALL_SPEED, vy: ay * BALL_SPEED, t0: t }); }
+      if (T.balls.length < 600) T.balls.push({ x: c.x + ax * 40, y: c.y + ay * 40, vx: ax * BALL_SPEED, vy: ay * BALL_SPEED, t0: t }); }
     // shapes cascade down; off the bottom = gone; touching the cannon = game over
     for (const st of G.stacks) st.y += fall;
     for (const b of T.balls) if (b.inside) b.y += fall;
@@ -432,13 +437,15 @@
         b.x += b.vx * dt / 3; b.y += b.vy * dt / 3;
         if (b.x < 4) { b.x = 4; b.vx = Math.abs(b.vx); } else if (b.x > W - 4) { b.x = W - 4; b.vx = -Math.abs(b.vx); }
         if (b.y < 4) { b.y = 4; b.vy = Math.abs(b.vy); } else if (b.y > H - 4) { b.y = H - 4; b.vy = -Math.abs(b.vy); }
+        if (b.inside) {   // trapped: the opening is a wall from the inside, so it bounces around forever until the stack is satisfied
+          const st = b.inside; for (const [P, Q] of st.segs) bounceSeg(b, st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]);
+          bounceSeg(b, st.x + st.door[0][0], st.y + st.door[0][1], st.x + st.door[1][0], st.y + st.door[1][1]);
+          if (!inPoly(st, b.x, b.y)) { b.x += (st.x - b.x) * .3; b.y += (st.y - b.y) * .3; }   // safety: never let it slip out
+          continue; }
         for (const st of G.stacks) { if (Math.abs(b.x - st.x) > st.R + 8 || Math.abs(b.y - st.y) > st.R + 8) continue;
           for (const [P, Q] of st.segs) bounceSeg(b, st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]);
-          const inside = inPoly(st, b.x, b.y);
-          if (inside && b.inside !== st && !b.inside) gEnter(st, b, t);                 // got in through the opening
-          else if (!inside && b.inside === st) { if (b.note >= 0 && st.held[b.note] && st.held[b.note].ball === b) st.held[b.note] = null; b.inside = null; b.note = -1; } }
+          if (inPoly(st, b.x, b.y)) { gEnter(st, b, t); break; } }                       // got in through the opening
       }
-      if (b.inside && t - b.tin > G_HOLD) { const st = b.inside; if (b.note >= 0 && st.held[b.note] && st.held[b.note].ball === b) st.held[b.note] = null; burst(b.x, b.y, st.col, t, 5); T.balls.splice(i, 1); continue; }
       if (!b.inside && t - b.t0 > BALL_LIFE) T.balls.splice(i, 1);
     }
     sparksStep(dt, t);
@@ -495,7 +502,7 @@
     if (G.on) for (const s of G.stacks) drawShape(s, t); else for (const s of T.stacks) drawStack(s, t);
     g.globalCompositeOperation = 'lighter';
     for (const b of T.balls) {
-      if (b.inside) { const s = b.inside, act = s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = s.hold - (t - b.tin);
+      if (b.inside) { const s = b.inside, act = s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = G.on ? 9 : s.hold - (t - b.tin);
         glowDot(b.x, b.y, act ? 6.5 : 4.5, act ? '#FFF4EA' : s.col, Math.min(1, left / .6) * (act ? 1 : .85)); }
       else glowDot(b.x, b.y, 4, '#FDE8B9', Math.min(1, (BALL_LIFE - (t - b.t0)) / 1)); }
     for (const p of T.sparks) glowDot(p.x, p.y, 2.5, p.c, 1 - (t - p.t0) / .5);
