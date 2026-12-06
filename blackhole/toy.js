@@ -411,7 +411,7 @@
     st.next = 0; G.stacks.push(st); return true;
   }
   function gStart() {
-    G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; dronesStopAll(); $('gChord').textContent = GPROG[0].name;
+    G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; dronesStopAll(); $('gChord').textContent = GPROG[0].name;
     T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true;
     for (const yy of [.14, .3, .46]) gSpawn(yy * H);
     $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in every shape. Don’t let one touch the cannon!');
@@ -494,7 +494,7 @@
   }
   function gUpdate(dt, t) {
     schedule(); if (G.over) { sparksStep(dt, t); return; }
-    gHarmony(t); gZone(dt, t);
+    gHarmony(t); gZone(dt, t); gMelt(dt);
     const c = cannon(), fall = gFall() * dt;
     // the cannon fires by itself
     fireAcc += dt * gFireRate();
@@ -535,19 +535,54 @@
     for (const st of G.stacks) st.fx = st.fx.filter((f) => t - f.at < .6);
   }
   function sparksStep(dt, t) { for (let i = T.sparks.length - 1; i >= 0; i--) { const p = T.sparks[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .92; p.vy *= .92; if (t - p.t0 > .5) T.sparks.splice(i, 1); } }
+  // ---------- melt (Phill): once any shape is in the pitch-fall zone, EVERY shape starts to glow and melt ----------
+  // G.melt grows with how deep the lowest shape is and how many shapes are in the zone. It's computed from the same depths
+  // that bend the pitch, every frame, so the visuals decay in step with the sound. A shape in the zone melts a bit more on top.
+  function gMelt(dt) {
+    let maxD = 0, sum = 0, n = 0; for (const s of G.stacks) if (s.d > 0) { maxD = Math.max(maxD, s.d); sum += s.d; n++; }
+    const target = n ? clamp(maxD * .7 + (sum - maxD) * .35 + (n - 1) * .08, 0, 1) : 0;
+    G.melt += (target - G.melt) * Math.min(1, dt * 5);
+  }
+  const meltAmt = (s) => G.on ? clamp((G.melt || 0) + (s.d || 0) * .35, 0, 1) : 0;
+  // a point of the shape (centre-relative) pushed by the melt: lower parts sag and wobble, the whole outline breathes
+  function meltPt(s, x, y, t, a) {
+    if (a <= 0) return [s.x + x, s.y + y];
+    const k = clamp((y + s.R) / (2 * s.R), 0, 1), ph = s.id * 1.7;
+    const dx = a * (5 + 4 * k) * Math.sin(y * .09 + t * 2.6 + ph);
+    const dy = a * s.R * .32 * k * k * (.65 + .35 * Math.sin(x * .07 + t * 1.4 + ph)) + a * 3 * Math.sin(x * .05 + t * 3.1 + ph);
+    return [s.x + x + dx, s.y + y + dy];
+  }
+  function meltLine(s, P, Q, t, a, first) {
+    const N = a > 0 ? 8 : 1;
+    for (let i = 0; i <= N; i++) { if (i === 0 && !first) continue; const u = i / N, p = meltPt(s, P[0] + (Q[0] - P[0]) * u, P[1] + (Q[1] - P[1]) * u, t, a); (i === 0 ? g.moveTo : g.lineTo).call(g, p[0], p[1]); }
+  }
   function drawShape(s, t) {
-    const fl = Math.max(0, 1 - (t - s.flash) / .25), left = s.need - s.got, k = s.got / s.need;
-    g.beginPath(); s.verts.forEach((p, i) => (i ? g.lineTo : g.moveTo).call(g, s.x + p[0], s.y + p[1])); g.closePath();
-    g.fillStyle = rgba('#12022A', .82); g.fill();
+    const fl = Math.max(0, 1 - (t - s.flash) / .25), left = s.need - s.got, k = s.got / s.need, a = meltAmt(s);
+    const outline = () => { g.beginPath(); const v = s.verts; for (let i = 0; i < v.length; i++) meltLine(s, v[i], v[(i + 1) % v.length], t, a, i === 0); g.closePath(); };
+    outline(); g.fillStyle = rgba('#12022A', .82 - .25 * a); g.fill();
     // fill level rises from the bottom as balls land
-    g.save(); g.clip(); g.fillStyle = rgba(s.col, .18 + .1 * fl); g.fillRect(s.x - s.R, s.y + s.R - 2 * s.R * k, 2 * s.R, 2 * s.R * k); g.restore();
-    g.lineWidth = 3; g.lineCap = 'round'; g.strokeStyle = rgba(s.col, .7 + .3 * fl); g.shadowColor = s.col; g.shadowBlur = 14 + 16 * fl;
-    g.beginPath(); for (const [P, Q] of s.segs) { g.moveTo(s.x + P[0], s.y + P[1]); g.lineTo(s.x + Q[0], s.y + Q[1]); } g.stroke(); g.shadowBlur = 0; g.lineCap = 'butt';
+    g.save(); outline(); g.clip(); g.fillStyle = rgba(s.col, .18 + .1 * fl + .25 * a); g.fillRect(s.x - s.R - 20, s.y + s.R - 2 * s.R * k, 2 * s.R + 40, 2 * s.R * k + s.R); g.restore();
+    // walls: glow harder and run hot (toward white) as they melt
+    g.lineWidth = 3 + 2 * a; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = rgba(s.col, .7 + .3 * fl); g.shadowColor = s.col; g.shadowBlur = 14 + 16 * fl + 34 * a;
+    g.beginPath(); for (const [P, Q] of s.segs) meltLine(s, P, Q, t, a, true); g.stroke();
+    if (a > .05) { g.lineWidth = 1.5; g.strokeStyle = rgba('#FFF4EA', .55 * a); g.shadowColor = '#FFF4EA'; g.shadowBlur = 10 * a; g.beginPath(); for (const [P, Q] of s.segs) meltLine(s, P, Q, t, a, true); g.stroke(); }
+    g.shadowBlur = 0; g.lineCap = 'butt'; g.lineJoin = 'miter';
+    // drips run off the lower corners, longer as the melt deepens
+    if (a > .08) { const bots = s.verts.filter((p) => p[1] > s.R * .2);
+      g.lineCap = 'round'; g.shadowColor = s.col; g.shadowBlur = 12;
+      bots.forEach((p, i) => { const base = meltPt(s, p[0], p[1], t, a), cyc = ((t * .35 + i * .37 + s.id * .13) % 1), len = a * s.R * (.25 + .9 * cyc);
+        g.strokeStyle = rgba(s.col, .85 * a * (1 - cyc * .6)); g.lineWidth = 3 + 3 * a * (1 - cyc); g.beginPath(); g.moveTo(base[0], base[1]); g.lineTo(base[0], base[1] + len); g.stroke();
+        g.fillStyle = rgba(s.col, .9 * a); g.beginPath(); g.ellipse(base[0], base[1] + len + 3, 2.5 + 2 * a, 3.5 + 3 * a, 0, 0, 7); g.fill(); });
+      g.shadowBlur = 0; g.lineCap = 'butt'; }
     // the opening: a soft dotted line
-    const by = s.y + Math.max(...s.verts.map((p) => p[1])) * (s.n > 12 ? .995 : 1);
-    g.setLineDash([1, 7]); g.lineWidth = 2; g.strokeStyle = rgba('#FDE8B9', .55 + .3 * Math.sin(t * 6)); g.beginPath(); g.moveTo(s.x - G_DOOR / 2, by); g.lineTo(s.x + G_DOOR / 2, by); g.stroke(); g.setLineDash([]);
-    g.fillStyle = '#FFF4EA'; g.font = `800 ${Math.round(s.R * .5)}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(left, s.x, s.y + (s.n === 3 ? s.R * .18 : 0));
-    g.fillStyle = rgba(s.col, .95); g.font = '800 10px system-ui, sans-serif'; g.fillText(s.chordName + ' · ' + GROLES[s.role].name + ' ' + DIR_ICON[s.dir] + (s.d > 0 ? '  ↓' + Math.round(gBend(s)) : ''), s.x, s.y - s.R * (s.n === 3 ? .1 : .5)); g.textAlign = 'left';
+    const byy = Math.max(...s.verts.map((p) => p[1])) * (s.n > 12 ? .995 : 1), o1 = meltPt(s, -G_DOOR / 2, byy, t, a), o2 = meltPt(s, G_DOOR / 2, byy, t, a);
+    g.setLineDash([1, 7]); g.lineWidth = 2; g.strokeStyle = rgba('#FDE8B9', .55 + .3 * Math.sin(t * 6)); g.beginPath(); g.moveTo(o1[0], o1[1]); g.lineTo(o2[0], o2[1]); g.stroke(); g.setLineDash([]);
+    // text sags and stretches with the shape
+    const tc = meltPt(s, 0, s.n === 3 ? s.R * .18 : 0, t, a);
+    g.save(); g.translate(tc[0], tc[1]); g.scale(1 + .08 * a * Math.sin(t * 2 + s.id), 1 + .35 * a); g.rotate(.08 * a * Math.sin(t * 1.3 + s.id));
+    g.fillStyle = '#FFF4EA'; g.font = `800 ${Math.round(s.R * .5)}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(left, 0, 0); g.restore();
+    const lc = meltPt(s, 0, -s.R * (s.n === 3 ? .1 : .5), t, a);
+    g.fillStyle = rgba(s.col, .95); g.font = '800 10px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(s.chordName + ' · ' + GROLES[s.role].name + ' ' + DIR_ICON[s.dir] + (s.d > 0 ? '  ↓' + Math.round(gBend(s)) : ''), lc[0], lc[1]); g.textAlign = 'left';
   }
 
   // ---------- update ----------
@@ -586,7 +621,8 @@
     g.globalCompositeOperation = 'lighter';
     for (const b of T.balls) {
       if (b.inside) { const s = b.inside, act = G.on ? (t - (b.hitAt || -9) < .12 ? {} : null) : s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = G.on ? 9 : s.hold - (t - b.tin);
-        glowDot(b.x, b.y, act ? 6.5 : 4.5, act ? '#FFF4EA' : s.col, Math.min(1, left / .6) * (act ? 1 : .85)); }
+        const ma = meltAmt(s), mp = ma > 0 ? meltPt(s, b.x - s.x, b.y - s.y, t, ma) : [b.x, b.y];
+        glowDot(mp[0], mp[1], act ? 6.5 : 4.5, act ? '#FFF4EA' : s.col, Math.min(1, left / .6) * (act ? 1 : .85)); }
       else glowDot(b.x, b.y, 4, '#FDE8B9', Math.min(1, (BALL_LIFE - (t - b.t0)) / 1)); }
     for (const p of T.sparks) glowDot(p.x, p.y, 2.5, p.c, 1 - (t - p.t0) / .5);
     g.globalCompositeOperation = 'source-over';
