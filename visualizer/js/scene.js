@@ -596,6 +596,104 @@ const FONTS = {
   serif: 'italic 600 {s}px Georgia, "Times New Roman", serif',
   mono: '700 {s}px "Consolas", "Courier New", monospace',
 };
+class ImageLayer {
+  constructor(overlayScene, overlayCam, scene) {
+    this.tex = null; this.src = ''; this.aspect = 1; this.spin = 0;
+    this.uniforms = {
+      uTex: { value: null }, uShape: { value: 1 }, uOpacity: { value: 1 }, uRing: { value: 1 },
+      uRingCol: { value: new THREE.Color('#ff2bd6') }, uAspect: { value: 1 }, uBoost: { value: 1 },
+    };
+    const mat = new THREE.ShaderMaterial({
+      uniforms: this.uniforms, transparent: true, depthWrite: false,
+      vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+      fragmentShader: `
+        uniform sampler2D uTex; uniform float uShape,uOpacity,uRing,uAspect,uBoost; uniform vec3 uRingCol; varying vec2 vUv;
+        float sdBox(vec2 p, vec2 b, float r){ vec2 q=abs(p)-b+r; return length(max(q,0.0))+min(max(q.x,q.y),0.0)-r; }
+        void main(){
+          vec2 p=vUv*2.0-1.0;               // plane is 1.3x the picture so the ring has room
+          vec2 ip=p*1.3;                    // picture space -1..1
+          float d;
+          if(uShape<0.5) d=length(ip)-1.0;
+          else if(uShape<1.5) d=sdBox(ip,vec2(1.0),0.22);
+          else d=sdBox(ip,vec2(min(1.0,uAspect),min(1.0,1.0/uAspect)),0.0);
+          vec2 tuv=ip*0.5+0.5;
+          if(uShape<1.5){ // cover-crop to a square
+            if(uAspect>1.0) tuv.x=(tuv.x-0.5)/uAspect+0.5; else tuv.y=(tuv.y-0.5)*uAspect+0.5;
+          } else {
+            tuv=vec2((ip.x/min(1.0,uAspect))*0.5+0.5,(ip.y/min(1.0,1.0/uAspect))*0.5+0.5);
+          }
+          vec4 img=texture2D(uTex,clamp(tuv,0.0,1.0));
+          float aa=fwidth(d)*1.5+0.002;
+          float inside=1.0-smoothstep(-aa,aa,d);
+          float ring=uRing*exp(-max(d,0.0)*14.0)*smoothstep(-0.02,0.0,d)*(0.6+0.4*uBoost);
+          vec3 col=img.rgb*inside+uRingCol*ring*(1.0-inside);
+          float a=max(inside*img.a,min(1.0,ring))*uOpacity;
+          gl_FragColor=vec4(col,a);
+        }`,
+    });
+    mat.extensions = { derivatives: true };
+    this.front = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+    this.front.renderOrder = 998; this.front.frustumCulled = false;
+    overlayCam.add(this.front);
+    const sceneMat = mat.clone();
+    sceneMat.uniforms = this.uniforms;
+    sceneMat.depthTest = false;
+    this.inScene = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), sceneMat);
+    this.inScene.frustumCulled = false;
+    this.inScene.renderOrder = 10;
+    scene.add(this.inScene);
+  }
+  setSource(src) {
+    if (src === this.src) return;
+    this.src = src;
+    if (this.tex) { this.tex.dispose(); this.tex = null; }
+    this.uniforms.uTex.value = null;
+    if (!src) return;
+    const img = new Image();
+    img.onload = () => {
+      if (this.src !== src) return;
+      const t = new THREE.Texture(img);
+      t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
+      this.tex = t; this.aspect = img.width / img.height;
+      this.uniforms.uTex.value = t;
+    };
+    img.src = src;
+  }
+  update(dt, p, beat, cam, mainCam) {
+    this.setSource(p.imgData);
+    const show = p.imgOn && !!this.uniforms.uTex.value;
+    const u = this.uniforms;
+    u.uShape.value = p.imgShape === 'circle' ? 0 : p.imgShape === 'square' ? 1 : 2;
+    u.uOpacity.value = p.imgOpacity; u.uRing.value = p.imgRing; u.uAspect.value = this.aspect; u.uBoost.value = beat;
+    u.uRingCol.value.set(p.imgRingCol);
+    this.spin += dt * p.imgSpin;
+    const scale = 1 + beat * p.imgPulse * 0.25;
+    const inScene = p.imgPlace === 'scene';
+    this.front.visible = show && !inScene;
+    this.inScene.visible = show && inScene;
+    if (!show) return;
+    if (inScene) {
+      const s = p.imgSize * 6 * 1.3 * scale;
+      this.inScene.scale.set(s, s, 1);
+      this.inScene.position.set(0, 0, 0);
+      this.inScene.quaternion.copy(mainCam.quaternion);
+      this.inScene.rotateZ(this.spin);
+      return;
+    }
+    const dist = 5;
+    const visH = 2 * Math.tan((cam.fov * deg) / 2) * dist, visW = visH * cam.aspect;
+    const base = Math.min(visW, visH) * (p.imgPlace === 'corner' ? Math.min(p.imgSize, 0.5) * 0.45 : p.imgSize);
+    const s = base * 1.3 * scale;
+    this.front.scale.set(s, s, 1);
+    this.front.rotation.set(0, 0, this.spin);
+    let x = 0, y = 0;
+    if (p.imgPlace === 'top') y = visH / 2 - base * 0.65;
+    else if (p.imgPlace === 'bottom') y = -visH / 2 + base * 0.65;
+    else if (p.imgPlace === 'corner') { x = visW / 2 - base * 0.7; y = visH / 2 - base * 0.7; }
+    this.front.position.set(x, y, -dist);
+  }
+}
+
 class TitleLayer {
   constructor(camera) {
     this.canvas = document.createElement('canvas');
@@ -675,6 +773,7 @@ export class Stage {
     this.overlayCam = new THREE.PerspectiveCamera(55, 16 / 9, 0.05, 50);
     this.overlayScene.add(this.overlayCam);
     this.title = new TitleLayer(this.overlayCam);
+    this.image = new ImageLayer(this.overlayScene, this.overlayCam, this.scene);
     for (const l of [this.core, this.bars, this.tunnel, this.particles, this.terrain, this.scope]) this.scene.add(l.group);
 
     this.composer = new EffectComposer(this.renderer);
@@ -738,6 +837,7 @@ export class Stage {
     this.tunnel.group.rotation.y = this.orbit; // keep the tunnel pointing at the camera
     this.tunnel.update(dt, a, p, beat, dist);
     this.title.update(dt, p, beat, this.overlayCam);
+    this.image.update(dt, p, beat, this.overlayCam, cam);
 
     // colour & fx
     this.scene.background = col3(p.bgCol, this.scene.background instanceof THREE.Color ? this.scene.background : new THREE.Color());

@@ -194,3 +194,6 @@ body.mobile #toast { bottom: calc(var(--hudH) + 12px); }
 body.mobile #frameGuide.show { display: block; }
 body.mobile #view { box-shadow: none; }
 body.mobile #stage { background: #000; }
+
+.imgctl { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.imgctl img { width: 56px; height: 56px; object-fit: cover; border-radius: 50%; border: 1px solid var(--line); display: none; }

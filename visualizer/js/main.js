@@ -274,6 +274,35 @@ function buildControl(p) {
     input.addEventListener('input', () => setParam(p.id, input.value));
     input.addEventListener('focus', touchOn);
     input.addEventListener('blur', touchOff);
+  } else if (p.type === 'image') {
+    input = document.createElement('div');
+    input.className = 'imgctl';
+    const thumb = document.createElement('img');
+    thumb.alt = '';
+    const file = document.createElement('input');
+    file.type = 'file'; file.accept = 'image/*'; file.className = 'vh';
+    const pick = document.createElement('button');
+    pick.className = 'btn small'; pick.textContent = 'Choose picture';
+    const clear = document.createElement('button');
+    clear.className = 'btn ghost small'; clear.textContent = 'Remove';
+    pick.addEventListener('click', () => file.click());
+    clear.addEventListener('click', () => { setParam(p.id, ''); syncControls(true); });
+    file.addEventListener('change', async () => {
+      const f = file.files[0]; file.value = '';
+      if (!f) return;
+      try {
+        const url = await shrinkImage(f, 768);
+        setParam(p.id, url);
+        if (!state.eff.imgOn) setParam('imgOn', true);
+        syncControls(true);
+        toast('Picture added.');
+      } catch (e) { toast(`Couldn't read that picture (${e.message || e}).`); }
+    });
+    input.append(thumb, pick, clear, file);
+    Object.defineProperty(input, 'value', {
+      get: () => thumb.dataset.src || '',
+      set: (v) => { thumb.dataset.src = v || ''; thumb.src = v || ''; thumb.style.display = v ? 'block' : 'none'; clear.style.display = v ? '' : 'none'; },
+    });
   } else if (p.type === 'text') {
     input = document.createElement('input');
     input.type = 'text';
@@ -883,6 +912,23 @@ $('#demoBtn').addEventListener('click', async () => {
 });
 
 // ---------------- helpers ----------------
+function shrinkImage(file, max) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      const png = /png|gif|webp/.test(file.type);
+      resolve(c.toDataURL(png ? 'image/png' : 'image/jpeg', 0.9));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('not an image')); };
+    img.src = url;
+  });
+}
 function fmt(s, tenths = false) {
   s = Math.max(0, s || 0);
   const m = Math.floor(s / 60), r = s - m * 60;

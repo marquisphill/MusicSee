@@ -139,6 +139,22 @@ export const GROUPS = [
     ],
   },
   {
+    id: 'image', title: 'Picture',
+    hint: 'Your artwork or profile picture, cut to a circle or square, pulsing with the beat.',
+    params: [
+      T('imgOn', 'Show', false),
+      { id: 'imgData', label: 'Picture', type: 'image', def: '', global: true },
+      S('imgPlace', 'Where', [['center', 'Centre (crisp, in front)'], ['scene', 'Inside the 3D scene (glows)'], ['top', 'Top'], ['bottom', 'Bottom'], ['corner', 'Corner badge']], 'center'),
+      S('imgShape', 'Cut', [['circle', 'Circle'], ['square', 'Rounded square'], ['full', 'Original shape']], 'circle'),
+      R('imgSize', 'Size', 0.1, 2, 0.01, 0.55),
+      R('imgPulse', 'Beat pulse', 0, 1, 0.01, 0.25),
+      R('imgSpin', 'Spin', -2, 2, 0.01, 0),
+      R('imgRing', 'Glow ring', 0, 3, 0.01, 1),
+      C('imgRingCol', 'Ring colour', '#ff2bd6'),
+      R('imgOpacity', 'Opacity', 0, 1, 0.01, 1),
+    ],
+  },
+  {
     id: 'title', title: 'Title text',
     hint: 'Song and artist name burned into the video.',
     params: [
