@@ -138,7 +138,7 @@ Shapes cascade down from the top without end. Any that touch the cannon end the 
 - **Fire rate:** a steady 1.5 balls/s (`G_RATE`). Every 3rd clear gives a 10 s boost at 6/s, and clearing a sweet spot gives 10 s at 10/s. ⚡ in the game bar counts the boost down.
 - **Sweet spots (endless):** every so often a group of shapes falls in that was designed on the fly around one shot.
   - The shot bounces off a sweet spot, either a side wall or a ◆ bumper, straight into the first shape's opening. When that shape is cleared, the same shot runs on to the next one.
-  - The rail shows a purple zone first. Move the cannon there (it snaps on and follows the zone as it drifts) and the sweet spot circle appears. Aim at it, and near the right angle the aim locks on and the laser turns gold.
+  - The rail zone shows as soon as the group starts falling. Move the cannon there (it snaps on and follows the zone as it drifts). Once you have held the zone for 2.5 s (`SPOT_DELAY`) and the shapes are on screen, the sweet spot circle appears. Aim at it, and near the right angle the aim locks on and the laser turns gold. While the cannon is in the zone it is invincible.
   - Clear every shape in the group for turbo fire.
   - Groups grow from 1 to 3 shapes as you go. The shot is designed in the falling shapes' own frame and the aim leads for the fall, so balls really land.
   - Code: `sweetDesign`, `sweetSpawn`, `sweetStep`, `sweetControls` in toy.js.

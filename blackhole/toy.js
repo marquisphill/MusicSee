@@ -507,7 +507,7 @@
   // Groups are designed on the fly, so there is no end to them. Because everything falls at the same speed and bounces off
   // side walls / shapes only, a group's whole shot just slides down with it: the aim stays the same and the rail zone drifts.
   // ======================================================================
-  const SW_TOL = 14;
+  const SW_TOL = 14, SPOT_DELAY = 2.5;
   function makeBumper(n, R, rot) { const v = []; for (let k = 0; k < n; k++) { const a = rot + 2 * Math.PI * k / n; v.push([Math.cos(a) * R, Math.sin(a) * R]); } return { v, segs: v.map((A, k) => [A, v[(k + 1) % n]]) }; }
   function absSegs(o, inflate) {   // a shape's walls in screen space, pushed outward by `inflate` (the ball's radius) so rays match real bounces
     return o.segs.map(([P, Q]) => { const ex = Q[0] - P[0], ey = Q[1] - P[1], L = Math.hypot(ex, ey); let nx = ey / L, ny = -ex / L;
@@ -519,7 +519,7 @@
   function sweetDesign() {
     const cy = H - 46, nT = Math.min(3, 1 + Math.floor((G.groupsDone + 1) / 2));   // 1 shape, then 2, 2, 3, 3...
     const kind = G.forceKind || (Math.random() < .5 ? 'wall' : 'bumper');   // sweet spot on a side wall, or on a bumper shape
-    for (let attempt = 0; attempt < 220; attempt++) {
+    for (let attempt = 0; attempt < 500; attempt++) {
       const cx = W * (.22 + Math.random() * .56); let S, d0, r, bumper = null;
       if (kind === 'wall') {
         const wx = Math.random() < .5 ? 4 : W - 4, sy = H * (.3 + Math.random() * .3), dx = wx - cx, dy = sy - cy, L = Math.hypot(dx, dy);
@@ -553,6 +553,7 @@
       const all = (bumper ? [bumper] : []).concat(targets), top = Math.min(...all.map((o) => o.y - o.R)), bot = Math.max(...all.map((o) => o.y + o.R));
       if (bot - top > H * .8) { swDbg.r7=(swDbg.r7||0)+1; continue; }
       const o0 = -(bot + 24);   // spawn the whole group just above the screen
+      const rx0 = cx - d0.x * o0 / d0.y; if (rx0 < RAIL_PAD + 6 || rx0 > W - RAIL_PAD - 6) continue;   // the rail zone must be reachable from the start
       const existing = G.stacks.map((s) => ({ x: s.x, y: s.y - o0, segs: s.segs }));   // what's already falling, in the design frame (it falls at the same speed)
       if (all.some((a, i) => all.some((b, k) => k > i && Math.hypot(a.x - b.x, a.y - b.y) < a.R + b.R + 16))) { swDbg.r8=(swDbg.r8||0)+1; continue; }
       if (all.some((a) => G.stacks.some((s) => Math.hypot(a.x - s.x, a.y + o0 - s.y) < a.R + s.R + 16))) { swDbg.r9=(swDbg.r9||0)+1; continue; }
@@ -590,8 +591,13 @@
     if (sw.targets.some((s) => !s.cleared && !G.stacks.includes(s))) return sweetEnd(false, t);   // one fell off: the chance is gone
     sw.rx = sw.cx - sw.d0.x * sw.o / sw.d0.y; sw.sx = sw.S.x; sw.sy = sw.S.y + sw.o;
     const next = sw.targets.find((s) => !s.cleared);   // the shape the shot is aiming for right now must be on screen
-    sw.live = !!next && next.y + next.by > 80 && sw.sy > 50 && sw.sy < H - stripH() - 30 && sw.rx >= RAIL_PAD && sw.rx <= W - RAIL_PAD;
-    sw.onRail = sw.live && Math.abs(cannon().x - sw.rx) < SW_TOL; if (!sw.onRail) sw.lock = false;
+    // Phill: the rail zone shows as soon as the group starts falling, so there's time to get there and lock in;
+    // the sweet spot itself appears only after you've held the zone for SPOT_DELAY seconds (and its shapes are on screen)
+    sw.live = sw.rx >= RAIL_PAD && sw.rx <= W - RAIL_PAD && sw.sy < H - stripH() - 30;
+    sw.onRail = sw.live && Math.abs(cannon().x - sw.rx) < SW_TOL;
+    sw.held = sw.onRail ? (sw.held || 0) + fall / Math.max(1e-6, gFall()) : 0;   // seconds held in the zone
+    sw.spot = sw.onRail && sw.held >= SPOT_DELAY && !!next && next.y + next.by > 80 && sw.sy > 50;
+    if (!sw.spot) sw.lock = false;
   }
   function sweetCheck(grp, t) { if (grp === G.sweet && grp.targets.every((s) => s.cleared)) sweetEnd(true, t); }
   function sweetEnd(won, t) {
@@ -604,7 +610,7 @@
     const sw = G.on && !G.over && G.sweet && G.sweet.live ? G.sweet : null; if (!sw) return;
     const sp = [...pads.values()].find((p) => p.y >= H - stripH());
     if (sp ? Math.abs(sp.x - sw.rx) < 34 : Math.abs(railTarget * W - sw.rx) < 20) { railTarget = railX = sw.rx / W; }
-    if (Math.abs(cannon().x - sw.rx) < SW_TOL) { const a0 = sweetAimAng(sw); if (Math.abs(aimAng - a0) < .07) { setAimAng(a0); sw.lock = true; } else sw.lock = false; }
+    if (sw.spot) { const a0 = sweetAimAng(sw); if (Math.abs(aimAng - a0) < .07) { setAimAng(a0); sw.lock = true; } else sw.lock = false; }
   }
   function drawSweetRail(t) {
     const sw = G.on && !G.over && G.sweet; if (!sw || !sw.live) return;
@@ -615,7 +621,7 @@
   }
   function drawSweetSpot(t) {
     const sw = G.on && !G.over && G.sweet; if (!sw) return;
-    if (!sw.onRail) return;
+    if (!sw.spot) return;
     const col = sw.lock ? '#FDC626' : '#AC4FFB', r = 15 + 3 * Math.sin(t * 8);
     g.shadowColor = col; g.shadowBlur = 18; g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); g.arc(sw.sx, sw.sy, r, 0, 7); g.stroke();
     g.lineWidth = 1.5; g.beginPath(); g.arc(sw.sx, sw.sy, r + 8, 0, 7); g.stroke(); g.shadowBlur = 0;
@@ -689,7 +695,7 @@
       const hitC = inPoly(st, c.x, c.y) || st.verts.some((p, i) => { const q = st.verts[(i + 1) % st.verts.length]; const fake = { x: c.x, y: c.y, vx: 0, vy: 0 };
         const ex = q[0] - p[0], ey = q[1] - p[1], tt = clamp(((c.x - st.x - p[0]) * ex + (c.y - st.y - p[1]) * ey) / (ex * ex + ey * ey), 0, 1);
         return Math.hypot(c.x - st.x - p[0] - ex * tt, c.y - st.y - p[1] - ey * tt) < CANNON_R; });
-      if (hitC) return gOver(t);
+      if (hitC && !(G.sweet && G.sweet.onRail)) return gOver(t);   // Phill: invincible while locked in a sweet-spot rail zone
     }
     // sweet spots: one group at a time, endless (each one designed on the fly)
     sweetStep(fall, t);
