@@ -1,0 +1,67 @@
+# Black Hole Dots
+
+An offshoot of the Born in Town album game, in the same neon look. It lives only in this folder and doesn't touch the album game.
+
+Play: `blackhole/index.html` · Chop a song: `blackhole/chop.html`
+
+## How it plays
+
+- Full screen is the universe. One dot bounces off the walls. The black hole starts in the middle.
+- Hold the small circle beside the black hole and drag. It swings like an arm: 45° below-right when the hole is near the top, straight out to the right at mid height, 45° above-right near the bottom, and it folds further near the right-hand corners so the hole reaches the edge. The small R/L button by the mute button mirrors it for left-handed play. Your finger never covers the hole, and the hole stays wherever you lift your finger. Dots that get close are pulled in and swallowed.
+- Every wave has a colour to catch: white ●, yellow ▲, blue ■ or orange ✚. The colours are picked to stay apart for colour-blind players, and each one also has its own shape, so the shape alone tells you what to catch (level 3 draws them as hollow outlines). The target is shown on the hole's rim, the grip and the top bar. Only that colour feels the hole's pull and counts. The other colours are decoys: swallow one and you lose 2 seconds and the hole spits out two more decoys.
+- Swallow every dot of the target colour and the next wave appears: 1, 2, 4, 6, 8… (plus the same number of decoys). Leftover decoys fade away between waves.
+- Between waves, two choices fade in (Yes / No, Go / Stay, Lie / Truth, Play / Work). The right answer puts a neon visual element on screen (a segmented ring, a ribbon, a crystal cluster or an orbit). Wrong answer or no answer: nothing happens.
+- After the last wave, the music moves into the storm at the next loop boundary (the song's drop). On its first beat, a storm of 600+ dots explodes into existence (all in decoy colours), every earned visual element explodes into extra dots, and the camera eases out a little so the universe is bigger.
+- The storm's goal: a spotlight drifts around the universe. It has no outline; you only see it because every dot it touches turns into the colour and shape to catch, and nearby dots gather into a travelling cluster. Only lit dots can be swallowed (no penalty after the drop), so keep the hole inside the cluster and follow it. Get the hole dead centre and the spotlight slows down while every lit dot streams into the hole fast.
+- The spotlight heads toward wherever most dots still are, with some random wandering. Clear every dot before the timer runs out to finish the level.
+- First storm only (level setting `twin`): while your hole sits in the spotlight cluster (and has been there for at least 30% of the storm so far), new dots spew out of your thumb (the grip) on the arp notes and settle into a ring around the hole. A few get sucked in here and there, but mostly the ring keeps getting denser. When the storm's music loops, the ring splits into two spotlights (one roams the left half, one the right) and a second black hole appears with its grip on the left. Use one thumb on each; both holes dead centre is a "Double perfect" and pulls even faster. The split always happens, ring or not; the ring just adds more dots to it.
+- Level 2 starts the same way from the zoomed-out view: one smaller dot, then 2, 4, 6, 8, then storm 2 with 900 dots.
+- Then the big shift: zoom out again, the old black hole is too small to see, the old dots are pixels in the background, and a new black hole with neon rainbow edges arrives. Level 3 repeats the pattern with neon crystals as the thing to catch.
+- After level 3 the full song plays.
+
+- Each new target flashes big in the middle of the screen for about a second, and the dots of that type glow extra bright for 2 seconds so you can find them straight away.
+
+## Beat matching
+
+`track.json` has a beat map: a hit strength (0-9) for every 16th note of the song in three bands (low, mid = arps and leads, high = hats), measured from the MP3. The dots move in bursts on those hits and swell with them. On every arp note, target dots near the hole (or every lit dot when the hole is dead centre in the spotlight) shoot into the hole, each taking a 16th note and a half to land. Songs without a beat map get a steady 8th-note pattern instead.
+
+## The song
+
+The game plays sections of one full track on a bar grid (default 175 BPM, 4-bar chops):
+
+- a loop while you catch waves,
+- the drop (one of two), which is when the dots explode,
+- a loop while you clean up.
+
+Open `chop.html`, load the track, check the grid (BPM, where bar 1 starts, optional click track), and pick the chops for every slot. The two biggest jumps in loudness are marked as likely drops. "Save and play" keeps the song and choices in your browser. "Download track.json" saves the setup so it can become the built-in one: put `track.json` and the MP3 it names in this folder.
+
+With no song loaded, the game plays a placeholder beat on the same grid so everything still works.
+
+## Testing shortcuts
+
+- `index.html?level=2` or `?level=3` starts on that level.
+- `?fast=1` cuts each level to 3 waves before the drop.
+- Keys 1 / 2 (or left / right arrow) answer a decision.
+
+## Files
+
+- `shared.js`: palette, decision types, the default setup (all the numbers you can tune per level), song storage.
+- `game.js`, `index.html`, `style.css`: the game.
+- `chop.js`, `chop.html`, `chop.css`: the chopper.
+
+## Built-in song: Buzz Town 2
+
+`buzz-town-2.mp3` with `track.json`. 175 BPM, bar 1 at 0.034 s, 96 bars = 24 chops of 4 bars (chop 0 = bars 1-4).
+
+| Slot | Chops | Bars | Why |
+|---|---|---|---|
+| Drop 1 | 6-7 | 25-32 | Heavy sub kicks in right after the dip in bar 24 |
+| Drop 2 | 18-19 | 73-80 | Lands after the long breakdown and build (bars 57-72) |
+| Level 1 waves | 0-1 | 1-8 | The quiet intro, for the empty screen with one dot |
+| Level 1 clean up | 8-9 | 33-40 | Full section that follows drop 1 in the song |
+| Level 2 waves | 16-17 | 65-72 | The build into drop 2, kick drops out at bars 71-72 |
+| Level 2 clean up | 20-21 | 81-88 | Loudest part of the song |
+| Level 3 waves | 14-15 | 57-64 | Breakdown, highs filtered out |
+| Level 3 clean up | 22-23 | 89-96 | The outro section |
+
+Level 3 reuses drop 2. The chopper opens this song and these picks when nothing else is saved in the browser.

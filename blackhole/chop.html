@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chop a song · Black Hole Dots</title>
+<link rel="stylesheet" href="chop.css">
+</head>
+<body>
+<main>
+  <header>
+    <div><p class="eyebrow">Black Hole Dots</p><h1>Chop the <em>song</em></h1></div>
+    <a class="quiet" href="index.html">▶ Back to the game</a>
+  </header>
+
+  <section class="box" id="loadBox">
+    <h2>1 · Load the full track</h2>
+    <p>Pick the finished song (WAV or MP3). It stays on this device; nothing is uploaded.</p>
+    <label class="primary file">Choose song file<input id="file" type="file" accept="audio/*"></label>
+    <span id="fileName" class="muted"></span>
+  </section>
+
+  <section class="box" id="gridBox" hidden>
+    <h2>2 · Line up the bar grid</h2>
+    <div class="row">
+      <label>BPM <input id="bpm" type="number" step="0.01" min="40" max="300"></label>
+      <label>Bar 1 starts at (seconds) <input id="offset" type="number" step="0.001" min="0"></label>
+      <button id="nudgeL" class="quiet">◂ 10 ms</button><button id="nudgeR" class="quiet">10 ms ▸</button>
+      <label>Bars per chop <select id="chopBars"><option>1</option><option>2</option><option selected>4</option><option>8</option></select></label>
+      <label class="check"><input id="click" type="checkbox"> Click on the beat</label>
+    </div>
+    <canvas id="wave"></canvas>
+    <p class="muted">Each tile below is one chop. Click a tile to hear it loop, click again to stop. The tile's bar shows how loud it is. <b class="d">★ Storm?</b> marks the two biggest jumps in loudness, my best guess at the song's two drops, where the storms hit.</p>
+    <div id="tiles"></div>
+  </section>
+
+  <section class="box" id="setBox" hidden>
+    <h2>3 · Choose what plays when</h2>
+    <p class="muted">Type a chop number, or click a tile first and press <b>Use selected</b>. ▶ plays that part on a loop so you can check it.</p>
+    <h3>The two storms <span class="muted">(the dots explode on the first beat)</span></h3>
+    <div id="drops"></div>
+    <div id="levels"></div>
+  </section>
+
+  <section class="box" id="saveBox" hidden>
+    <h2>4 · Try it</h2>
+    <button id="playGame" class="primary">Save and play the game ▸</button>
+    <button id="download" class="quiet">⬇ Download track.json</button>
+    <button id="reset" class="quiet">Forget this song</button>
+    <p class="muted">"Save and play" keeps the song and these choices in this browser. Send me track.json (or tell me your picks) and I'll make them the game's built-in setup.</p>
+  </section>
+</main>
+<script src="shared.js"></script>
+<script src="chop.js"></script>
+</body>
+</html>
