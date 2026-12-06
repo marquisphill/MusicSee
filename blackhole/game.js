@@ -317,12 +317,11 @@
   function showPanel(title, body, small, btn) { $('panelTitle').textContent = title; $('panelBody').textContent = body; $('panelSmall').textContent = small; $('panelBtn').textContent = btn; $('panel').hidden = false; }
 
   // ---------- input: a small grip circle sits beside the hole, so your finger never covers the hole ----------
-  // Phill's "point outward" arm (Dec 6): the hole always sits on the screen-edge side of your thumb.
-  //   hole on the left half  -> hole sticks out to the LEFT of the thumb; on the right half -> to the RIGHT
-  //   near the vertical middle the arm is horizontal; lower down it nudges down, higher up it nudges up (up to 45 degrees)
-  // Crossing the middle, the hole swings over the top of your thumb to the other side (never under it, so it stays visible).
-  // A small dead band around the middle stops it flipping back and forth.
-  const GRIP_R = 22, ARM_TILT = Math.PI / 4, FLIP_BAND = .05;
+  // Phill's "point outward" arm (Dec 6), continuous version: the arm angle follows your thumb across the screen, no flip.
+  //   thumb at the right side -> hole sticks out to the right; at the left side -> to the left
+  //   in between, the hole swings smoothly over the top of the thumb (straight up at dead centre), so it is never under your thumb
+  //   lower on screen the arm tilts down, higher it tilts up (up to 45 degrees at the sides)
+  const GRIP_R = 22, ARM_TILT = Math.PI / 4, ARM_SPREAD = .7;   // the swing is complete by 70% of the way to each side
   let hand = 'right'; try { hand = localStorage.getItem('bhd.hand') || 'right'; } catch (e) {}
   function setHand(h) { hand = h; try { localStorage.setItem('bhd.hand', h); } catch (e) {}
     $('handBtn').textContent = h === 'right' ? 'R' : 'L'; $('handBtn').title = h === 'right' ? 'Right hand (tap for left)' : 'Left hand (tap for right)'; }
@@ -330,13 +329,13 @@
   // Where the arm wants to point (angle from thumb to hole, screen coords, y down), unwrapped so right = around 0 and left = around -PI:
   // a straight line between them passes -PI/2 (straight up), so the swing goes over the thumb.
   function armTarget(h) {
-    const sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z;
-    if (h.armSide == null) h.armSide = sx < W / 2 ? -1 : 1;
-    if (sx > W * (.5 + FLIP_BAND)) h.armSide = 1; else if (sx < W * (.5 - FLIP_BAND)) h.armSide = -1;
-    const tilt = ARM_TILT * Math.max(-1, Math.min(1, (sy - H / 2) / (H * .38)));   // + = down
-    return h.armSide > 0 ? tilt : -Math.PI - tilt;
+    let tx, ty; if (h.drag && !h.drag.pad && h.drag.fx != null) { tx = h.drag.fx; ty = h.drag.fy; }   // follow the thumb while dragging
+    else { const sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z; if (h.armAng != null) return h.armAng; tx = sx; ty = sy; }
+    const u = Math.max(-1, Math.min(1, (tx - W / 2) / (W / 2) / ARM_SPREAD)), k = Math.sin(u * Math.PI / 2);   // -1 left .. 0 centre .. 1 right
+    const tilt = ARM_TILT * Math.max(-1, Math.min(1, (ty - H / 2) / (H * .38)));                              // + = down
+    return -Math.PI / 2 + k * (Math.PI / 2 + tilt);   // right: tilt, centre: straight up, left: -PI - tilt
   }
-  function aimArm(h, dt) { const t = armTarget(h); if (h.armAng == null) h.armAng = t; h.armAng += (t - h.armAng) * Math.min(1, dt * 9); }
+  function aimArm(h, dt) { const t = armTarget(h); if (h.armAng == null) h.armAng = t; h.armAng += (t - h.armAng) * Math.min(1, dt * 14); }
   // Offset from the hole's screen position to the grip's, in screen pixels (the thumb is opposite the way the hole points).
   function gripOffset(sx, sy, hh = S.hole) {
     const len = hh.r * cam.z + GRIP_R + 34, a = hh.armAng == null ? armTarget(hh) : hh.armAng;
