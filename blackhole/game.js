@@ -204,7 +204,10 @@
     spawnWave(); hud();
   }
   function waveCount(w) { return w === 0 ? 1 : w * 2; }
-  function newTarget() { const prev = S.target; S.target = pick(DOT_COLS.filter((c) => c !== prev)); S.announce = { t0: clock(), c: S.target }; hud(); }
+  function newTarget() { const prev = S.target; S.target = pick(DOT_COLS.filter((c) => c !== prev)); S.announce = { t0: clock(), c: S.target }; S.shapeSince = clock(); S.shapeWaves = 0; hud(); }
+  // Early waves are tiny, so a shape stays in play for at least 2 waves and 12 seconds before the next one is announced.
+  const SHAPE_MIN_WAVES = 2, SHAPE_MIN_SEC = 12;
+  const shapeDone = () => S.wave <= 1 || (S.shapeWaves >= SHAPE_MIN_WAVES && clock() - S.shapeSince >= SHAPE_MIN_SEC);
   const decoyCol = () => pick(DOT_COLS.filter((c) => c !== S.target && c !== S.target2));
   // Pluck version: when there are two spotlights, the left one (hole 2's) has a second target shape, S.target2.
   const spotCol = (i) => (S.spots[i] && S.spots[i].c) || S.target;
@@ -222,7 +225,7 @@
   // Leftover decoys fade away when a wave or level is done, so the next one starts clean.
   function fadeDecoys() { const t = clock(); for (const d of S.dots) if (!d.dying) d.dying = t; }
   function spawnWave() {
-    const n = waveCount(S.wave); S.wave++; fadeDecoys(); newTarget();
+    const n = waveCount(S.wave); S.wave++; fadeDecoys(); if (shapeDone()) newTarget(); S.shapeWaves++;
     for (let i = 0; i < n; i++) spawnDot(null, null, true, null, null, S.target);
     for (let i = 0; i < n; i++) spawnDot(null, null, true, null, null, decoyCol());
     hud();
