@@ -8,7 +8,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>MusicSee Visualizer Builder</title>
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
 </script>
@@ -21,9 +21,7 @@
       <input id="fileIn" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac" class="vh">Load song
     </label>
     <button id="demoBtn" class="btn">Demo song</button>
-    <label class="btn deskonly" title="Add separate stems (kick, snare, hats, bass...) for this song">
-      <input id="stemInDesk" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac" multiple class="vh">Add stems
-    </label>
+    <button id="stemSlotsBtn" class="btn deskonly" title="Add separate stems (kick, snare, hats, bass...) for this song, one per slot">Add stems</button>
     <label class="btn deskonly" title="Add MIDI files (one per part) for the Piano roll category">
       <input id="midiInDesk" type="file" accept=".mid,.midi,audio/midi,audio/x-midi" multiple class="vh">Add MIDI
     </label>
@@ -208,6 +206,6 @@
 <div id="tlDock"></div>
 <button id="unhideBtn" class="btn">◉ Show HUD</button>
 <div id="toast"></div>
-<script type="module" src="js/main.js?v=15"></script>
+<script type="module" src="js/main.js?v=16"></script>
 </body>
 </html>

@@ -385,3 +385,19 @@ body.mobile.hudHidden .lookbadge, body.painting .lookbadge { display: none !impo
 #bigTl .bigedit b { color: #ffd34d; }
 .tiles.cats .tile { min-height: 110px; }
 .tiles.cats .tile b { font-size: 17px; }
+
+/* stem slots pop-up (desktop) */
+#stemSlots { display: none; }
+#stemSlots.open { display: flex; position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.6); align-items: center; justify-content: center; padding: 12px; }
+#stemSlots .slotbox { width: min(640px, 100%); max-height: 88vh; overflow-y: auto; background: #120e1e; border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+#stemSlots .slothead { display: flex; align-items: center; }
+#stemSlots .slothead b { font-size: 17px; margin-right: auto; }
+#stemSlots .slotlist { display: flex; flex-direction: column; gap: 6px; }
+#stemSlots .slot { display: grid; grid-template-columns: 70px 1fr 170px auto; gap: 8px; align-items: center; padding: 8px; border: 1px dashed var(--line); border-radius: 10px; }
+#stemSlots .slot.full { border-style: solid; border-color: var(--accent2); background: rgba(0,229,255,.06); }
+#stemSlots .slot.drop { border-color: var(--accent); background: rgba(255,43,214,.12); }
+#stemSlots .slotpick { justify-content: flex-start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#stemSlots .slotname { min-width: 0; }
+#stemSlots .grow { flex: 1; }
+#stemSlots .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+#stemSlots [data-load]:disabled { opacity: .45; cursor: default; }
