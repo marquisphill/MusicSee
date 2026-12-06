@@ -8,10 +8,11 @@ Play: `blackhole/index.html` · Chop a song: `blackhole/chop.html`
 
 - Full screen is the universe. One dot bounces off the walls. The black hole starts in the middle.
 - Hold the small circle beside the black hole and drag. It swings like an arm: 45° below-right when the hole is near the top, straight out to the right at mid height, 45° above-right near the bottom, and it folds further near the right-hand corners so the hole reaches the edge. The small R/L button by the mute button mirrors it for left-handed play. Your finger never covers the hole, and the hole stays wherever you lift your finger. Dots that get close are pulled in and swallowed.
-- Swallow every dot in a wave and the next wave appears: 1, 2, 4, 6, 8…
+- Every wave has a colour to catch (pink, blue, gold or white), shown on the hole's rim, the grip and the top bar. Only that colour feels the hole's pull and counts. The other colours are decoys: swallow one and you lose 2 seconds and the hole spits out two more decoys.
+- Swallow every dot of the target colour and the next wave appears: 1, 2, 4, 6, 8… (plus the same number of decoys). Leftover decoys fade away between waves.
 - Between waves, two choices fade in (Yes / No, Go / Stay, Lie / Truth, Play / Work). The right answer puts a neon visual element on screen (a segmented ring, a ribbon, a crystal cluster or an orbit). Wrong answer or no answer: nothing happens.
 - After the last wave, the music moves into the drop at the next loop boundary. On the drop's first beat, hundreds of dots explode into existence, every earned visual element explodes into extra dots in its colours, and the camera zooms out so the universe is bigger.
-- Swallow them all before the timer runs out to finish the level.
+- At the drop a new colour is picked. Swallow every dot of that colour before the timer runs out to finish the level. The bonus dots from right answers are always the colour to catch.
 - Level 2 starts the same way from the zoomed-out view: one smaller dot, then 2, 4, 6, 8, then drop 2 and 200 dots.
 - Then the big shift: zoom out again, the old black hole is too small to see, the old dots are pixels in the background, and a new black hole with neon rainbow edges arrives. Level 3 repeats the pattern with neon crystals as the thing to catch.
 - After level 3 the full song plays.

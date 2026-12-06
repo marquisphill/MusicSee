@@ -7,7 +7,9 @@
   const cv = $('cv'), g = cv.getContext('2d');
   const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const params = new URLSearchParams(location.search);
-  const DOT_COLS = [P.pink, P.blue, P.gold, P.violet, P.mag, P.peach, P.cream];
+  // Four clearly different dot colours. Each wave picks one as the target: only those count, the rest are decoys.
+  const DOT_COLS = [P.pink, P.blue, P.gold, P.cream];
+  const COL_NAME = { [P.pink]: 'pink', [P.blue]: 'blue', [P.gold]: 'gold', [P.cream]: 'white' };
   const ALL_COLS = [P.cream, P.peach, P.gold, P.pink, P.mag, P.plum, P.violet, P.indigo, P.blue2, P.blue];
 
   // ---------- drawing helpers (same glow language as the album game) ----------
@@ -92,7 +94,7 @@
   // ---------- game state ----------
   const S = {
     phase: 'title', L: 0, lv: null, wave: 0, released: 0, totalReleased: 0, captured: 0, timeLeft: 0, dropAt: 0,
-    hole: { x: 0, y: 0, r: 30, a: 1, neon: false, flash: 0, drag: null, moved: false, old: null },
+    target: P.pink, hole: { x: 0, y: 0, r: 30, a: 1, neon: false, flash: 0, drag: null, moved: false, old: null },
     dots: [], sucked: [], fx: [], elements: [], dust: [], shards: [],
     decision: null, decided: [], banner: null, transition: null, lastT: 0,
   };
@@ -123,9 +125,16 @@
     spawnWave(); hud();
   }
   function waveCount(w) { return w === 0 ? 1 : w * 2; }
+  function newTarget() { const prev = S.target; S.target = pick(DOT_COLS.filter((c) => c !== prev)); toast(`Catch ${COL_NAME[S.target]}`); hud(); }
+  const decoyCol = () => pick(DOT_COLS.filter((c) => c !== S.target));
+  const isTarget = (d) => d.c === S.target && !d.dying;
+  const targetsLeft = () => { let n = 0; for (const d of S.dots) if (isTarget(d)) n++; return n; };
+  // Leftover decoys fade away when a wave or level is done, so the next one starts clean.
+  function fadeDecoys() { const t = clock(); for (const d of S.dots) if (!d.dying) d.dying = t; }
   function spawnWave() {
-    const n = waveCount(S.wave); S.wave++;
-    for (let i = 0; i < n; i++) spawnDot(null, null, true);
+    const n = waveCount(S.wave); S.wave++; fadeDecoys(); newTarget();
+    for (let i = 0; i < n; i++) spawnDot(null, null, true, null, null, S.target);
+    for (let i = 0; i < n; i++) spawnDot(null, null, true, null, null, decoyCol());
     hud();
   }
   function spawnDot(x, y, safe, vx, vy, col) {
@@ -134,7 +143,7 @@
       while (safe && tries < 30 && Math.hypot(x - h.x, y - h.y) < h.r * 6); }
     if (vx == null) { const a = Math.random() * 7, v = cruise(lv) * rnd(.7, 1.2); vx = Math.cos(a) * v; vy = Math.sin(a) * v; }
     const d = { x, y, vx, vy, r, c: col || pick(DOT_COLS), born: clock(), spin: rnd(-2, 2), kind: lv.element };
-    S.dots.push(d); S.released++; S.totalReleased++;
+    S.dots.push(d); if (d.c === S.target) { S.released++; S.totalReleased++; }
     if (S.fx.length < 80) S.fx.push({ x, y, t0: clock(), c: d.c, s: r / 5, life: .5 });
     return d;
   }
@@ -167,13 +176,15 @@
     const { hx, hy } = { hx: W / 2 / lv.zoomTo, hy: H / 2 / lv.zoomTo };
     const v = cruise(lv);
     // the base burst: half blasts out of the black hole, half pops into existence across the new universe
+    fadeDecoys(); newTarget();
     for (let i = 0; i < lv.burst; i++) {
-      if (i % 2) { const a = Math.random() * 7, sp = v * rnd(2.5, 6); spawnDot(h.x + Math.cos(a) * h.r * 1.4, h.y + Math.sin(a) * h.r * 1.4, false, Math.cos(a) * sp, Math.sin(a) * sp); }
-      else spawnDot(rnd(-hx * .95, hx * .95), rnd(-hy * .95, hy * .95), true);
+      const col = i % 4 < 2 ? S.target : decoyCol();
+      if (i % 2) { const a = Math.random() * 7, sp = v * rnd(2.5, 6); spawnDot(h.x + Math.cos(a) * h.r * 1.4, h.y + Math.sin(a) * h.r * 1.4, false, Math.cos(a) * sp, Math.sin(a) * sp, col); }
+      else spawnDot(rnd(-hx * .95, hx * .95), rnd(-hy * .95, hy * .95), true, null, null, col);
     }
-    // each visual element earned by a right answer explodes into its own bonus dots, in its colours
+    // each visual element earned by a right answer explodes into bonus dots of the colour to catch
     for (const el of S.elements) {
-      for (let i = 0; i < lv.bonus; i++) { const a = Math.random() * 7, sp = v * rnd(2, 5.5); spawnDot(el.x, el.y, false, Math.cos(a) * sp, Math.sin(a) * sp, pick(el.cols)); }
+      for (let i = 0; i < lv.bonus; i++) { const a = Math.random() * 7, sp = v * rnd(2, 5.5); spawnDot(el.x, el.y, false, Math.cos(a) * sp, Math.sin(a) * sp, S.target); }
       for (let i = 0; i < 26; i++) { const a = i / 26 * 7 + rnd(-.1, .1), sp = el.s * rnd(3, 7); S.shards.push({ x: el.x, y: el.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, c: pick(el.cols), t0: clock(), s: el.s * .12, rot: Math.random() * 7 }); }
       for (let i = 0; i < 4; i++) S.fx.push({ x: el.x, y: el.y, t0: clock() + i * .07, c: el.cols[i], s: el.s / 8, life: 1.1 });
     }
@@ -201,7 +212,7 @@
   }
   function fail() {
     S.phase = 'fail'; hideDecision(); S.decision = null;
-    showPanel("Time's up", `${S.dots.length} dots are still loose in ${S.lv.name}.`, '', 'Try this level again');
+    showPanel("Time's up", `${targetsLeft()} ${COL_NAME[S.target]} dots are still loose in ${S.lv.name}.`, '', 'Try this level again');
   }
   function showPanel(title, body, small, btn) { $('panelTitle').textContent = title; $('panelBody').textContent = body; $('panelSmall').textContent = small; $('panelBtn').textContent = btn; $('panel').hidden = false; }
 
@@ -258,12 +269,17 @@
     const pullR = h.r * (h.neon ? 3.6 : 4.2), vc = cruise(lv), canEat = h.a > .5 && S.phase !== 'transition';
     for (let i = S.dots.length - 1; i >= 0; i--) {
       const d = S.dots[i]; const dx = h.x - d.x, dy = h.y - d.y, dist = Math.hypot(dx, dy);
-      if (canEat && dist < pullR) { const f = Math.pow(1 - dist / pullR, 1.4) * vc * 9 + vc * .6; d.vx += dx / dist * f * dt; d.vy += dy / dist * f * dt; }
+      if (d.dying) { d.x += d.vx * dt; d.y += d.vy * dt; if (now - d.dying > .5) S.dots.splice(i, 1); continue; }
+      // only the colour to catch feels the pull; decoys get swallowed only if they fly right into the hole
+      if (canEat && dist < pullR && d.c === S.target) { const f = Math.pow(1 - dist / pullR, 1.4) * vc * 9 + vc * .6; d.vx += dx / dist * f * dt; d.vy += dy / dist * f * dt; }
       else { const sp = Math.hypot(d.vx, d.vy) || 1, k = 1 + (vc / sp - 1) * Math.min(1, dt * .9); d.vx *= k; d.vy *= k; }
       d.x += d.vx * dt; d.y += d.vy * dt;
       if (d.x < -hx + d.r) { d.x = -hx + d.r; d.vx = Math.abs(d.vx); bounce(d); } else if (d.x > hx - d.r) { d.x = hx - d.r; d.vx = -Math.abs(d.vx); bounce(d); }
       if (d.y < -hy + d.r) { d.y = -hy + d.r; d.vy = Math.abs(d.vy); bounce(d); } else if (d.y > hy - d.r) { d.y = hy - d.r; d.vy = -Math.abs(d.vy); bounce(d); }
-      if (canEat && dist < h.r * .85) { S.dots.splice(i, 1); S.sucked.push({ a: Math.atan2(-dy, -dx), d: dist, c: d.c, r: d.r, t0: now, kind: d.kind }); S.captured++; h.flash = 1; hudSoon(); }
+      if (canEat && dist < h.r * .85) { S.dots.splice(i, 1); S.sucked.push({ a: Math.atan2(-dy, -dx), d: dist, c: d.c, r: d.r, t0: now, kind: d.kind });
+        if (d.c === S.target) { S.captured++; h.flash = 1; }
+        else wrongColour(d, now);
+        hudSoon(); }
     }
     for (let i = S.sucked.length - 1; i >= 0; i--) { const s = S.sucked[i]; s.a += dt * 9; s.d *= Math.pow(.004, dt); if (now - s.t0 > .45) S.sucked.splice(i, 1); }
     for (let i = S.shards.length - 1; i >= 0; i--) { const s = S.shards[i]; s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= Math.pow(.25, dt); s.vy *= Math.pow(.25, dt); if (now - s.t0 > 1.4) S.shards.splice(i, 1); }
@@ -273,14 +289,21 @@
       p.x += p.vx * dt; p.y += p.vy * dt; if (Math.abs(p.x) > hx) p.vx *= -1; if (Math.abs(p.y) > hy) p.vy *= -1; }
     if (S.dust.length && S.dust.some((p) => p.gone)) S.dust = S.dust.filter((p) => !p.gone);
 
-    if (S.phase === 'build' && !S.dots.length && !S.sucked.length) {
+    if (S.phase === 'build' && !targetsLeft() && !S.sucked.length) {
       maybeDecision();
-      if (S.wave >= lv.wavesToDrop) { S.phase = 'dropwait'; toast('Here comes the drop'); } else spawnWave();
+      if (S.wave >= lv.wavesToDrop) { S.phase = 'dropwait'; fadeDecoys(); toast('Here comes the drop'); } else spawnWave();
     }
-    if (S.phase === 'clean' && !S.dots.length && !S.sucked.length && !cam.dur) levelDone();
+    if (S.phase === 'clean' && !targetsLeft() && !S.sucked.length && !cam.dur) { fadeDecoys(); levelDone(); }
     if (S.phase === 'transition') { const tr = S.transition, k = (now - tr.t0) / tr.dur; h.a = k < .4 ? 1 - k / .4 : Math.min(1, (k - .55) / .35);
       if (k > .5 && !h.neon) { h.x = 0; h.y = 0; h.neon = true; h.r = holeRadius(cfg.levels[tr.next]); }
       if (k >= 1) { h.a = 1; startLevel(tr.next, { sub: 'New black hole. Catch the crystals' }); } }
+  }
+  // Swallowing the wrong colour costs 2 seconds, and the hole spits out two more decoys: the dots multiply.
+  function wrongColour(d, now) {
+    const h = S.hole; S.timeLeft = Math.max(0, S.timeLeft - 2); h.bad = now; toast(`Wrong colour: -2s. Catch ${COL_NAME[S.target]}`, true);
+    if (S.dots.length - targetsLeft() > 80) return;
+    for (let k = 0; k < 2; k++) { const a = Math.random() * 7, sp = cruise(S.lv) * 2.5;
+      spawnDot(h.x + Math.cos(a) * h.r * 2.2, h.y + Math.sin(a) * h.r * 2.2, false, Math.cos(a) * sp, Math.sin(a) * sp, d.c); }
   }
   function bounce(d) { if (S.fx.length < 60 && S.dots.length < 150) S.fx.push({ x: d.x, y: d.y, t0: clock(), c: d.c, s: d.r / 9, life: .35 }); }
 
@@ -300,7 +323,7 @@
     for (const el of S.elements) drawElement(el, now, pulse);
     drawHole(now, pulse, px);
     for (const d of S.dots) {
-      const a = Math.min(1, (now - d.born) * 4);
+      const a = Math.min(1, (now - d.born) * 4) * (d.dying ? Math.max(0, 1 - (now - d.dying) / .5) : 1) * (d.c === S.target || d.dying ? 1 : .8);
       if (d.kind === 'crystal') { glow(d.x, d.y, d.r * .55, d.c, .7 * a); diamond(d.x, d.y, d.r * (1 + .15 * pulse), d.c, a, now * d.spin); }
       else glow(d.x, d.y, d.r * (1 + .12 * pulse), d.c, a);
     }
@@ -331,7 +354,7 @@
     const h = S.hole; if (h.a <= .01 || !['build', 'dropwait', 'drop', 'clean'].includes(S.phase)) return;
     const [gx, gy] = gripPos(), sx = W / 2 + h.x * cam.z, sy = H / 2 + h.y * cam.z, held = !!h.drag, ux = (gx - sx) / Math.hypot(gx - sx, gy - sy), uy = (gy - sy) / Math.hypot(gx - sx, gy - sy);
     g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'lighter';
-    const c1 = h.neon ? P.gold : P.pink, c2 = h.neon ? P.blue : P.violet;
+    const c1 = S.target, c2 = h.neon ? P.blue : P.violet;
     g.setLineDash([3, 5]); g.lineWidth = 1.5; g.strokeStyle = rgba(c1, .55 * h.a); g.beginPath(); g.moveTo(sx + ux * h.r * cam.z * 1.15, sy + uy * h.r * cam.z * 1.15); g.lineTo(gx - ux * GRIP_R, gy - uy * GRIP_R); g.stroke(); g.setLineDash([]);
     g.fillStyle = rgba(c2, (held ? .35 : .18) * h.a); g.beginPath(); g.arc(gx, gy, GRIP_R, 0, 7); g.fill();
     ring(gx, gy, GRIP_R * (held ? 1.12 : 1 + .05 * pulse), c1, (held ? 1 : .8) * h.a, 2);
@@ -353,7 +376,9 @@
     const core = g.createRadialGradient(x, y, 0, x, y, r); core.addColorStop(0, `rgba(0,0,0,${a})`); core.addColorStop(.8, `rgba(4,0,10,${a})`); core.addColorStop(1, `rgba(16,1,34,${a * .4})`);
     g.fillStyle = core; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
     g.globalCompositeOperation = 'lighter';
-    ring(x, y, r, neon ? P.cream : P.pink, (.6 + .4 * pulse) * a, Math.max(1.5 * px, r * .05));
+    const bad = Math.max(0, 1 - (now - (S.hole.bad || -9)) / .6);
+    ring(x, y, r, bad > 0 ? P.mag : S.target, (.7 + .3 * pulse) * a, Math.max(2 * px, r * (.06 + .06 * bad)));
+    ring(x, y, r * 1.08, S.target, .35 * a, Math.max(1 * px, r * .03));
     if (neon) ring(x, y, r * 1.04, P.blue, .5 * a, Math.max(1 * px, r * .03));
   }
   function drawElement(el, now, pulse) {
@@ -378,7 +403,7 @@
   let hudPending = false;
   function hudSoon() { if (!hudPending) { hudPending = true; requestAnimationFrame(() => { hudPending = false; hud(); }); } }
   function hud() {
-    if (!S.lv) return; $('hLevel').textContent = S.lv.name; $('hLoose').textContent = S.dots.length; $('hReleased').textContent = S.totalReleased;
+    if (!S.lv) return; $('hLevel').textContent = S.lv.name; $('hLoose').textContent = targetsLeft(); $('hTarget').style.background = S.target; $('hTargetName').textContent = COL_NAME[S.target]; $('hReleased').textContent = S.totalReleased;
     $('hWave').textContent = S.phase === 'build' ? `wave ${S.wave} of ${S.lv.wavesToDrop}` : S.phase === 'clean' ? 'clean up' : S.phase === 'transition' ? '' : 'drop';
   }
   function hudTimer() { if (!S.lv) return; const k = S.timeLeft / S.lv.timer; $('hTimeFill').style.transform = `scaleX(${Math.max(0, k)})`; $('hTime').textContent = Math.ceil(S.timeLeft) + 's';
@@ -430,5 +455,5 @@
   $('muteBtn').onclick = () => { muted = !muted; if (master) master.gain.value = muted ? 0 : 1; $('muteBtn').setAttribute('aria-pressed', muted); };
 
   addEventListener('resize', resize); resize(); requestAnimationFrame(frame);
-  window.__bhd = { S, cam, cfg: () => cfg, explode, choose, gripPos };
+  window.__bhd = { isTarget, S, cam, cfg: () => cfg, explode, choose, gripPos };
 })();

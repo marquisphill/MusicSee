@@ -52,3 +52,6 @@ small { display: block; color: #e5cce8; margin: 14px 0; font-size: 13px; }
 #toast.on { opacity: 1; transform: translate(-50%, 0); }
 #toast.dim { color: #cdb7d8; text-shadow: none; }
 @media (max-width: 520px) { .stat { min-width: 70px; } #hud { font-size: 10px; gap: 8px; } }
+.catch { display: inline-flex; align-items: center; gap: 6px; }
+.catch i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; box-shadow: 0 0 10px currentColor; background: var(--pink); }
+.catch em { font-style: normal; color: var(--ink); }
