@@ -8,8 +8,17 @@
   const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const params = new URLSearchParams(location.search);
   // Four clearly different dot colours. Each wave picks one as the target: only those count, the rest are decoys.
-  const DOT_COLS = [P.pink, P.blue, P.gold, P.cream];
-  const COL_NAME = { [P.pink]: 'pink', [P.blue]: 'blue', [P.gold]: 'gold', [P.cream]: 'white' };
+  // Colour-blind safe: four colours far apart in brightness and hue (white, yellow, blue, orange; blue against orange stays
+  // distinct for every common type of colour blindness), and every colour also has its own shape, so no one has to tell them apart by colour alone.
+  const DOT_TYPES = [
+    { c: '#FFFFFF', name: 'white',  shape: 'circle',   glyph: '●' },
+    { c: '#FFE14D', name: 'yellow', shape: 'triangle', glyph: '▲' },
+    { c: '#3D9BFF', name: 'blue',   shape: 'square',   glyph: '■' },
+    { c: '#FF5A1F', name: 'orange', shape: 'plus',     glyph: '✚' },
+  ];
+  const DOT_COLS = DOT_TYPES.map((t) => t.c);
+  const TYPE_OF = Object.fromEntries(DOT_TYPES.map((t) => [t.c, t]));
+  const COL_NAME = new Proxy({}, { get: (_, c) => TYPE_OF[c] ? `${TYPE_OF[c].glyph} ${TYPE_OF[c].name}` : '' });
   const ALL_COLS = [P.cream, P.peach, P.gold, P.pink, P.mag, P.plum, P.violet, P.indigo, P.blue2, P.blue];
 
   // ---------- drawing helpers (same glow language as the album game) ----------
@@ -25,6 +34,20 @@
     g.lineWidth = w; g.strokeStyle = rgba(c, a); g.stroke(); }
   function arc(x, y, r, a0, a1, c, a, w) { g.lineWidth = w * 3.5; g.strokeStyle = rgba(c, a * .16); g.beginPath(); g.arc(x, y, r, a0, a1); g.stroke();
     g.lineWidth = w; g.strokeStyle = rgba(c, a); g.stroke(); }
+  // A dot drawn as its shape: solid fill, a dark edge for contrast, and a soft glow behind it. Hollow for level 3 crystals.
+  function shape(x, y, r, c, kind, a, rot = 0, hollow = false) {
+    if (a <= .01) return; glow(x, y, r * .7, c, a * .55);
+    g.save(); g.globalCompositeOperation = 'source-over'; g.globalAlpha = Math.min(1, a); g.translate(x, y); g.rotate(rot); g.beginPath();
+    if (kind === 'circle') g.arc(0, 0, r, 0, 7);
+    else if (kind === 'triangle') { const k = r * 1.35; g.moveTo(0, -k); g.lineTo(k * .866, k * .5); g.lineTo(-k * .866, k * .5); g.closePath(); }
+    else if (kind === 'square') { const k = r * .9; g.rect(-k, -k, k * 2, k * 2); }
+    else { const k = r * 1.15, w = r * .42; g.moveTo(-w, -k); g.lineTo(w, -k); g.lineTo(w, -w); g.lineTo(k, -w); g.lineTo(k, w); g.lineTo(w, w); g.lineTo(w, k);
+      g.lineTo(-w, k); g.lineTo(-w, w); g.lineTo(-k, w); g.lineTo(-k, -w); g.lineTo(-w, -w); g.closePath(); }
+    g.lineJoin = 'round';
+    if (hollow) { g.lineWidth = r * .32; g.strokeStyle = c; g.stroke(); }
+    else { g.fillStyle = c; g.fill(); g.lineWidth = r * .18; g.strokeStyle = 'rgba(16,1,34,.85)'; g.stroke(); }
+    g.restore();
+  }
   function diamond(x, y, s, c, a, rot = 0) { g.save(); g.translate(x, y); g.rotate(Math.PI / 4 + rot);
     g.fillStyle = rgba(c, a * .22); g.fillRect(-s, -s, s * 2, s * 2); g.fillStyle = rgba(c, a); g.fillRect(-s * .45, -s * .45, s * .9, s * .9); g.restore(); }
   const rnd = (a, b) => a + Math.random() * (b - a), pick = (arr) => arr[(Math.random() * arr.length) | 0];
@@ -94,7 +117,7 @@
   // ---------- game state ----------
   const S = {
     phase: 'title', L: 0, lv: null, wave: 0, released: 0, totalReleased: 0, captured: 0, timeLeft: 0, dropAt: 0,
-    target: P.pink, hole: { x: 0, y: 0, r: 30, a: 1, neon: false, flash: 0, drag: null, moved: false, old: null },
+    target: '#FFFFFF', hole: { x: 0, y: 0, r: 30, a: 1, neon: false, flash: 0, drag: null, moved: false, old: null },
     dots: [], sucked: [], fx: [], elements: [], dust: [], shards: [],
     decision: null, decided: [], banner: null, transition: null, lastT: 0,
   };
@@ -110,7 +133,7 @@
 
   function levelScale(lv) { return lv.element === 'crystal' ? 1 / lv.zoom : 1; }
   function holeRadius(lv) { return lv.element === 'crystal' ? 36 / lv.zoom : 30; }
-  function dotRadius(lv) { return lv.element === 'crystal' ? 8 / lv.zoom : 5.5; }
+  function dotRadius(lv) { return lv.element === 'crystal' ? 10 / lv.zoom : 7; }
   function cruise(lv) { return 120 / Math.sqrt(lv.zoom); }
 
   function startLevel(i, opts = {}) {
@@ -125,7 +148,7 @@
     spawnWave(); hud();
   }
   function waveCount(w) { return w === 0 ? 1 : w * 2; }
-  function newTarget() { const prev = S.target; S.target = pick(DOT_COLS.filter((c) => c !== prev)); toast(`Catch ${COL_NAME[S.target]}`); hud(); }
+  function newTarget() { const prev = S.target; S.target = pick(DOT_COLS.filter((c) => c !== prev)); toast(`Catch ${COL_NAME[S.target]}`, false, S.target); hud(); }
   const decoyCol = () => pick(DOT_COLS.filter((c) => c !== S.target));
   const isTarget = (d) => d.c === S.target && !d.dying;
   const targetsLeft = () => { let n = 0; for (const d of S.dots) if (isTarget(d)) n++; return n; };
@@ -167,7 +190,7 @@
   }
   function elementCols(type) { return { ring: [P.gold, P.pink, P.mag, P.blue], ribbon: [P.blue, P.indigo, P.violet, P.pink], crystal: [P.cream, P.blue, P.violet, P.pink], orbit: [P.peach, P.gold, P.mag, P.violet] }[type]; }
   let toastTimer = 0;
-  function toast(text, dim) { const t = $('toast'); t.textContent = text; t.classList.toggle('dim', !!dim); t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 2200); }
+  function toast(text, dim, col) { const t = $('toast'); t.textContent = text; t.classList.toggle('dim', !!dim); t.style.color = col || ''; t.style.textShadow = col ? `0 0 14px ${col}88` : ''; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 2200); }
 
   // ---------- the drop ----------
   function explode() {
@@ -300,7 +323,7 @@
   }
   // Swallowing the wrong colour costs 2 seconds, and the hole spits out two more decoys: the dots multiply.
   function wrongColour(d, now) {
-    const h = S.hole; S.timeLeft = Math.max(0, S.timeLeft - 2); h.bad = now; toast(`Wrong colour: -2s. Catch ${COL_NAME[S.target]}`, true);
+    const h = S.hole; S.timeLeft = Math.max(0, S.timeLeft - 2); h.bad = now; toast(`Wrong one: -2s. Catch ${COL_NAME[S.target]}`, true);
     if (S.dots.length - targetsLeft() > 80) return;
     for (let k = 0; k < 2; k++) { const a = Math.random() * 7, sp = cruise(S.lv) * 2.5;
       spawnDot(h.x + Math.cos(a) * h.r * 2.2, h.y + Math.sin(a) * h.r * 2.2, false, Math.cos(a) * sp, Math.sin(a) * sp, d.c); }
@@ -324,8 +347,8 @@
     drawHole(now, pulse, px);
     for (const d of S.dots) {
       const a = Math.min(1, (now - d.born) * 4) * (d.dying ? Math.max(0, 1 - (now - d.dying) / .5) : 1) * (d.c === S.target || d.dying ? 1 : .8);
-      if (d.kind === 'crystal') { glow(d.x, d.y, d.r * .55, d.c, .7 * a); diamond(d.x, d.y, d.r * (1 + .15 * pulse), d.c, a, now * d.spin); }
-      else glow(d.x, d.y, d.r * (1 + .12 * pulse), d.c, a);
+      const t = TYPE_OF[d.c] || DOT_TYPES[0], spin = t.shape === 'circle' ? 0 : now * d.spin * .5;
+      shape(d.x, d.y, d.r * (d.kind === 'crystal' ? 1 : 1.15) * (1 + .1 * pulse), d.c, t.shape, a, spin, d.kind === 'crystal');
     }
     const h = S.hole;
     for (const s of S.sucked) { const k = (now - s.t0) / .45, x = h.x + Math.cos(s.a) * s.d, y = h.y + Math.sin(s.a) * s.d; glow(x, y, s.r * (1 - k), s.c, 1 - k); }
@@ -358,7 +381,7 @@
     g.setLineDash([3, 5]); g.lineWidth = 1.5; g.strokeStyle = rgba(c1, .55 * h.a); g.beginPath(); g.moveTo(sx + ux * h.r * cam.z * 1.15, sy + uy * h.r * cam.z * 1.15); g.lineTo(gx - ux * GRIP_R, gy - uy * GRIP_R); g.stroke(); g.setLineDash([]);
     g.fillStyle = rgba(c2, (held ? .35 : .18) * h.a); g.beginPath(); g.arc(gx, gy, GRIP_R, 0, 7); g.fill();
     ring(gx, gy, GRIP_R * (held ? 1.12 : 1 + .05 * pulse), c1, (held ? 1 : .8) * h.a, 2);
-    glow(gx, gy, 3, P.cream, .9 * h.a);
+    shape(gx, gy, 7, S.target, (TYPE_OF[S.target] || DOT_TYPES[0]).shape, h.a);
     if (!h.moved && S.L === 0) { const k = (now * .8) % 1; ring(gx, gy, GRIP_R * (1.2 + k * 1.4), P.cream, (1 - k) * .7, 2); }
     g.globalCompositeOperation = 'source-over';
   }
@@ -403,7 +426,7 @@
   let hudPending = false;
   function hudSoon() { if (!hudPending) { hudPending = true; requestAnimationFrame(() => { hudPending = false; hud(); }); } }
   function hud() {
-    if (!S.lv) return; $('hLevel').textContent = S.lv.name; $('hLoose').textContent = targetsLeft(); $('hTarget').style.background = S.target; $('hTargetName').textContent = COL_NAME[S.target]; $('hReleased').textContent = S.totalReleased;
+    if (!S.lv) return; $('hLevel').textContent = S.lv.name; $('hLoose').textContent = targetsLeft(); $('hTarget').textContent = TYPE_OF[S.target].glyph; $('hTarget').style.color = S.target; $('hTargetName').textContent = TYPE_OF[S.target].name; $('hReleased').textContent = S.totalReleased;
     $('hWave').textContent = S.phase === 'build' ? `wave ${S.wave} of ${S.lv.wavesToDrop}` : S.phase === 'clean' ? 'clean up' : S.phase === 'transition' ? '' : 'drop';
   }
   function hudTimer() { if (!S.lv) return; const k = S.timeLeft / S.lv.timer; $('hTimeFill').style.transform = `scaleX(${Math.max(0, k)})`; $('hTime').textContent = Math.ceil(S.timeLeft) + 's';
