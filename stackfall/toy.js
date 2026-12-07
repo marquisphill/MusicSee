@@ -332,7 +332,7 @@
   }
   $('gameBtn').onclick = () => { gStart(); gTut(true); };   // Phill: the two-thumb picture shows when the game starts
   function gTut(on) {   // pauses the game while it's up (same pause as the sound picker)
-    if (on) { burnSound(0, null); G.paused = true; G.pauseAt = performance.now(); }
+    if (on) { burnSound(0, null); bhDrone(0, false); G.paused = true; G.pauseAt = performance.now(); }
     else if (G.paused) { G.paused = false; const pd = (performance.now() - G.pauseAt) / 1000; G.t0 += pd; G.boostUntil += pd; G.sweetNext += pd; G.ct0 += pd; }
     $('gtut').hidden = !on;
   }
@@ -363,7 +363,7 @@
   }
   function gSoundOpen(on) {
     if (on && (!G.on || G.over)) return;
-    if (on) { dronesStopAll(); lzPadOff(now()); burnSound(0, null); G.paused = true; G.pauseAt = performance.now(); renderGSounds(); syncSus(); }
+    if (on) { dronesStopAll(); lzPadOff(now()); burnSound(0, null); bhDrone(0, false); G.paused = true; G.pauseAt = performance.now(); renderGSounds(); syncSus(); }
     else if (G.paused) { G.paused = false; const pd = (performance.now() - G.pauseAt) / 1000; G.t0 += pd; G.boostUntil += pd; G.sweetNext += pd; if (G.shieldUntil) G.shieldUntil += pd; if (G.shieldNext) G.shieldNext += pd; }
     $('gsound').hidden = !on;
   }
@@ -638,9 +638,9 @@
     $('gRate').parentElement.hidden = LASER;   // laser version: no fire rate to show
     $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in the shapes. +5 for each one you clear. Don’t let one reach the bottom!');
   }
-  function gExit() { gSoundOpen(false); burnSound(0, null); dronesStopAll(); lzPadOff(now()); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
+  function gExit() { gSoundOpen(false); burnSound(0, null); bhDrone(0, false); dronesStopAll(); lzPadOff(now()); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
   function gOver(t, done) {
-    burnSound(t, null);
+    burnSound(t, null); bhDrone(t, false);
     $('gameover').querySelector('h2').textContent = done ? 'Cascade cleared' : 'Game over';
     dronesStopAll(); lzPadOff(now());
     G.over = true; G.sweet = null; const secs = Math.round(t - G.t0), sc = Math.round(G.score), best = sc > G.best; if (best) { G.best = sc; try { localStorage.setItem(LASER ? 'bhd.toy.bestL' : 'bhd.toy.best2', G.best); } catch (e) {} }
@@ -689,9 +689,41 @@
     if (T.muted) return; const ch = GPROG[Math.max(0, G.chord)], tens = BH_TENS[ch.name] || [2, 9, 14], step = BH_PHRASE[(G.melIdx = (G.melIdx || 0) + 1) % BH_PHRASE.length];
     // Phill (9:26 PM): in key and inside the progression, so the melody now walks the current chord's own tones (no tensions)
     const root = 72 + ch.root - (ch.root > 6 ? 12 : 0), ct = [ch.iv[1], ch.iv[2], 12, ch.iv[3]], m = root + (step[0] === 't' ? ct[+step[1] + 1] : ch.iv[+step[1] * 2]);
+    if (LASER) return bhStreamNote(m, t);   // Phill (Dec 7): light streams in now, so the melody sustains (see bhStreamNote)
     const out = ctx.createGain(), wet = ctx.createGain(); out.connect(master); out.connect(wet); wet.gain.value = .55; wet.connect(bhVerb()); bhVerb().connect(master);
     out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.16, t + .006); out.gain.exponentialRampToValueAtTime(.0005, t + 1.4);
     for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .35], [3.01, 'sine', .12]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(t); o.stop(t + 1.5); }
+  }
+  // BLACK HOLE STREAM (Phill, Dec 7, laser game): each melody note SUSTAINS (slow swell, held until about the next note), with a
+  // breath of white noise tuned around the note and a lot of reverb. Under it, one sustained ROOT note (the current chord's root)
+  // whose vibrato gets faster as the hole fills up (bhDrone).
+  function bhStreamNote(m, t) {
+    const len = (G.bhPer || HOLE_FEED) * 1.15, out = ctx.createGain(), wet = ctx.createGain();
+    out.connect(master); out.connect(wet); wet.gain.value = 1.1; wet.connect(bhVerb()); bhVerb().connect(master);
+    out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.075, t + .18); out.gain.setTargetAtTime(.055, t + .2, .6); out.gain.setTargetAtTime(0, t + len, .25);
+    for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .3], [3.01, 'sine', .08]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(t); o.stop(t + len + 1.2); }
+    const nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+    const nz = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), ng = ctx.createGain(); nz.buffer = nb; nz.loop = true; bp.type = 'bandpass'; bp.frequency.value = Math.min(9000, hz(m) * 4); bp.Q.value = 1.6; ng.gain.value = .55;
+    nz.connect(bp); bp.connect(ng); ng.connect(out); nz.start(t); nz.stop(t + len + 1.2);
+  }
+  let bhD = null;
+  function bhDrone(t, h) {
+    if (!ctx) return; if (h === false) G.bhFedAt = -9;   // false = stop now (pause, game over, exit)
+    if (h && !T.muted && !G.over && !G.paused) { G.bhFedAt = t; G.bhDroneHole = h; }
+    const live = G.bhDroneHole && G.stacks.includes(G.bhDroneHole) && t - (G.bhFedAt || -9) < .4 && !T.muted && !G.over && !G.paused;
+    if (!live) { if (bhD) { const d = bhD; bhD = null; d.out.gain.cancelScheduledValues(ctx.currentTime); d.out.gain.setTargetAtTime(0, ctx.currentTime, .15); setTimeout(() => d.stop.forEach((n) => { try { n.stop(); } catch (e) {} }), 1200); } return; }
+    const hh = G.bhDroneHole, ct = ctx.currentTime, ch = GPROG[Math.max(0, G.chord)] || GPROG[0], m = 48 + ch.root - (ch.root > 6 ? 12 : 0);
+    if (!bhD) {
+      const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); out.gain.value = 0; lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = .8;
+      lp.connect(out); out.connect(master); out.connect(wet); wet.gain.value = .6; wet.connect(bhVerb()); bhVerb().connect(master);
+      const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 1.5; lg.gain.value = 0; lfo.connect(lg); lfo.start();
+      const oscs = [['sawtooth', -6, .3], ['sawtooth', 6, .3], ['sine', 0, .8]].map(([type, det, g0]) => { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; lg.connect(o.frequency); o.connect(og); og.connect(lp); o.start(); return o; });
+      bhD = { out, oscs, lfo, lg, m, stop: [...oscs, lfo] }; out.gain.setTargetAtTime(.06, ct, .3);
+    }
+    if (bhD.m !== m) { bhD.m = m; for (const o of bhD.oscs) o.frequency.setTargetAtTime(hz(m), ct, .08); }
+    const prog = clamp((hh.got + (hh.feed || 0) / (G.bhPer || HOLE_FEED)) / hh.need, 0, 1);   // how full the hole is
+    bhD.lfo.frequency.setTargetAtTime(1.5 + 9.5 * prog * prog, ct, .2); bhD.lg.gain.setTargetAtTime(hz(m) * (.004 + .006 * prog), ct, .2);   // vibrato speeds up toward the end
+    bhD.out.gain.setTargetAtTime(.06, ct, .3);
   }
   // RING CHORDS (Phill: not stabs; a slight, turned-down attack so it's a soft "frum frum"). Each crossing strums the current
   // chord plus one of the black hole melody's tensions, outer ring lower, inner ring higher. Mellow detuned saws + triangle through a
@@ -769,7 +801,8 @@
     G.suckP = (G.suckP || []).filter((q) => { const hh = q.h; if (!G.stacks.includes(hh)) return false; const ddx = hh.x - q.x, ddy = hh.y - q.y, d = Math.hypot(ddx, ddy); q.v += dt * 520; const m = Math.min(d, q.v * dt); q.x += ddx / (d || 1) * m; q.y += ddy / (d || 1) * m; return d > 3 && t - q.t0 < 2; });
     if (goal && goal.bh && sp.bend) for (let j = 0; j < 4; j++) { const bp = sp.bend.pts, q = bp[Math.floor(Math.random() * bp.length * .6)];   // tiny glowing specks stream into the hole
       G.suckP.push({ x: q[0] + (Math.random() - .5) * 18, y: q[1] + (Math.random() - .5) * 18, v: 60 + Math.random() * 80, t0: t, h: goal, c: ['#FDC626', '#FFF4EA', '#F525C4', '#C792FF'][j] }); }
-    if (goal && goal.bh) { goal.feed = (goal.feed || 0) + dt * P; while (goal.feed >= HOLE_FEED && G.stacks.includes(goal)) { goal.feed -= HOLE_FEED; gEnter(goal, { x: goal.x, y: goal.y, fast: false }, t); } }
+    // Phill (Dec 7): about 5 s shorter than need x HOLE_FEED per hole
+    if (goal && goal.bh) { const per = goal.feedPer || (goal.feedPer = Math.max(1, (goal.need * HOLE_FEED - 5) / goal.need)); G.bhPer = per; goal.feed = (goal.feed || 0) + dt * P; while (goal.feed >= per && G.stacks.includes(goal)) { goal.feed -= per; gEnter(goal, { x: goal.x, y: goal.y, fast: false }, t); } }
     // burning: the first strong beam that hits a shape's wall heats that spot; stay within BURN_SPAN for BURN_SEC and it burns through
     const h = sp.hits.find((q) => q.k < 2 && clearable(q.o) && q.o !== goal);
     if (h) { const o = h.o, lx = h.x - o.x, ly = h.y - o.y;
@@ -778,7 +811,7 @@
       if (o.burn.p >= 1) { o.holes.push([o.burn.x, o.burn.y]); const bx = o.x + o.burn.x, by = o.y + o.burn.y; burst(bx, by, '#FFFFFF', t, 26); burst(bx, by, '#FFE14D', t, 18); o.holeFlash = t; o.burn = null;
         if (!T.muted) gHit(o, { banked: true }, t); } }
     for (const o of G.stacks) if (o.burn && o.burn.at < t - .2) o.burn = null;   // the laser moved off: it cools straight away
-    burnSound(t, G.stacks.find((o) => o.burn));
+    burnSound(t, G.stacks.find((o) => o.burn)); bhDrone(t, goal && goal.bh ? goal : null);
   }
   // DIAMOND MELODY (Phill, Dec 7): shapes lit by a diamond's rainbow play music. The first lit shape plays the LEAD melody, the second
   // a HARMONY a diatonic third below it, the third an ARPEGGIO of the chord. All three are fixed parts written over the progression
