@@ -992,9 +992,9 @@
   }
   // the group's spot at the top has to be empty first (ordinary spawns already wait during the zone)
   function sweetRoom(sw) { const d = sw.design, rr = BH_RINGS ? RING_R[0] : BH_R + 2 * CL_R + 8, bot = Math.max(d.hole.y + rr, ...d.shapes.map((o) => o.y + o.R));
-    return !G.stacks.some((s) => s.y - s.R < bot + 20 && Math.abs(s.x - d.hole.x) < rr + s.R + 10); }   // only the hole's own footprint has to be clear
+    return !G.stacks.some((s) => s.y - s.R < 30 && Math.abs(s.x - d.hole.x) < rr + s.R + 10); }   // it slides in from above, so only the top of its own column has to be clear
   function sweetSpawn(sw, t) {   // phase 2: the group arrives at the top, hole in view, then falls at normal speed
-    const d = sw.design, o0 = 0;
+    const d = sw.design, o0 = -(d.hole.y + (BH_RINGS ? RING_R[0] : BH_R + 2 * CL_R + 8) + 10);   // Phill (9:28 PM): black holes cascade in from above like everything else
     for (const o of d.shapes) { const st = makeStack({ col: '#6D3BF8', sound: G.sound, dir: 'up' }); Object.assign(st, o, { gx: true, y: o.y + o0, need: 0, got: 0, role: 0 }); gSetChord(st); st.group = sw; G.stacks.push(st); sw.members.push(st); }
     const h = makeHole(d.hole.x, d.hole.y + o0, Math.round(5 + 9 * gDiff() + Math.random() * 2)); h.group = sw; if (BH_RINGS) h.rings = RING_R.map((r, k) => ({ r, k, flash: -9, hue: Math.random() * 360 })); G.stacks.push(h); sw.members.push(h); sw.hole = h;
     sw.phase = 'group'; G.groupsDone++; G.melIdx = -1;   // each black hole starts its melody from the top
