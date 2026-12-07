@@ -332,7 +332,7 @@
   }
   $('gameBtn').onclick = () => { gStart(); gTut(true); };   // Phill: the two-thumb picture shows when the game starts
   function gTut(on) {   // pauses the game while it's up (same pause as the sound picker)
-    if (on) { G.paused = true; G.pauseAt = performance.now(); }
+    if (on) { burnSound(0, null); G.paused = true; G.pauseAt = performance.now(); }
     else if (G.paused) { G.paused = false; const pd = (performance.now() - G.pauseAt) / 1000; G.t0 += pd; G.boostUntil += pd; G.sweetNext += pd; G.ct0 += pd; }
     $('gtut').hidden = !on;
   }
@@ -363,7 +363,7 @@
   }
   function gSoundOpen(on) {
     if (on && (!G.on || G.over)) return;
-    if (on) { dronesStopAll(); lzPadOff(now()); G.paused = true; G.pauseAt = performance.now(); renderGSounds(); syncSus(); }
+    if (on) { dronesStopAll(); lzPadOff(now()); burnSound(0, null); G.paused = true; G.pauseAt = performance.now(); renderGSounds(); syncSus(); }
     else if (G.paused) { G.paused = false; const pd = (performance.now() - G.pauseAt) / 1000; G.t0 += pd; G.boostUntil += pd; G.sweetNext += pd; if (G.shieldUntil) G.shieldUntil += pd; if (G.shieldNext) G.shieldNext += pd; }
     $('gsound').hidden = !on;
   }
@@ -405,7 +405,7 @@
   // LASER VERSION (Phill, Dec 7: test page blackhole/laser.html sets window.STACK_LASER). No cannon balls: the laser itself clears
   // shapes. Light that gets in (through the opening, or a hole it burned) bounces around inside and runs the shape's clear timer.
   // Hitting a wall burns a hole if the laser stays in one spot (BURN_SPAN px) for BURN_SEC. The rainbow orb doubles laser power.
-  const HOLE_FEED = 1.2, LASER = !!window.STACK_LASER, BURN_SEC = 3, BURN_SPAN = 40, HOLE_W = 13, LIGHT_K = .5;   // LIGHT_K: seconds of light per ball the shape would need
+  const HOLE_FEED = 3.5, LASER = !!window.STACK_LASER, BURN_SEC = 3, BURN_SPAN = 40, HOLE_W = 13, LIGHT_K = .5;   // LIGHT_K: seconds of light per ball the shape would need
   const G = { on: false, over: false, stacks: [], cleared: 0, landed: 0, t0: 0, best: 0, spawnNext: 0, score: 0, boostUntil: 0, boostRate: 0, sweet: null, sweetNext: 0, groupsDone: 0 };
   try { G.best = +(localStorage.getItem(LASER ? 'bhd.toy.bestL' : 'bhd.toy.best2') || 0); } catch (e) {}   // best SCORE (bhd.toy.best was best stacks, before scoring)
   // Sustain (Phill): how long each ball sound rings. At the bottom every new hit on a shape cuts the last one off, so fast hits never
@@ -638,8 +638,9 @@
     $('gRate').parentElement.hidden = LASER;   // laser version: no fire rate to show
     $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in the shapes. +5 for each one you clear. Don’t let one reach the bottom!');
   }
-  function gExit() { gSoundOpen(false); dronesStopAll(); lzPadOff(now()); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
+  function gExit() { gSoundOpen(false); burnSound(0, null); dronesStopAll(); lzPadOff(now()); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
   function gOver(t, done) {
+    burnSound(t, null);
     $('gameover').querySelector('h2').textContent = done ? 'Cascade cleared' : 'Game over';
     dronesStopAll(); lzPadOff(now());
     G.over = true; G.sweet = null; const secs = Math.round(t - G.t0), sc = Math.round(G.score), best = sc > G.best; if (best) { G.best = sc; try { localStorage.setItem(LASER ? 'bhd.toy.bestL' : 'bhd.toy.best2', G.best); } catch (e) {} }
@@ -777,6 +778,7 @@
       if (o.burn.p >= 1) { o.holes.push([o.burn.x, o.burn.y]); const bx = o.x + o.burn.x, by = o.y + o.burn.y; burst(bx, by, '#FFFFFF', t, 26); burst(bx, by, '#FFE14D', t, 18); o.holeFlash = t; o.burn = null;
         if (!T.muted) gHit(o, { banked: true }, t); } }
     for (const o of G.stacks) if (o.burn && o.burn.at < t - .2) o.burn = null;   // the laser moved off: it cools straight away
+    burnSound(t, G.stacks.find((o) => o.burn));
   }
   // DIAMOND MELODY (Phill, Dec 7): shapes lit by a diamond's rainbow play music. The first lit shape plays the LEAD melody, the second
   // a HARMONY a diatonic third below it, the third an ARPEGGIO of the chord. All three are fixed parts written over the progression
@@ -822,6 +824,36 @@
       if (R.arp) { const ch = GPROG[ci], tones = [...ch.iv, 12].map((iv) => 60 + ch.root + iv), seq = [0, 1, 2, 3, 4, 3, 2, 1], n = tones[seq[k % 8]]; melNote('arp', n - gBend(R.arp), at, stepDur * .8); }
       G.melNext++;
     }
+  }
+  // BURN SOUND (Phill, Dec 7): while the laser burns a hole, metal welding (crackling arc hiss) over a sustained grimy reese bass:
+  // detuned saws on the current chord's root, low octave, driven and low-passed, no wobble. It gets louder through the 3 burn phases.
+  let burnS = null;
+  function burnSound(t, o) {
+    if (!ctx) return;
+    const want = o && !T.muted && !G.over;
+    if (!want) { if (burnS) { const b = burnS; burnS = null; b.out.gain.cancelScheduledValues(ctx.currentTime); b.out.gain.setTargetAtTime(0, ctx.currentTime, .06); setTimeout(() => b.stop.forEach((n) => { try { n.stop(); } catch (e) {} }), 600); } return; }
+    const ct = ctx.currentTime, root = 36 + ((GPROG[Math.max(0, G.chord)] || GPROG[0]).root + 4) % 12 - 4;   // C2..G#2 neighbourhood
+    if (!burnS) {
+      const out = ctx.createGain(); out.gain.value = 0; out.connect(master);
+      // the bass: 3 saws, detuned (the reese beating), into a soft clipper, then a fixed low-pass
+      const bass = ctx.createGain(), shp = ctx.createWaveShaper(), lp = ctx.createBiquadFilter(), curve = new Float32Array(1024);
+      for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; curve[i] = Math.tanh(x * 3.2); } shp.curve = curve;
+      lp.type = 'lowpass'; lp.frequency.value = 620; lp.Q.value = 2.2; bass.gain.value = .32;
+      const oscs = [-17, 0, 16].map((det) => { const os = ctx.createOscillator(); os.type = 'sawtooth'; os.frequency.value = hz(root); os.detune.value = det; os.connect(bass); os.start(); return os; });
+      const sub = ctx.createOscillator(); sub.type = 'sine'; sub.frequency.value = hz(root - 12); const subG = ctx.createGain(); subG.gain.value = .5; sub.connect(subG); subG.connect(lp); sub.start();
+      const bassOut = ctx.createGain(); bassOut.gain.value = .2; bass.connect(shp); shp.connect(lp); lp.connect(bassOut); bassOut.connect(out);   // sits under the music, not over it
+      // the welding: looping noise through a band-pass, with a crackle gain that jumps around every frame
+      const len = ctx.sampleRate, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const nz = ctx.createBufferSource(); nz.buffer = buf; nz.loop = true; const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 3800; bp.Q.value = .9;
+      const hs = ctx.createBiquadFilter(); hs.type = 'highpass'; hs.frequency.value = 1500; const crack = ctx.createGain(); crack.gain.value = 0;
+      nz.connect(bp); bp.connect(hs); hs.connect(crack); crack.connect(out); nz.start();
+      burnS = { out, oscs, sub, crack, root, stop: [...oscs, sub, nz] };
+      out.gain.setTargetAtTime(1, ct, .04);
+    }
+    if (burnS.root !== root) { burnS.root = root; for (const os of burnS.oscs) os.frequency.setTargetAtTime(hz(root), ct, .03); burnS.sub.frequency.setTargetAtTime(hz(root - 12), ct, .03); }
+    const ph = o.burn.p < 1 / 3 ? 1 : o.burn.p < 2 / 3 ? 2 : 3, lvl = [0, .05, .075, .1][ph], hiss = [0, .05, .09, .14][ph];
+    burnS.out.gain.setTargetAtTime(lvl / .1 * .9, ct, .08);
+    burnS.crack.gain.setTargetAtTime(Math.random() < .25 ? hiss * (1.5 + Math.random()) : hiss * (.3 + Math.random() * .7), ct, .008);   // arc crackle
   }
   function innerBeams(s) {   // light bouncing around inside a shape, from where it got in
     const walls = s.segs.concat([s.doorSeg]).map(([P, Q]) => [s.x + P[0], s.y + P[1], s.x + Q[0], s.y + Q[1]]), out = [];
