@@ -637,13 +637,14 @@
   const LASER_BOUNCES = 30;
   function prismFan(rec, world) {   // the rainbow: PRISM_RAYS rays spread round the light's direction, leaving from the far side of the crystal
     const o = rec.prism.o, [dx, dy] = rec.prism.dir, base = Math.atan2(dy, dx), entry = rec.pts[rec.pts.length - 1];
-    for (let i = 0; i < PRISM_RAYS; i++) {
-      const a = base + (i / (PRISM_RAYS - 1) - .5) * PRISM_FAN, ux = Math.cos(a), uy = Math.sin(a), sx = o.x + ux * o.R * .75, sy = o.y + uy * o.R * .75;
+    const nR = rec.prism.rays, fan = PRISM_FAN * (nR === PRISM_RAYS ? 1 : .55);
+    for (let i = 0; i < nR; i++) {
+      const a = base + (i / (nR - 1) - .5) * fan, ux = Math.cos(a), uy = Math.sin(a), sx = o.x + ux * o.R * .75, sy = o.y + uy * o.R * .75;
       let best = 2000, hit = null;
       for (const sg of world.segs) { if (sg[6] === o) continue; const h = raySeg(sx, sy, ux, uy, sg); if (h && h.t < best) { best = h.t; hit = sg[6]; } }
       if (ux < 0) { const tw = (0 - sx) / ux; if (tw < best) { best = tw; hit = null; } } else if (ux > 0) { const tw = (W - sx) / ux; if (tw < best) { best = tw; hit = null; } }
       if (uy < 0) { const tw = (0 - sy) / uy; if (tw < best) { best = tw; hit = null; } } else if (uy > 0) { const tw = (H - sy) / uy; if (tw < best) { best = tw; hit = null; } }
-      rec.fan.push({ entry, x1: sx, y1: sy, x2: sx + ux * best, y2: sy + uy * best, col: RAINBOW[i % RAINBOW.length], hit });
+      rec.fan.push({ entry, x1: sx, y1: sy, x2: sx + ux * best, y2: sy + uy * best, col: RAINBOW[Math.round(i * (RAINBOW.length - 1) / Math.max(1, nR - 1))], hit });
     }
   }
   function prismStep(dt, t) {   // shapes held in the rainbow light clear after PRISM_SEC seconds of sustained touching
@@ -691,7 +692,8 @@
         rec.pts.push([qx, qy]); }
       if (kind === 'hole') { if (rec) rec.goal = { s: hole }; return first || [px, wy]; }
       if (kind === 'door') { if (rec) rec.goal = { s: door }; return null; }
-      if (rec && kind === 'seg' && seg[6] && seg[6].prism) { rec.pts[rec.pts.length - 1] = [px - seg[4] * BALL_R, py - seg[5] * BALL_R]; rec.prism = { o: seg[6], dir: [rx / rs, ry / rs] }; return null; }   // light goes INTO the prism
+      if (rec && kind === 'seg' && seg[6] && seg[6].prism && k < 2) {   // Phill: only the main beam (7 rays) or the second beam (3 rays) refracts; later beams just bounce off
+        rec.pts[rec.pts.length - 1] = [px - seg[4] * BALL_R, py - seg[5] * BALL_R]; rec.prism = { o: seg[6], dir: [rx / rs, ry / rs], rays: k === 0 ? PRISM_RAYS : 3 }; return null; }
       if (rec && kind === 'seg' && seg[6] && seg[6].notes && !seg[6].solid) { rec.touched.push(seg[6]); rec.tk.push(k); }
       if (!first) first = [px, wy];
       if (maxB != null && k + 1 > maxB) return null;
