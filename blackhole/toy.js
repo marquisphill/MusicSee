@@ -582,24 +582,25 @@
   // a bounce off anything flips the ball's real velocity. Returns the first bounce point (where it really happens) or null for a miss.
   function traceWorld(stacks, hole) { const segs = [], doors = [];
     for (const o of stacks) { if (o === hole) continue; segs.push(...absSegs(o, BALL_R));
-      if (!o.solid && !o.bh && !o.bumper && o.doorSeg) doors.push([o.x + o.doorSeg[0][0], o.y + o.doorSeg[0][1], o.x + o.doorSeg[1][0], o.y + o.doorSeg[1][1]]); }
+      if (!o.solid && !o.bh && !o.bumper && o.doorSeg) doors.push([o.x + o.doorSeg[0][0], o.y + o.doorSeg[0][1], o.x + o.doorSeg[1][0], o.y + o.doorSeg[1][1], o]); }
     return { segs, doors }; }
-  function traceShot(a, c, f, { segs, doors }, hole) {
+  function traceShot(a, c, f, { segs, doors }, hole, rec) {
     let px = c.x + Math.cos(a) * 40, py = c.y + Math.sin(a) * 40, wy = py, vx = Math.cos(a) * BALL_SPEED, vy = Math.sin(a) * BALL_SPEED, tt = 0, first = null;
-    const hr = hole.R * .85;
-    for (let k = 0; k < 9; k++) {
+    const hr = hole ? hole.R * .85 : 0; if (rec) rec.pts.push([px, wy]);
+    for (let k = 0; k < (rec ? 6 : 9); k++) {
       const rx = vx, ry = vy - f, rs = Math.hypot(rx, ry), dx = rx / rs, dy = ry / rs;
       let best = Infinity, kind = null, seg = null;
       for (const sg of segs) { const h = raySeg(px, py, dx, dy, sg); if (h && h.t / rs < best) { best = h.t / rs; kind = 'seg'; seg = sg; } }
-      for (const dr of doors) { const h = raySeg(px, py, dx, dy, dr); if (h && h.t / rs < best) { best = h.t / rs; kind = 'door'; } }
+      let door = null; for (const dr of doors) { const h = raySeg(px, py, dx, dy, dr); if (h && h.t / rs < best) { best = h.t / rs; kind = 'door'; door = dr[4]; } }
       if (vx < 0 && (4 - px) / vx < best) { best = (4 - px) / vx; kind = 'side'; } else if (vx > 0 && (W - 4 - px) / vx < best) { best = (W - 4 - px) / vx; kind = 'side'; }
       if (vy < 0 && (4 - wy) / vy < best) { best = (4 - wy) / vy; kind = 'top'; } else if (vy > 0 && (H - 4 - wy) / vy < best) { best = (H - 4 - wy) / vy; kind = 'top'; }
-      const ox = px - hole.x, oy = py - hole.y, B = ox * rx + oy * ry, C = ox * ox + oy * oy - hr * hr, disc = B * B - rs * rs * C;
-      if (disc >= 0) { const th = (-B - Math.sqrt(disc)) / (rs * rs); if (th > 0 && th < best) { best = th; kind = 'hole'; } }
-      if (!kind || tt + best > BALL_LIFE - .3) return null;
-      px += rx * best; py += ry * best; wy += vy * best; tt += best;
-      if (kind === 'hole') return first || [px, wy];
-      if (kind === 'door') return null;
+      if (hole) { const ox = px - hole.x, oy = py - hole.y, B = ox * rx + oy * ry, C = ox * ox + oy * oy - hr * hr, disc = B * B - rs * rs * C;
+        if (disc >= 0) { const th = (-B - Math.sqrt(disc)) / (rs * rs); if (th > 0 && th < best) { best = th; kind = 'hole'; } } }
+      if (!kind || tt + best > BALL_LIFE - .3) { if (rec) { const tl = Math.max(0, BALL_LIFE - .3 - tt); rec.pts.push([px + vx * tl, wy + vy * tl]); } return null; }
+      px += rx * best; py += ry * best; wy += vy * best; tt += best; if (rec) rec.pts.push([px, wy]);
+      if (kind === 'hole') { if (rec) rec.goal = { s: hole }; return first || [px, wy]; }
+      if (kind === 'door') { if (rec) rec.goal = { s: door }; return null; }
+      if (rec && kind === 'seg' && seg[6] && seg[6].notes) rec.touched.push(seg[6]);
       if (!first) first = [px, wy];
       if (kind === 'side') vx = -vx; else if (kind === 'top') vy = -vy;
       else { const nx = seg[4], ny = seg[5], vn = vx * nx + vy * ny; if (vn < 0) { vx -= 2 * vn * nx; vy -= 2 * vn * ny; } px += nx * .5; py += ny * .5; wy += ny * .5; }
@@ -720,9 +721,7 @@
     const sw = G.on && !G.over && G.sweet ? G.sweet : null; if (!sw) return;
     const sp = [...pads.values()].find((p) => p.y >= H - stripH());
     if (sp ? Math.abs(sp.x - sw.rx) < 34 : Math.abs(railTarget * W - sw.rx) < 20) { railTarget = railX = sw.rx / W; }
-    sw.lock = false; if (!sw.reveal || !sw.shots.length) return;
-    let best = null, bd = .07; for (const s of sw.shots) { const a = s.aim, d = Math.abs(a - aimAng); if (d < bd) { bd = d; best = a; } }
-    if (best !== null) { setAimAng(best); sw.lock = true; }
+    sw.lock = false;   // Phill: never lock the aim on a target, the player aims by hand
   }
   function drawSweetRail(t) {
     const sw = G.on && !G.over && G.sweet; if (!sw) return;
@@ -733,7 +732,7 @@
   }
   function drawSweetSpot(t) {
     const sw = G.on && !G.over && G.sweet; if (!sw || !sw.reveal || !sw.shots.length) return;
-    sw.shots.forEach((s, i) => { const locked = sw.lock && Math.abs(s.aim - aimAng) < 1e-6, col = locked ? '#FDC626' : '#AC4FFB', r = 13 + 3 * Math.sin(t * 8 + i), sy = Math.max(s.S[1], 52);   // ceiling hits sit under the score bar
+    sw.shots.forEach((s, i) => { const locked = Math.abs(s.aim - aimAng) < .006, col = locked ? '#FDC626' : '#AC4FFB', r = 13 + 3 * Math.sin(t * 8 + i), sy = Math.max(s.S[1], 52);   // ceiling hits sit under the score bar
       g.shadowColor = col; g.shadowBlur = 16; g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); g.arc(s.S[0], sy, r, 0, 7); g.stroke();
       g.lineWidth = 1.5; g.beginPath(); g.arc(s.S[0], sy, r + 7, 0, 7); g.stroke(); g.shadowBlur = 0; });
   }
@@ -844,7 +843,7 @@
     const c = cannon(), fall = gFall() * dt;
     // the cannon fires by itself
     fireAcc += dt * gFireRate();
-    while (fireAcc >= 1) { fireAcc--; const sp = G.sweet && G.sweet.lock ? 0 : (Math.random() - .5) * .03, ax = aim.x * Math.cos(sp) - aim.y * Math.sin(sp), ay = aim.x * Math.sin(sp) + aim.y * Math.cos(sp);
+    while (fireAcc >= 1) { fireAcc--; const sp = G.sweet && G.sweet.onRail ? 0 : (Math.random() - .5) * .03, ax = aim.x * Math.cos(sp) - aim.y * Math.sin(sp), ay = aim.x * Math.sin(sp) + aim.y * Math.cos(sp);
       if (T.balls.length < 600) T.balls.push({ x: c.x + ax * 40, y: c.y + ay * 40, vx: ax * BALL_SPEED, vy: ay * BALL_SPEED, t0: t }); }
     // shapes cascade down; off the bottom = gone; touching the cannon = game over
     for (const st of G.stacks) st.y += fall;
@@ -1038,6 +1037,8 @@
     return t > .5 && u >= 0 && u <= 1 ? { t, ex, ey } : null;
   }
   function sightPath() {
+    if (G.on) { const c = cannon(), hole = G.stacks.find((s) => s.bh) || null, rec = { pts: [], touched: [], goal: null };
+      traceShot(aimAng, c, gFall(), traceWorld(G.stacks, hole), hole, rec); return rec; }
     const c = cannon(), { walls, goals } = sightSegments(); let px = c.x + aim.x * 40, py = c.y + aim.y * 40, dx = aim.x, dy = aim.y, left = Math.hypot(W, H) * 2.2;
     if (G.on) { dy -= gFall() / BALL_SPEED; const l = Math.hypot(dx, dy); dx /= l; dy /= l; }   // in the game the laser shows the path relative to the falling shapes, which is where balls really land
     const pts = [[px, py]], touched = []; let goal = null;
@@ -1057,7 +1058,7 @@
     if (G.over) return; const { pts, goal } = sightPath(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
     for (let i = 0; i < pts.length - 1; i++) {   // each bounce gets a little fainter
       const a = Math.max(.12, .75 - i * .17), [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
-      g.strokeStyle = rgba(G.sweet && G.sweet.lock ? '#FDC626' : '#F525C4', a * .35); g.lineWidth = 6; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+      g.strokeStyle = rgba(goal && goal.s.bh ? '#FDC626' : '#F525C4', a * .35); g.lineWidth = 6; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
       g.strokeStyle = rgba('#FFF4EA', a); g.lineWidth = 1.5; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
       if (i > 0) { g.fillStyle = rgba('#FDE8B9', a); g.beginPath(); g.arc(x1, y1, 3, 0, 7); g.fill(); }
     }
