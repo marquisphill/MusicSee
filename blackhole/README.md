@@ -199,3 +199,13 @@ Phill asked for a blank project to build his own Stack Fall cascades. Pick a pie
 - Analysis: about half of all generated shapes (65 of 137 on a phone, 77 of 141 on a foldable) had an opening that could not be hit at some point on the way down, almost always once they sank to the bottom strip (openings facing down or toward a nearby wall).
 - `canHit` traces real ball paths (the laser's tracer, falling frame, up to 3 bounces) from 5 rail spots at 5 heights, from near the top to just above the bottom. Every new shape is checked; if its opening fails anywhere, it is turned to another direction, and as a last resort swapped for a simpler shape, until it passes. After the fix: 0 failures in 283 test shapes. Solid pieces (bumpers, prisms, clusters) count as obstacles; other clearable shapes don't (they can be cleared).
 - Ball-count bug fixed: a ball inside a shape was counted every frame (one ball could clear a whole shape). Each ball now counts once. The +30% (NEED_X) is off while Phill decides.
+
+## Stack Fall laser version (test page, Dec 7)
+`laser.html` loads the same `toy.js` with `window.STACK_LASER = true`. The ball version (`toy.html`) is unchanged.
+- No cannon balls in the game. The laser clears shapes.
+- Laser through an opening (or a burned hole): light bounces inside and the shape's timer (the number, in seconds) runs down while the light stays in. It plays the shape's chord notes on 8th notes. Each shape's time = 0.5 s per ball it would have needed (min 1.5 s), so shapes differ.
+- Laser on a wall (first 2 beams): stay within 40 px for 3 s and it burns a hole. Three spark phases: embers, hot sparks, white-hot shower with a closing ring. Moving off cools it at once.
+- Black hole: every 0.35 s of light in the hole counts as one ball (melody note).
+- Rainbow orb / shield: touched by the laser. The orb doubles laser power (faster clears and burns) until the hole is done.
+- More diamonds: 55% of patterns add a clear diamond (max 3), and blue diamonds join 85% of the time (max 2).
+- Light is instant, so the laser shows no falling-frame lead. Best score is kept separately (bhd.toy.bestL).

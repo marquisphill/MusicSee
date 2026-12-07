@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#100122">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Stack Fall · Laser test</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="toy.css">
+</head>
+<body class="toy">
+<canvas id="cv"></canvas>
+
+<section id="title" class="overlay">
+  <div class="card">
+    <p class="eyebrow">MusicSee · v3 toy</p>
+    <h1>Arp <em>Cannon</em></h1>
+    <p>The cannon rides a rail along the bottom. Slide your thumb along the bottom strip to move it; slide a thumb sideways anywhere above it to turn the aim, like a laptop trackpad, and it fires while held. Each chord stack is a box with a door: a ball that gets in through the door bounces around inside and holds one of its notes (hitting the outside makes no sound), and the stack arpeggiates whatever is held, like FL Studio's arpeggiator. Tap a stack to change it, or hold and drag it to move it. Tap ▶ Game for the Stack Fall level.</p>
+    <button id="startBtn" class="primary">Start ▸</button>
+    <button id="fsStart" class="pill fsBtn">⛶ Start full screen</button>
+    <p class="links"><a href="index.html">♫ Song game</a> · <a href="plucks.html">♪ Pluck game</a></p>
+  </div>
+</section>
+
+<header id="bar" hidden>
+  <button id="addBtn" class="pill">＋ Stack</button>
+  <button id="presetBtn" class="pill">★ Presets</button>
+  <label class="bpm">BPM <input id="bpm" type="range" min="70" max="200" step="1" value="175"><b id="bpmVal">175</b></label>
+  <button id="clearBtn" class="pill ghost">Clear</button>
+  <button id="gameBtn" class="pill game">▶ Game</button>
+  <button id="buildBtn" class="pill">✎ Build</button>
+  <button id="muteBtn" class="icon" aria-pressed="false" title="Mute">♪</button>
+  <button class="icon fsBtn fsToggle" title="Full screen">⛶</button>
+</header>
+
+<header id="gbar" hidden>
+  <span class="gstat">Score <b id="gScore">0</b></span><span class="gstat">Best <b id="gBest">0</b></span><span class="gstat">🔥 <b id="gRate">1.5</b>/s<b id="gBoost" class="boost"></b></span><span class="gstat">♪ <b id="gChord">Cmaj7</b></span>
+  <button id="gSoundBtn" class="icon" title="Ball sound">🔊</button>
+  <button class="icon fsBtn fsToggle" title="Full screen">⛶</button>
+  <button id="gExit" class="pill ghost">✕ Toy</button>
+</header>
+<header id="bbar" hidden>
+  <button id="bBack" class="pill ghost">✕ Toy</button>
+  <button id="bPlay" class="pill game">▶ Play</button>
+  <button id="bTop" class="pill ghost" title="Scroll back to the start">⤓ Start</button>
+  <button id="bCopy" class="pill ghost" title="Copy the cascade as text to send to Claude">⧉ Copy</button>
+  <button id="bClear" class="pill ghost">Clear</button>
+</header>
+<div id="bsel" hidden>
+  <span id="bNeedRow" class="brow"><span class="lab">Balls</span><button class="pill" data-d="-1" data-k="need">−</button><b id="bNeed">4</b><button class="pill" data-d="1" data-k="need">＋</button></span>
+  <span id="bTimeRow" class="brow"><span class="lab">Timer</span><button class="pill" data-d="-1" data-k="timer">−</button><b id="bTime">10s</b><button class="pill" data-d="1" data-k="timer">＋</button></span>
+  <button id="bTurn" class="pill">↻ Turn</button>
+  <button id="bDup" class="pill">⧉ Copy</button>
+  <button id="bDel" class="pill ghost">🗑</button>
+</div>
+<nav id="bpal" hidden></nav>
+<section id="gsound" class="overlay" hidden>
+  <div class="card">
+    <h2>Ball sound</h2>
+    <small>One sound for every ball. The game waits while this is open.</small>
+    <div id="gSounds" class="chips"></div>
+    <label class="susrow">Sustain <input id="gSus" type="range" min="0" max="1" step="0.01" value="0.3"> <b id="gSusVal">short</b></label>
+    <small>All the way down, each new hit on a shape cuts off the last one, so fast hits never ring into each other. Turn it up to let notes ring and overlap.</small>
+    <button id="gSoundDone" class="primary">Back to the game</button>
+  </div>
+</section>
+<section id="gtut" class="overlay" hidden>
+  <div class="card tut">
+    <h2>Two thumbs</h2>
+    <svg viewBox="0 0 220 300" width="220" height="300" aria-label="Hold the phone with both hands: one thumb slides the cannon along the bottom, the other aims">
+      <defs><linearGradient id="tutScr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a0536"/><stop offset="1" stop-color="#2a0f48"/></linearGradient></defs>
+      <rect x="45" y="10" width="130" height="270" rx="18" fill="#0b0118" stroke="#AC4FFB" stroke-width="3"/>
+      <rect x="53" y="22" width="114" height="246" rx="10" fill="url(#tutScr)"/>
+      <polygon points="80,60 98,60 98,78 80,78" fill="none" stroke="#3D9BFF" stroke-width="2"/>
+      <polygon points="130,88 142,108 118,108" fill="none" stroke="#FD80C3" stroke-width="2"/>
+      <circle cx="112" cy="140" r="11" fill="none" stroke="#FDC626" stroke-width="2"/>
+      <line x1="96" y1="246" x2="142" y2="130" stroke="#F525C4" stroke-width="2" stroke-dasharray="4 4"/>
+      <line x1="53" y1="232" x2="167" y2="232" stroke="#AC4FFB" stroke-width="1" stroke-dasharray="2 4"/>
+      <circle cx="96" cy="250" r="9" fill="#2a0f48" stroke="#FDE8B9" stroke-width="2"/>
+      <path d="M70 252 h-10 m0 0 l5 -4 m-5 4 l5 4 M122 252 h10 m0 0 l-5 -4 m5 4 l-5 4" stroke="#FDE8B9" stroke-width="2" fill="none" stroke-linecap="round"/>
+      <ellipse cx="78" cy="268" rx="17" ry="25" transform="rotate(28 78 268)" fill="#FDE8B9" fill-opacity=".85" stroke="#FEAC83" stroke-width="2"/>
+      <ellipse cx="160" cy="150" rx="17" ry="25" transform="rotate(-30 160 150)" fill="#FDE8B9" fill-opacity=".85" stroke="#FEAC83" stroke-width="2"/>
+      <path d="M150 112 q22 18 10 52" stroke="#FDE8B9" stroke-width="2" fill="none" stroke-dasharray="3 3"/>
+      <text x="96" y="296" fill="#FDE8B9" font-size="12" font-weight="700" text-anchor="middle">slide</text>
+      <text x="196" y="132" fill="#FDE8B9" font-size="12" font-weight="700" text-anchor="middle">aim</text>
+    </svg>
+    <button id="gTutGo" class="primary">Play</button>
+  </div>
+</section>
+<section id="gameover" class="overlay" hidden>
+  <div class="card">
+    <h2>Game over</h2>
+    <p id="goBody"></p>
+    <small id="goSmall"></small>
+    <button id="goRetry" class="primary">Play again</button>
+    <p class="links"><a href="#" id="goToy">Back to the toy</a></p>
+  </div>
+</section>
+<section id="edit" hidden>
+  <div class="row"><span class="lab">Chord</span><div id="roots" class="chips"></div></div>
+  <div class="row"><span class="lab"></span><div id="quals" class="chips"></div></div>
+  <div class="row"><span class="lab">Notes</span><div id="keys" class="keys"></div></div>
+  <div class="row"><span class="lab">Sound</span><div id="sounds" class="chips"></div><input id="sampleFile" type="file" accept="audio/*" hidden></div>
+  <div class="row"><span class="lab">Mode</span><div id="dirs" class="chips"></div></div>
+  <div class="row"><span class="lab">Door</span><div id="doors" class="chips"></div></div>
+  <div class="row"><span class="lab">Time</span><div id="rates" class="chips"></div><span class="lab">Range</span><div id="ranges" class="chips"></div></div>
+  <div class="row"><span class="lab">Gate</span><input id="gate" type="range" min="0.1" max="1" step="0.05"><span class="lab">Hold</span><input id="hold" type="range" min="1" max="12" step="0.5"><b id="holdVal"></b></div>
+  <div class="row end"><button id="delBtn" class="pill ghost">Delete stack</button><button id="doneBtn" class="pill">Done</button></div>
+</section>
+<section id="presets" hidden>
+  <div class="head"><b>Presets</b><span>Replaces the stacks on screen</span><button id="presetClose" class="pill ghost">Close</button></div>
+  <div id="presetList"></div>
+</section>
+<div id="toast" role="status"></div>
+
+<script>window.STACK_LASER = true;</script>
+<script src="toy.js"></script>
+</body>
+</html>
