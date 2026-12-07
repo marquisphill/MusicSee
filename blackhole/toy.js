@@ -400,8 +400,12 @@
   // the rest fall off the bottom, and new ones keep coming. Every satisfied stack makes them fall faster.
   // The cannon fires by itself, slowly at first and faster with every ball you land. You only move (right thumb) and aim (left thumb).
   // ======================================================================
+  // LASER VERSION (Phill, Dec 7: test page blackhole/laser.html sets window.STACK_LASER). No cannon balls: the laser itself clears
+  // shapes. Light that gets in (through the opening, or a hole it burned) bounces around inside and runs the shape's clear timer.
+  // Hitting a wall burns a hole if the laser stays in one spot (BURN_SPAN px) for BURN_SEC. The rainbow orb doubles laser power.
+  const LASER = !!window.STACK_LASER, BURN_SEC = 3, BURN_SPAN = 40, HOLE_W = 13, LIGHT_K = .5;   // LIGHT_K: seconds of light per ball the shape would need
   const G = { on: false, over: false, stacks: [], cleared: 0, landed: 0, t0: 0, best: 0, spawnNext: 0, score: 0, boostUntil: 0, boostRate: 0, sweet: null, sweetNext: 0, groupsDone: 0 };
-  try { G.best = +(localStorage.getItem('bhd.toy.best2') || 0); } catch (e) {}   // best SCORE (bhd.toy.best was best stacks, before scoring)
+  try { G.best = +(localStorage.getItem(LASER ? 'bhd.toy.bestL' : 'bhd.toy.best2') || 0); } catch (e) {}   // best SCORE (bhd.toy.best was best stacks, before scoring)
   // Sustain (Phill): how long each ball sound rings. At the bottom every new hit on a shape cuts the last one off, so fast hits never
   // pile up into resonance; turn it up and the notes ring on and overlap.
   G.sus = .3; try { const v = localStorage.getItem('bhd.toy.gsus'); if (v !== null) G.sus = clamp(+v, 0, 1); } catch (e) {}
@@ -548,6 +552,7 @@
     if (REG[kind]) { [shape, n] = REG[kind]; geo = rotGeo(makeShape(n, R, null), faceAng(face)); } else { shape = kind; geo = oddGeo(kind, R, face); n = geo.v.length; }
     const ds = geo.doorSeg, Rb = Math.max(...geo.v.map(([a, b]) => Math.hypot(a, b)));
     Object.assign(st, { gx: true, x, y, R: Rb, shape, n, verts: geo.v, segs: geo.segs, doorSeg: ds, doorN: geo.doorN, dc: [(ds[0][0] + ds[1][0]) / 2, (ds[0][1] + ds[1][1]) / 2], need, got: 0, role, wind: geo.wind, lp: geo.lp });
+    st.lightT = st.lightLeft = Math.max(1.5, need * LIGHT_K); st.holes = [];   // laser version: seconds of light to clear
     gSetChord(st); gCount++; st.next = 0; return st;
   }
   // ---------- FORMATIONS (the "levels": the cascade is built from these patterns) ----------
@@ -609,7 +614,10 @@
       }
       G.stacks.push(st); if (baseY != null && py > 0 && G.cleared > 0) burst(x, py, st.col || '#FDE8B9', now(), 10);   // shapes filling a gap pop in with a sparkle
     }
-    { const pr = G.stacks.find((o) => o.prism && !o.blue); if (pr && !G.stacks.some((o) => o.blue) && Math.random() < .45) placeBlue(pr); }   // often a blue diamond joins a clear one
+    if (LASER && Math.random() < .55 && G.stacks.filter((o) => o.prism && !o.blue).length < 3) {   // Phill (laser version): more diamonds
+      for (let tr = 0; tr < 8; tr++) { const x = W * (.15 + Math.random() * .7), y = base + top * Math.random() - 30; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - y) < o.R + 60)) continue; G.stacks.push(makePrism(x, y)); break; } }
+    { const prs = G.stacks.filter((o) => o.prism && !o.blue), pr = prs[Math.floor(Math.random() * prs.length)], nb = G.stacks.filter((o) => o.blue).length;
+      if (pr && nb < (LASER ? 2 : 1) && Math.random() < (LASER ? .85 : .45)) placeBlue(pr); }   // often a blue diamond joins a clear one (laser version: more often, up to 2)
     return base + top - Rf;   // the formation's top edge
   }
   function gDirector(t) {   // a new formation once the last one has come fully in (plus a breath), and there's room
@@ -625,13 +633,14 @@
     T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true; $('toast').classList.remove('show');
     G.formNo = 0; G.lastForm = null; G.t0 = now();
     gFormation();   // Phill (Dec 7): shapes only ever cascade in from the top, the first ones too
+    $('gRate').parentElement.hidden = LASER;   // laser version: no fire rate to show
     $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in the shapes. +5 for each one you clear. Don’t let one reach the bottom!');
   }
   function gExit() { gSoundOpen(false); dronesStopAll(); lzPadOff(now()); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
   function gOver(t, done) {
     $('gameover').querySelector('h2').textContent = done ? 'Cascade cleared' : 'Game over';
     dronesStopAll(); lzPadOff(now());
-    G.over = true; G.sweet = null; const secs = Math.round(t - G.t0), sc = Math.round(G.score), best = sc > G.best; if (best) { G.best = sc; try { localStorage.setItem('bhd.toy.best2', G.best); } catch (e) {} }
+    G.over = true; G.sweet = null; const secs = Math.round(t - G.t0), sc = Math.round(G.score), best = sc > G.best; if (best) { G.best = sc; try { localStorage.setItem(LASER ? 'bhd.toy.bestL' : 'bhd.toy.best2', G.best); } catch (e) {} }
     $('goBody').textContent = `Score ${sc}. You cleared ${G.cleared} stack${G.cleared === 1 ? '' : 's'}${G.sweetsCleared ? ` and ${G.sweetsCleared} sweet spot${G.sweetsCleared === 1 ? '' : 's'}` : ''} in ${secs}s.`;
     $('goSmall').textContent = best ? 'New best!' : `Best: ${G.best}`; $('gameover').hidden = false;
     const c = cannon(); burst(c.x, c.y, '#F525C4', t, 30);
@@ -734,6 +743,64 @@
     b.inside = s; b.tin = t; b.note = -1;   // trapped inside (this line had slipped into the comment above, so one ball counted every frame it was inside)
     s.flash = t; burst(b.x, b.y, s.col, t, 4); gHud();
     if (s.got >= s.need) gClear(s, t);
+  }
+  // ---------- LASER VERSION ----------
+  const clearable = (o) => o && !o.solid && !o.bh && !o.prism && !o.bumper && o.lightT != null;
+  const segDist = (px, py, ax, ay, bx, by) => { const ex = bx - ax, ey = by - ay, L2 = ex * ex + ey * ey || 1, u = clamp(((px - ax) * ex + (py - ay) * ey) / L2, 0, 1); return Math.hypot(px - ax - ex * u, py - ay - ey * u); };
+  function laserStep(dt, t) {
+    if (G.over) return;
+    const sp = sightPath(), P = G.fast ? 2 : 1, goal = sp.goal && sp.goal.s;
+    // power-ups: the laser touching the rainbow orb or the shield icon (first 3 beams)
+    const near = (x, y, r) => { for (let i = 0; i < Math.min(3, sp.pts.length - 1); i++) { const [a, b] = [sp.pts[i], sp.pts[i + 1]]; if (segDist(x, y, a[0], a[1], b[0], b[1]) < r) return true; } return false; };
+    if (G.orb && near(G.orb.x, G.orb.y, ORB_R + 3)) { for (let q = 0; q < 6; q++) burst(G.orb.x, G.orb.y, RAINBOW[q], t, 6); G.orb = null; G.fast = true; }
+    if (G.shieldIcon && near(G.shieldIcon.x, G.shieldIcon.y, SHIELD_R + 3)) { burst(G.shieldIcon.x, G.shieldIcon.y, '#C792FF', t, 30); G.shieldIcon = null; G.shieldUntil = t + SHIELD_SEC; G.shieldNext = t + SHIELD_SEC + 15; }
+    // light inside a shape: its timer runs down and it plays its chord notes on the 8th notes
+    if (clearable(goal) && sp.entry) {
+      goal.lightAt = t; goal.entry = { x: sp.entry.x - goal.x, y: sp.entry.y - goal.y, dx: sp.entry.dx, dy: sp.entry.dy }; goal.lightLeft -= dt * P;
+      if (t >= (goal.noteAt || 0)) { goal.noteAt = t + 30 / T.bpm; gHit(goal, { banked: false }, t); goal.flash = t; }
+      if (goal.lightLeft <= 0) { goal.lightLeft = 0; gClear(goal, t); }
+    }
+    // the black hole drinks light: every .35 s of light counts as one ball (its melody note plays)
+    if (goal && goal.bh) { goal.feed = (goal.feed || 0) + dt * P; while (goal.feed >= .35 && G.stacks.includes(goal)) { goal.feed -= .35; gEnter(goal, { x: goal.x, y: goal.y, fast: false }, t); } }
+    // burning: the first strong beam that hits a shape's wall heats that spot; stay within BURN_SPAN for BURN_SEC and it burns through
+    const h = sp.hits.find((q) => q.k < 2 && clearable(q.o) && q.o !== goal);
+    if (h) { const o = h.o, lx = h.x - o.x, ly = h.y - o.y;
+      if (!o.burn || Math.hypot(lx - o.burn.x, ly - o.burn.y) > BURN_SPAN) o.burn = { x: lx, y: ly, p: 0 };
+      o.burn.at = t; o.burn.p += dt * P / BURN_SEC;
+      if (o.burn.p >= 1) { o.holes.push([o.burn.x, o.burn.y]); const bx = o.x + o.burn.x, by = o.y + o.burn.y; burst(bx, by, '#FFFFFF', t, 26); burst(bx, by, '#FFE14D', t, 18); o.holeFlash = t; o.burn = null;
+        if (!T.muted) gHit(o, { banked: true }, t); } }
+    for (const o of G.stacks) if (o.burn && o.burn.at < t - .2) o.burn = null;   // the laser moved off: it cools straight away
+  }
+  function innerBeams(s) {   // light bouncing around inside a shape, from where it got in
+    const walls = s.segs.concat([s.doorSeg]).map(([P, Q]) => [s.x + P[0], s.y + P[1], s.x + Q[0], s.y + Q[1]]), out = [];
+    let px = s.x + s.entry.x, py = s.y + s.entry.y, dx = s.entry.dx, dy = s.entry.dy; out.push([px, py]);
+    for (let k = 0; k < 12; k++) { let best = null; for (const w of walls) { const r = raySeg(px, py, dx, dy, w); if (r && r.t > 1 && (!best || r.t < best.t)) best = r; }
+      if (!best) break; px += dx * best.t; py += dy * best.t; out.push([px, py]); const L = Math.hypot(best.ex, best.ey), nx = -best.ey / L, ny = best.ex / L, dn = dx * nx + dy * ny; dx -= 2 * dn * nx; dy -= 2 * dn * ny; }
+    return out;
+  }
+  function drawLaserFx(t) {
+    for (const s of G.stacks) { if (!clearable(s)) continue;
+      // burned holes: a glowing ring in the wall
+      for (const [hx, hy] of s.holes) { const x = s.x + hx, y = s.y + hy, fl = Math.max(0, 1 - (t - (s.holeFlash || -9)) / .6);
+        g.fillStyle = '#0B0118'; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); glowDot(x, y, 7 + 10 * fl, '#FFB347', .5 + .5 * fl);
+        g.strokeStyle = rgba('#FFE14D', .85); g.lineWidth = 2; g.beginPath(); g.arc(x, y, 6, 0, 7); g.stroke(); }
+      // light inside: beams bouncing off the inner walls, and a soft glow
+      if (s.entry && t - (s.lightAt || -9) < .12) { const pts = innerBeams(s);
+        g.save(); g.beginPath(); s.verts.forEach(([vx, vy], i) => i ? g.lineTo(s.x + vx, s.y + vy) : g.moveTo(s.x + vx, s.y + vy)); g.closePath(); g.clip();
+        g.fillStyle = rgba(s.col, .16 + .06 * Math.sin(t * 20)); g.fillRect(s.x - s.R - 4, s.y - s.R - 4, 2 * s.R + 8, 2 * s.R + 8);
+        g.lineCap = 'round';
+        for (let i = 0; i < pts.length - 1; i++) { const a = .9 * Math.pow(.84, i);
+          g.strokeStyle = rgba(s.col, a * .55); g.lineWidth = 6; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke();
+          g.strokeStyle = rgba('#FFFFFF', a); g.lineWidth = 1.6; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke(); }
+        g.restore(); }
+      // burning a hole: 3 phases of sparks (embers, hot sparks, white-hot shower)
+      if (s.burn) { const b = s.burn, x = s.x + b.x, y = s.y + b.y, ph = b.p < 1 / 3 ? 1 : b.p < 2 / 3 ? 2 : 3, fl = .75 + .25 * Math.sin(t * (ph === 3 ? 60 : 30));
+        const sp = (n, sp0, cols) => { for (let j = 0; j < n; j++) { const a = Math.random() * 7, v = sp0 * (.4 + Math.random()); T.sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - sp0 * .3, t0: t, c: cols[j % cols.length] }); } };
+        if (ph === 1) { glowDot(x, y, 6 * fl, '#FF9F1C', .7); if (Math.random() < .35) sp(1, 40, ['#FF9F1C']); }
+        else if (ph === 2) { glowDot(x, y, 10 * fl, '#FF5A1F', .85); glowDot(x, y, 4, '#FFE14D', .9); sp(Math.random() < .5 ? 2 : 1, 110, ['#FF5A1F', '#FFE14D']); }
+        else { glowDot(x, y, 15 * fl, '#FFE14D', .9); glowDot(x, y, 6, '#FFFFFF', 1); sp(3, 190, ['#FFFFFF', '#FFE14D', '#FFB347']);
+          g.strokeStyle = rgba('#FFFFFF', .8); g.lineWidth = 2; g.beginPath(); g.arc(x, y, 22 * (1 - (b.p - 2 / 3) * 3) + 6, 0, 7); g.stroke(); }   // a ring closes in as it's about to break through
+      } }
   }
   function gClear(s, t) {
     G.cleared++; G.score += 5; G.clearLog.push(Math.max(0, G.chord)); G.zone = Math.max(ZONE_MIN, G.zone - ZONE_CLEAR);
@@ -890,14 +957,14 @@
   }
   const beamAlpha = (i) => i === 0 ? 1 : i === 1 ? .62 : Math.max(.025, .2 * Math.pow(.86, i - 2));   // 1st strongest, 2nd strong, then faint and fading
   function traceWorld(stacks, hole) { const segs = [], doors = [];
-    for (const o of stacks) { if (o === hole) continue; segs.push(...absSegs(o, BALL_R));
+    for (const o of stacks) { if (o === hole) continue; segs.push(...absSegs(o, LASER ? 1.5 : BALL_R));
       if (!o.solid && !o.bh && !o.bumper && o.doorSeg) doors.push([o.x + o.doorSeg[0][0], o.y + o.doorSeg[0][1], o.x + o.doorSeg[1][0], o.y + o.doorSeg[1][1], o]); }
     return { segs, doors }; }
   function traceShot(a, c, f, { segs, doors }, hole, rec, maxB) {   // maxB: bounces allowed before it's gone (rainbow balls: 2)
     let px = c.x + Math.cos(a) * 40, py = c.y + Math.sin(a) * 40, wy = py, vx = Math.cos(a) * ballSpeed(), vy = Math.sin(a) * ballSpeed(), tt = 0, first = null;
     const hr = hole ? (hole.gapA != null ? SUCK_IN : hole.R * .85) : 0;   // a hole in its cluster catches anything that gets inside the ring (suction)
     if (rec) rec.pts.push([px, py]);
-    for (let k = 0; k < (rec ? (G.fast ? 3 : LASER_BOUNCES + 1) : 9); k++) {   // Phill: up to 30 bounces, fading (rainbow balls: their 2)
+    for (let k = 0; k < (rec ? (G.fast && !LASER ? 3 : LASER_BOUNCES + 1) : 9); k++) {   // Phill: up to 30 bounces, fading (rainbow balls: their 2)
       const rx = vx, ry = vy - f, rs = Math.hypot(rx, ry), dx = rx / rs, dy = ry / rs;
       let best = Infinity, kind = null, seg = null;
       for (const sg of segs) { const h = raySeg(px, py, dx, dy, sg); if (h && h.t / rs < best) { best = h.t / rs; kind = 'seg'; seg = sg; } }
@@ -912,7 +979,10 @@
         if (kind === 'seg') { qx -= seg[4] * BALL_R; qy -= seg[5] * BALL_R; } else if (kind === 'side') qx += vx < 0 ? -BALL_R : BALL_R; else if (kind === 'top') qy = vy < 0 ? CEIL() : qy + BALL_R;   // Phill (Dec 7): the ceiling bounce is drawn exactly on the screen's top edge
         rec.pts.push([qx, qy]); }
       if (kind === 'hole') { if (rec) rec.goal = { s: hole }; return first || [px, wy]; }
-      if (kind === 'door') { if (rec) rec.goal = { s: door }; return null; }
+      if (kind === 'door') { if (rec) { rec.goal = { s: door }; rec.entry = { x: px, y: py, dx: rx / rs, dy: ry / rs }; } return null; }
+      if (rec && LASER && kind === 'seg' && seg[6] && seg[6].holes && seg[6].holes.length && seg[6].holes.some(([hx, hy]) => Math.hypot(seg[6].x + hx - px, seg[6].y + hy - py) < HOLE_W)) {
+        rec.goal = { s: seg[6], hole: true }; rec.entry = { x: px, y: py, dx: rx / rs, dy: ry / rs }; return null; }   // laser version: a burned hole lets the light in
+      if (rec && rec.hits && kind === 'seg' && seg[6] && seg[6].notes && !seg[6].solid && !seg[6].bh) rec.hits.push({ o: seg[6], x: px, y: py, k });
       if (rec && kind === 'seg' && seg[6] && seg[6].prism && !seg[6].blue && k < 2) {   // Phill: only the main beam (7 rays) or the second beam (3 rays) refracts; later beams just bounce off
         rec.pts[rec.pts.length - 1] = [px - seg[4] * BALL_R, py - seg[5] * BALL_R]; rec.prism = { o: seg[6], dir: [rx / rs, ry / rs], rays: k === 0 ? PRISM_RAYS : 3 }; return null; }
       if (rec && kind === 'seg' && seg[6] && seg[6].notes && !seg[6].solid) { rec.touched.push(seg[6]); rec.tk.push(k); }
@@ -1293,7 +1363,7 @@
   function gUpdate(dt, t) {
     schedule(); if (G.over) { sparksStep(dt, t); return; }
     G.frameNo = (G.frameNo || 0) + 1;
-    gHarmony(t); gZone(dt, t); gMelt(dt); laserMusic(t); prismStep(dt, t);
+    gHarmony(t); gZone(dt, t); gMelt(dt); laserMusic(t); prismStep(dt, t); if (LASER) laserStep(dt, t);
     // Phill (Dec 7): no empty stretches, and shapes only ever cascade. While there's little to clear in view and nothing is near the
     // pitch-down zone, the whole cascade glides a little faster (eased, up to 2.2x) until the screen has enough again.
     if (!G.custom) {
@@ -1303,7 +1373,7 @@
     } else G.catchK = 1;
     const c = cannon(), fall = gFall() * dt * G.catchK;
     // the cannon fires by itself
-    fireAcc += dt * gFireRate();
+    if (!LASER) fireAcc += dt * gFireRate();   // laser version: no cannon balls
     while (fireAcc >= 1) { fireAcc--; const sp = G.fast ? 0 : (Math.random() - .5) * .03, ax = aim.x * Math.cos(sp) - aim.y * Math.sin(sp), ay = aim.x * Math.sin(sp) + aim.y * Math.cos(sp);
       if (T.balls.length < 600) T.balls.push({ x: c.x + ax * 40, y: c.y + ay * 40, vx: ax * ballSpeed(), vy: ay * ballSpeed(), t0: t, fast: !!G.fast }); }
     // shapes cascade down; off the bottom = gone; touching the cannon = game over
@@ -1402,7 +1472,7 @@
     for (let i = 0; i <= N; i++) { if (i === 0 && !first) continue; const u = i / N, p = meltPt(s, P[0] + (Q[0] - P[0]) * u, P[1] + (Q[1] - P[1]) * u, t, a); (i === 0 ? g.moveTo : g.lineTo).call(g, p[0], p[1]); }
   }
   function drawShape(s, t) {
-    const fl = Math.max(0, 1 - (t - s.flash) / .25), left = s.need - s.got, k = s.got / s.need, a = meltAmt(s);
+    const fl = Math.max(0, 1 - (t - s.flash) / .25), left = LASER ? Math.ceil(s.lightLeft) : s.need - s.got, k = LASER ? 1 - s.lightLeft / s.lightT : s.got / s.need, a = meltAmt(s);
     const outline = () => { g.beginPath(); const v = s.verts; for (let i = 0; i < v.length; i++) meltLine(s, v[i], v[(i + 1) % v.length], t, a, i === 0); g.closePath(); };
     outline(); g.fillStyle = rgba('#12022A', .82 - .25 * a); g.fill();
     // fill level rises from the bottom as balls land
@@ -1475,7 +1545,7 @@
     g.fillStyle = '#100122'; g.fillRect(0, 0, W, H);
     const vg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, 'rgba(74,14,109,.35)'); vg.addColorStop(1, 'rgba(16,1,34,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
     if (B.on) { bDraw(t); return; }
-    if (G.on) { if (!G.over) drawZone(t); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
+    if (G.on) { if (!G.over) drawZone(t); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); if (LASER) drawLaserFx(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
     g.globalCompositeOperation = 'lighter';
     for (const b of T.balls) {
       if (b.inside) { const s = b.inside, act = G.on ? (t - (b.hitAt || -9) < .12 ? {} : null) : s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = G.on ? 9 : s.hold - (t - b.tin);
@@ -1540,8 +1610,8 @@
   }
   function sightPath() {
     if (G.on) { if (G.sightCache && G.sightCache.at === G.frameNo) return G.sightCache;
-      const c = cannon(), hole = G.stacks.find((s) => s.bh) || null, rec = { pts: [], touched: [], tk: [], goal: null, fan: [] }, world = traceWorld(G.stacks, hole);
-      traceShot(aimAng, c, gFall(), world, hole, rec);
+      const c = cannon(), hole = G.stacks.find((s) => s.bh) || null, rec = { pts: [], touched: [], tk: [], goal: null, fan: [], hits: [] }, world = traceWorld(G.stacks, hole);
+      traceShot(aimAng, c, LASER ? 0 : gFall(), world, hole, rec);   // light is instant: no falling-frame lead
       if (rec.prism) prismFan(rec, world);
       rec.at = G.frameNo; G.sightCache = rec; return rec; }
     const c = cannon(), { walls, goals } = sightSegments(); let px = c.x + aim.x * 40, py = c.y + aim.y * 40, dx = aim.x, dy = aim.y, left = Math.hypot(W, H) * 14;
