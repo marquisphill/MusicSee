@@ -382,7 +382,9 @@
      el.textContent = m; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); }
 
   $('startBtn').onclick = async () => {
-    ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9; master.connect(ctx.destination);
+    ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9;
+    // a gentle limiter on the way out: a clear's chord flourish could peak past full scale and crackle (clipping heard as a harsh stab)
+    const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -8; lim.knee.value = 6; lim.ratio.value = 10; lim.attack.value = .003; lim.release.value = .2; master.connect(lim); lim.connect(ctx.destination);
     try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1500))]); } catch (e) {}
     await Promise.race([Promise.all([loadPluck(), loadSamples()]), new Promise((r) => setTimeout(r, 4000))]);
     realign(); $('title').hidden = true; $('bar').hidden = false; toast('Slide along the bottom to move. Slide a thumb sideways above it to aim, like a trackpad.');
@@ -1159,7 +1161,7 @@
   // lzPadMod moves the band-pass to where the beams cross and leans on it the faster the player moves (like bow speed on a string).
   function lzPadOn(notes, t, level) {
     const lv = (level == null ? 1 : level) * .12 / Math.sqrt(notes.length);
-    if (lzPad && lzPad.n === notes.length) { lzPad.out.gain.cancelScheduledValues(t); lzPad.out.gain.setTargetAtTime(lv, t, .03);
+    if (lzPad && lzPad.n === notes.length) { hold(lzPad.out.gain, t); lzPad.out.gain.setTargetAtTime(lv, t, .03);
       if (lzPad.key !== notes.join()) { lzPad.key = notes.join(); notes.forEach((m, i) => { for (let k = 0; k < 3; k++) lzPad.oscs[i * 3 + k].frequency.setTargetAtTime(hz(m), t, .03); }); }
       return; }
     lzPadOff(t);
@@ -1194,7 +1196,7 @@
     const pk = .14 / Math.sqrt(notes.length); out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(pk, t + .006); out.gain.exponentialRampToValueAtTime(.0005, t + .28);
     for (const m of notes) for (const dt of [-7, 7]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); o.stop(t + .32); }
   }
-  function lzPadOff(t, tc) { const p = lzPad; if (!p) return; lzPad = null; tc = tc || .03; p.out.gain.cancelScheduledValues(t); p.out.gain.setTargetAtTime(0, t, tc); for (const o of p.oscs) o.stop(t + tc * 8 + .05); }
+  function lzPadOff(t, tc) { const p = lzPad; if (!p) return; lzPad = null; tc = tc || .03; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, tc); for (const o of p.oscs) o.stop(t + tc * 8 + .05); }
   const LZ_BEAMS = 6;   // the beam sounds listen to the first 6 beams (the bright ones and a few faint)
   function laserMusic(t) {
     if (!ctx || T.muted || G.over || G.paused) { lzPadOff(t); lzCross = 0; return; }
@@ -1209,14 +1211,20 @@
     if (t - (G.prOnAt || -9) < .8) { lzCross = n; lzPadOff(t); return; }
     const base = shapes.length >= 2 ? [...new Set([...shapes[0].notes, ...shapes[1].notes])].sort((a, b) => a - b) : [...shapes[0].notes].sort((a, b) => a - b);
     const notes = []; for (let i = 0; i < beams; i++) notes.push(base[i % base.length] + 12 * Math.floor(i / base.length));
-    if (n > lzCross && beams > 2 && t - lzBlipAt > .07) { lzBlipAt = t; lzBlip(notes, t); }   // a new crossing: quick short pad chord
+    // Phill (Dec 7): a very fast sweep across a diamond made an abrupt stab. The laser's shape changes wildly between frames then
+    // (ending on the diamond, then bouncing everywhere), so crossings jump and the beam pad restarts. While the aim whips fast:
+    // no crossing stabs and no new beam pad (one already sounding carries on). The diamond's own chord is untouched.
+    const aimV = Math.abs(aimAng - lzAim) / Math.max(1e-3, t - lzT), whip = aimV > 2.2;
+    if (whip) G.whipAt = t; const calm = t - (G.whipAt || -9) > .15;
+    if (n > lzCross && beams > 2 && t - lzBlipAt > .07 && calm) { lzBlipAt = t; lzBlip(notes, t); }   // a new crossing: quick short pad chord
     lzCross = n;
     // the bow: how fast the aim is moving while the beams cross, smoothed; the crossing point picks the band-pass (higher on screen = brighter)
     const cx = cannon().x, dt = Math.max(1e-3, t - lzT), speed = (Math.abs(aimAng - lzAim) + Math.abs(cx - lzX) / 300) / dt; lzAim = aimAng; lzX = cx; lzT = t;   // aiming or sliding the cannon both bow
     const multi = shapes.length >= 2; lzBow += (clamp(speed / 1.2, 0, 1) - lzBow) * Math.min(1, dt * 10); if (!n && !multi) lzBow = 0;
     // band-pass: where the beams cross (higher = brighter); with no crossing, the aim angle sweeps it
     const freq = lzAt ? 260 * Math.pow(2, 3.6 * clamp(1 - lzAt[1] / H, 0, 1)) : 260 * Math.pow(2, 3.6 * clamp((aimAng - AIM_MIN) / (AIM_MAX - AIM_MIN), 0, 1));
-    if (multi) { lzPadOn(notes, t, .7 + .5 * lzBow); lzPadMod(lzBow, freq, t); }      // Phill: shining on more than one shape = the chord sustains, moving the aim sweeps it
+    if (!calm && (!lzPad || lzPad.n !== notes.length)) { /* whipping: don't start or rebuild the beam pad */ }
+    else if (multi) { lzPadOn(notes, t, .7 + .5 * lzBow); lzPadMod(lzBow, freq, t); }      // Phill: shining on more than one shape = the chord sustains, moving the aim sweeps it
     else if (n > 0 && lzBow > .06) { lzPadOn(notes, t, 1.1 * lzBow); lzPadMod(lzBow, freq, t); }            // one shape: it only sings while you bow across
     else lzPadOff(t, n > 0 ? .12 : .05);   // the bow lifting lets the note ring off a touch
   }
