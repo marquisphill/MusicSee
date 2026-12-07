@@ -181,10 +181,12 @@ Phill asked for a blank project to build his own Stack Fall cascades. Pick a pie
 - **Foldable sliders (Phill, Dec 7):** on a wide, near-square screen (an unfolded foldable: width ≥ 600 px, aspect 0.72-1.45), two see-through sliders with handles sit just above the rail strip: the left one moves the cannon along the rail, the right one aims (left end = far left, right end = far right). Each is at most 27% of the width (max 280 px), about half a split keyboard. Touching the track jumps the handle there; the handles follow the cannon and aim when they change another way. The old strip/trackpad controls still work. In the toy, holding the aim handle fires.
 - **Soft crossing chords (Phill, Dec 7):** the laser-crossing sound is now a subtle chord that swells in (160 ms attack, mellow saws + triangle, a little reverb, ~1 s fade) instead of a stab, at most every 0.3 s. The sustained beam pad also swells in (0.12 s) and moves level smoothly.
 
-### Never long empty stretches (Dec 7)
-- `gGapFill` looks down the playfield for the biggest stretch with nothing to clear. If it is more than about a quarter of the field, a pattern pops in (with a sparkle) in the middle of that gap, at most 3/4 of the way down. It also runs while a black hole is on its way and while its group is up, and it retries higher or lower if the cluster is in the way.
+### Shapes only cascade, no empty stretches (Dec 7)
+- Nothing ever appears on screen: every shape, the first ones included, cascades in from above the top edge.
+- The next pattern queues up right behind the last one, out of sight above the screen. While there's little to clear in view, that hidden queue catches up quickly, so new shapes reach the top edge without a wait. They enter at the normal speed.
+- After the first 20 s, if there's little to clear and nothing is near the pitch-down zone, the whole cascade glides up to 2.2x faster, eased in and out (`G.catchK`).
+- Black holes no longer pause the shapes or wait for room. The cluster lines up at the back of the queue (`sweetSpawn`).
 - New pieces are never placed on top of an existing shape.
-- Live shape cap is 7 + 3 x difficulty.
 
 ### Ceiling bumper (Dec 7)
 - The top of the playfield is an invisible bumper at the bottom edge of the score bar (`CEIL`, measured from `#gbar`). Balls, the laser and the shot solver all bounce off it.

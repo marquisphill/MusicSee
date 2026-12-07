@@ -592,32 +592,18 @@
     return base + top - Rf;   // the formation's top edge
   }
   function gDirector(t) {   // a new formation once the last one has come fully in (plus a breath), and there's room
-    const live = G.stacks.filter((o) => !o.solid && !o.bh).length, cap = 7 + Math.round(gDiff() * 3);
+    const live = G.stacks.filter((o) => !o.solid && !o.bh).length, cap = (G.sparse ? 10 : 7) + Math.round(gDiff() * 3);
     const highest = Math.min(Infinity, ...G.stacks.map((o) => o.y - o.R));
-    if (live < cap && highest > 24 && t > G.spawnNext) { gFormation(); G.spawnNext = t + .8; }   // the next pattern follows as soon as the last one is in
-  }
-  // Phill (Dec 7): big empty gaps (after a black hole, or just between patterns) are boring. Look down the playfield for the
-  // biggest stretch with nothing to clear; if it's more than about a quarter of the screen, a pattern pops in right there.
-  // Runs even while a black hole is on its way: fills land in view, below where the hole comes in.
-  function gGapFill(t) {
-    const live = G.stacks.filter((o) => !o.solid && !o.bh).length, cap = 7 + Math.round(gDiff() * 3);
-    if (t > (G.gapNext || 0)) {
-      const top = 70, bot = H - stripH() - 90, ys = G.stacks.filter((o) => !o.solid && !o.bh && o.y > top - 60 && o.y < bot + 60).map((o) => o.y).sort((a, b) => a - b);
-      let gTop = ys.length ? Math.min(ys[0], top + (bot - top) * .5) : top, best = 0, at = 0;   // the band above the top shape only counts once it's half the field (new ones are already falling in there)
-      for (const y of [...ys, bot + 60]) { if (y - gTop > best) { best = y - gTop; at = y; } gTop = Math.max(gTop, y); }
-      if (best > (bot - top) * .27 && live < cap + 3) {   // centre the pattern in the gap; if most of it lands on something (a hole's cluster), try again a bit higher/lower
-        const mid = Math.min(top + (bot - top) * .75, at - 70, at - best * .5 + 120), n0 = G.stacks.length;
-        for (const dy of [0, -110, 110, -220]) { const n = G.stacks.length; gFormation(Math.min(bot, mid + dy)); if (G.stacks.length - n0 >= 3 || G.stacks.length - n >= 2) break; }
-        G.gapNext = t + 1.2;
-      }
-    }
+    // Phill (Dec 7): no waiting between patterns. The next one queues up right behind the last (still out of sight above the screen),
+    // so the cascade is one continuous stream.
+    if (live < cap && highest > (G.sparse ? -420 : -40) && t > G.spawnNext) { const Rf = Math.min(46, W * .115); gFormation(Math.min(-Rf - 20, highest - 70 - Rf)); G.spawnNext = t + .5; }
   }
   function gStart() {
     G.custom = false; $('gExit').textContent = '✕ Toy';
-    G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.shieldUntil = 0; G.shieldNext = 0; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.clearLog = []; G.t0 = now(); G.spawnNext = 0; G.gapNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; dronesStopAll(); lzPadOff(now()); $('gChord').textContent = GPROG[0].name;
+    G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.shieldUntil = 0; G.shieldNext = 0; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.clearLog = []; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; G.catchK = 1; dronesStopAll(); lzPadOff(now()); $('gChord').textContent = GPROG[0].name;
     T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true; $('toast').classList.remove('show');
     G.formNo = 0; G.lastForm = null; G.t0 = now();
-    const top1 = gFormation(H * .5); gFormation(top1 - 70 - Math.min(46, W * .115));   // the first two are already on screen
+    gFormation();   // Phill (Dec 7): shapes only ever cascade in from the top, the first ones too
     $('bar').hidden = true; $('gbar').hidden = false; ceilMeasure(); gHud(); toast('Land balls in the shapes. +5 for each one you clear. Don’t let one reach the bottom!');
   }
   function gExit() { gSoundOpen(false); dronesStopAll(); lzPadOff(now()); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
@@ -1033,7 +1019,10 @@
   function sweetRoom(sw) { const d = sw.design, rr = BH_RINGS ? RING_R[0] : BH_R + 2 * CL_R + 8, bot = Math.max(d.hole.y + rr, ...d.shapes.map((o) => o.y + o.R));
     return !G.stacks.some((s) => s.y - s.R < 30 && Math.abs(s.x - d.hole.x) < rr + s.R + 10); }   // it slides in from above, so only the top of its own column has to be clear
   function sweetSpawn(sw, t) {   // phase 2: the group arrives at the top, hole in view, then falls at normal speed
-    const d = sw.design, o0 = -(d.hole.y + (BH_RINGS ? RING_R[0] : BH_R + 2 * CL_R + 8) + 10);   // Phill (9:28 PM): black holes cascade in from above like everything else
+    const d = sw.design; let o0 = -(d.hole.y + (BH_RINGS ? RING_R[0] : BH_R + 2 * CL_R + 8) + 10);   // Phill (9:28 PM): black holes cascade in from above like everything else
+    // Phill (Dec 7): no empty stretch while a hole is coming. It lines up right behind the shapes already queued above the screen.
+    const rr = BH_RINGS ? RING_R[0] : BH_R + 2 * CL_R + 8, lowRel = Math.max(d.hole.y + rr, ...d.shapes.map((o) => o.y + o.R)), hiTop = Math.min(0, ...G.stacks.map((s) => s.y - s.R));
+    o0 = Math.min(o0, hiTop - 40 - lowRel);
     for (const o of d.shapes) { const st = makeStack({ col: '#6D3BF8', sound: G.sound, dir: 'up' }); Object.assign(st, o, { gx: true, y: o.y + o0, need: 0, got: 0, role: 0 }); gSetChord(st); st.group = sw; G.stacks.push(st); sw.members.push(st); }
     const h = makeHole(d.hole.x, d.hole.y + o0, Math.round(5 + 9 * gDiff() + Math.random() * 2)); h.group = sw; if (BH_RINGS) h.rings = RING_R.map((r, k) => ({ r, k, flash: -9, hue: Math.random() * 360 })); G.stacks.push(h); sw.members.push(h); sw.hole = h;
     sw.phase = 'group'; G.groupsDone++; G.melIdx = -1;   // each black hole starts its melody from the top
@@ -1045,7 +1034,8 @@
     sw.held = sw.onRail ? sw.held + fall / Math.max(1e-6, gFall()) : 0;
     if (sw.phase === 'zone') {   // Phill: the hole must come soon after the rainbow orb, so the orb waits until the hole's spot is clear
       // the hole lands on a chord change (that chord becomes the progression's last); the orb pops in ORB_LEAD before it
-      if (sw.holeAt == null && sweetRoom(sw)) { const dur = gChordDur(); let tc = G.ct0 + (Math.floor(Math.max(0, t - G.ct0) / dur) + 1) * dur; while (tc - t < ORB_LEAD) tc += dur; sw.holeAt = tc; }
+      if (sw.holeAt == null) {   // Phill (Dec 7): no waiting for room any more; the group joins the back of the cascade queue (sweetSpawn)
+        const dur = gChordDur(); let tc = G.ct0 + (Math.floor(Math.max(0, t - G.ct0) / dur) + 1) * dur; while (tc - t < ORB_LEAD) tc += dur; sw.holeAt = tc; }
       if (sw.holeAt != null && sw.orbAt == null && t >= sw.holeAt - ORB_LEAD) { sw.orbAt = t; orbSpawn(sw.design); }
       if (sw.holeAt != null && t >= sw.holeAt) sweetSpawn(sw, t);
       return; }
@@ -1281,13 +1271,32 @@
     schedule(); if (G.over) { sparksStep(dt, t); return; }
     G.frameNo = (G.frameNo || 0) + 1;
     gHarmony(t); gZone(dt, t); gMelt(dt); laserMusic(t); prismStep(dt, t);
-    const c = cannon(), fall = gFall() * dt;
+    // Phill (Dec 7): no empty stretches, and shapes only ever cascade. While there's little to clear in view and nothing is near the
+    // pitch-down zone, the whole cascade glides a little faster (eased, up to 2.2x) until the screen has enough again.
+    if (!G.custom) {
+      const fieldBot = H - stripH() - 90, clr = G.stacks.filter((o) => !o.solid && !o.bh), nView = clr.filter((o) => o.y > 60 && o.y < fieldBot).length;
+      const low = Math.max(-1e9, ...clr.map((o) => o.y + o.R)); G.sparse = nView < 4 + Math.round(2 * gDiff()); const want = G.sparse && t - G.t0 > 20 && low < Math.min(zoneTop() - 150, 70 + (fieldBot - 70) * .55) ? 2.2 : 1;   // never in the easy opening, never pushing shapes toward the zone   // sparse also lets a deeper queue build up out of sight
+      G.catchK = (G.catchK || 1) + (want - (G.catchK || 1)) * Math.min(1, dt * (want > 1 ? 1.2 : 3));
+    } else G.catchK = 1;
+    const c = cannon(), fall = gFall() * dt * G.catchK;
     // the cannon fires by itself
     fireAcc += dt * gFireRate();
     while (fireAcc >= 1) { fireAcc--; const sp = G.fast ? 0 : (Math.random() - .5) * .03, ax = aim.x * Math.cos(sp) - aim.y * Math.sin(sp), ay = aim.x * Math.sin(sp) + aim.y * Math.cos(sp);
       if (T.balls.length < 600) T.balls.push({ x: c.x + ax * 40, y: c.y + ay * 40, vx: ax * ballSpeed(), vy: ay * ballSpeed(), t0: t, fast: !!G.fast }); }
     // shapes cascade down; off the bottom = gone; touching the cannon = game over
     for (const st of G.stacks) st.y += fall;
+    // Phill (Dec 7): shapes only cascade in from the top, never pop in, but empty stretches are boring. So while there's little to
+    // clear in view, the shapes still waiting ABOVE the screen (out of sight) catch up quickly; they enter at the normal speed.
+    if (!G.custom) {
+      const fieldBot = H - stripH() - 90, inView = G.stacks.filter((o) => !o.solid && !o.bh && o.y > 0 && o.y < fieldBot);
+      const sparse = inView.length < 3 || !inView.some((o) => o.y < 70 + (fieldBot - 70) * .4);
+      const hidden = G.stacks.filter((o) => !o.group && o.y + o.R < 0);
+      const shown = G.stacks.filter((o) => !o.group ? o.y + o.R >= 0 : false), cluster = G.stacks.some((o) => o.group && o.y - o.R < 0);
+      if (sparse && hidden.length && !cluster) {   // the hidden queue moves as one block and stops 70 px behind whatever is entering
+        const lo = Math.max(...hidden.map((o) => o.y + o.R)), roof = Math.min(0, ...shown.map((o) => o.y - o.R - 70)), add = Math.min(fall * 7, roof - lo);
+        if (add > 0) for (const o of hidden) o.y += add;
+      }
+    }
     for (const b of T.balls) if (b.inside) b.y += fall;
     if (G.orb) { G.orb.y += fall; if (G.orb.y - ORB_R > H) G.orb = null; }
     shieldStep(t, fall);
@@ -1301,9 +1310,7 @@
     // keep new shapes coming from the top (held back while a sweet-spot group is still sliding in, so nothing lands in its paths)
     // Phill: black holes shouldn't arrive alone. Shapes keep coming while the hole is on its way; they only pause for the last
     // stretch before it lands (or if its spot stays busy too long), and start again right behind it.
-    const holdBack = G.sweet && G.sweet.phase === 'zone' && (G.sweet.holeAt != null || t - G.sweet.t0 > 4);
-    if (!holdBack && !G.custom) gDirector(t);
-    if (!G.custom) gGapFill(t);
+    if (!G.custom) gDirector(t);   // never paused now: black holes join the queue instead of waiting for room
     if (G.custom && !G.over && !G.stacks.some((s) => !s.solid || s.bh)) return gOver(t, true);   // the cascade is done
     if (Math.floor(t * 4) !== G.hudTick) { G.hudTick = Math.floor(t * 4); gHud(); }
     // balls: small sub-steps so they can't skip through thin walls (more when they're super fast)
@@ -1713,5 +1720,5 @@
     $('gExit').textContent = '✕ Build';
   }
   $('bPlay').onclick = () => bPlay();
-  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, gGapFill };
+  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector };
 })();
