@@ -408,7 +408,7 @@
   // DIFFICULTY (Phill: start easy and satisfying, get harder). 0 at the start, 1 after ~6 minutes (clears push it a little too).
   const gDiff = () => G.on ? clamp((now() - G.t0) / 360 + G.cleared / 150, 0, 1) : 0;
   const gFall = () => 17 * (1 + 1.2 * gDiff());                          // px per second
-  // Fire rate (Phill): a steady default; every 3 cleared stacks = 10 s boost; clearing a sweet spot = 10 s of an even faster boost
+  // Fire rate (Phill): a steady default; every 5 cleared stacks (Phill, Dec 6) = 10 s boost; clearing a sweet spot = 10 s of an even faster boost
   const G_RATE = 1.5, G_BOOST = 6, G_SWEET_BOOST = 10, BOOST_SEC = 10;
   const gFireRate = () => G.on && now() < G.boostUntil ? G.boostRate : G_RATE;
   function gBoost(rate) { const t = now(); G.boostRate = Math.max(rate, t < G.boostUntil ? G.boostRate : 0); G.boostUntil = t + BOOST_SEC; gHud(); }
@@ -466,10 +466,11 @@
     Object.assign(st, { gx: true, x, y, R, shape, n, verts: geo.v, segs: geo.segs, doorSeg: ds, doorN: geo.doorN, dc: [(ds[0][0] + ds[1][0]) / 2, (ds[0][1] + ds[1][1]) / 2], need, got: 0, role }); gSetChord(st); gCount++; st.next = 0;
     return st;
   }
+  const EDGE_GAP = 30;   // Phill: keep shapes a little way in from the screen edges
   function gSpawn(y) {
     const need = gNeed(), R = gR(need);
     let x = 0, ok = false;
-    for (let tries = 0; tries < 14 && !ok; tries++) { x = R + 10 + Math.random() * Math.max(1, W - 2 * R - 20); ok = G.stacks.every((o) => Math.hypot(o.x - x, o.y - y) > o.R + R + 70); }
+    for (let tries = 0; tries < 14 && !ok; tries++) { x = R + EDGE_GAP + Math.random() * Math.max(1, W - 2 * R - 2 * EDGE_GAP); ok = G.stacks.every((o) => Math.hypot(o.x - x, o.y - y) > o.R + R + 70); }
     if (!ok) return false;
     const [shape, n] = SHAPES[gCount % SHAPES.length], roll = Math.random(), count = (f) => G.stacks.filter(f).length;
     if (G.cleared >= 2 && roll < .13 && !count((o) => o.prism && !o.blue)) { G.stacks.push(makePrism(x, y)); return true; }                // a little rare, not super rare
@@ -568,7 +569,7 @@
     const mirror = Math.random() < .5, flip = { left: 'right', right: 'left' }, Rf = Math.min(46, W * .115);
     const pcs = FORM[pick](d), top = Math.min(...pcs.map((q) => q.y)), base = baseY != null ? baseY : -Rf - 20;
     for (const q of pcs) {
-      const x = clamp((mirror ? 1 - q.x : q.x) * W, Rf + 6, W - Rf - 6), f = mirror ? (typeof q.f === 'number' ? Math.PI - q.f : flip[q.f] || q.f) : q.f;
+      const x = clamp((mirror ? 1 - q.x : q.x) * W, Rf + EDGE_GAP, W - Rf - EDGE_GAP), f = mirror ? (typeof q.f === 'number' ? Math.PI - q.f : flip[q.f] || q.f) : q.f;
       // Phill: early shapes cleared before they were even fully in view, so the first minutes need a few more balls (+3, fading out by d = .4)
       const need = (q.need || Math.max(2, Math.round(2 + d * 7 + (Math.random() - .5) * 2))) + Math.round(3 * Math.max(0, 1 - d / .4));
       G.stacks.push(gPiece(x, base + q.y, q.k, f || 'down', need, Rf));
@@ -688,7 +689,7 @@
   }
   function gEnter(s, b, t) {
     if (s.bh) bhMelody(t);
-    s.got++; G.landed++; b.inside = s; b.tin = t; b.note = -1;
+    s.got += b.fast ? 2 : 1; G.landed++;   // Phill: a rainbow ball counts as 2 b.inside = s; b.tin = t; b.note = -1;
     s.flash = t; burst(b.x, b.y, s.col, t, 4); gHud();
     if (s.got >= s.need) gClear(s, t);
   }
@@ -700,7 +701,7 @@
     G.stacks = G.stacks.filter((x) => x !== s); s.cleared = true;
     if (s.bh) holeCleared(s, t);
     if (s.group) sweetCheck(s.group, t);
-    if (G.cleared % 3 === 0) gBoost(G_BOOST);
+    if (G.cleared % 5 === 0) gBoost(G_BOOST);   // Phill: fast fire every 5 clears
     gHud();
   }
 
