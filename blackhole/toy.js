@@ -729,7 +729,8 @@
     for (const pair of d.oscs) for (const o of pair) o.stop(t + .4);
   }
   // ---------- laser crossings (Phill, Dec 6) ----------
-  // When the laser's bounces cross over each other: a quick, short chord of the last shape the laser touched (the current chord if none).
+  // When the laser's bounces cross over each other: a quick, short pad chord. Notes come from the last shape the laser touched (the current
+  // chord if none), one per beam in view, climbing; past the chord's top it starts again from the root an octave up. Always the pad synth.
   // While it crosses AND touches two shapes: a pad of both shapes' chord tones together, gated by a fast triangle tremolo + low-pass
   // (8th notes on the BPM clock) so it goes woof-woof. It's only on while the beams cross: a flick through gives a blip, holding gives the pulse.
   let lzCross = 0, lzBlipAt = 0, lzPad = null;
@@ -748,16 +749,24 @@
     const oscs = notes.flatMap((m) => [-7, 7].map((dt) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); return o; }));
     lzPad = { key: notes.join(), out, oscs: [...oscs, lfo] };
   }
+  const inView = (a, b) => !((a[0] < 0 && b[0] < 0) || (a[0] > W && b[0] > W) || (a[1] < 0 && b[1] < 0) || (a[1] > H && b[1] > H));
+  function lzBlip(notes, t) {   // always a pad (Phill), never the player's ball sound: a quick, short-decay pluck of the pad synth
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(2200, t); lp.frequency.exponentialRampToValueAtTime(500, t + .25); lp.Q.value = 1; lp.connect(out); out.connect(master);
+    const pk = .14 / Math.sqrt(notes.length); out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(pk, t + .006); out.gain.exponentialRampToValueAtTime(.0005, t + .28);
+    for (const m of notes) for (const dt of [-7, 7]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); o.stop(t + .32); }
+  }
   function lzPadOff(t) { const p = lzPad; if (!p) return; lzPad = null; p.out.gain.cancelScheduledValues(t); p.out.gain.setTargetAtTime(0, t, .03); for (const o of p.oscs) o.stop(t + .3); }
   function laserMusic(t) {
     if (!ctx || T.muted || G.over || G.paused) { lzPadOff(t); lzCross = 0; return; }
     const { pts, touched } = sightPath(), n = laserCrossings(pts);
     const shapes = []; for (let i = touched.length - 1; i >= 0 && shapes.length < 2; i--) if (!shapes.includes(touched[i])) shapes.push(touched[i]);
-    if (n > lzCross && t - lzBlipAt > .07) { lzBlipAt = t;   // a new crossing: quick short chord
-      const notes = shapes.length ? shapes[0].notes : gVoice(GPROG[Math.max(0, G.chord)], 1), snd = shapes.length ? shapes[0].sound : G.sound;
-      relMul = .25; notes.forEach((m, i) => voice(snd, m, t + .005 + i * .012, .09)); relMul = 1; }
+    // Phill: one note per beam in view, climbing the chord; past its top, start again from the root an octave up
+    const beams = pts.filter((p, i) => i < pts.length - 1 && inView(p, pts[i + 1])).length || 1;
+    const base = shapes.length >= 2 ? [...new Set([...shapes[0].notes, ...shapes[1].notes])].sort((a, b) => a - b) : shapes.length ? [...shapes[0].notes].sort((a, b) => a - b) : gVoice(GPROG[Math.max(0, G.chord)], 1);
+    const notes = []; for (let i = 0; i < beams; i++) notes.push(base[i % base.length] + 12 * Math.floor(i / base.length));
+    if (n > lzCross && t - lzBlipAt > .07) { lzBlipAt = t; lzBlip(notes, t); }   // a new crossing: quick short pad chord
     lzCross = n;
-    if (n > 0 && shapes.length >= 2) lzPadOn([...new Set([...shapes[0].notes, ...shapes[1].notes])].sort((a, b) => a - b), t); else lzPadOff(t);
+    if (n > 0 && shapes.length >= 2) lzPadOn(notes, t); else lzPadOff(t);
   }
   const droned = new Set();
   function dronesStopAll() { for (const s of droned) droneStop(s); droned.clear(); }
