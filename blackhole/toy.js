@@ -791,7 +791,9 @@
   // lzPadMod moves the band-pass to where the beams cross and leans on it the faster the player moves (like bow speed on a string).
   function lzPadOn(notes, t, level) {
     const lv = (level == null ? 1 : level) * .12 / Math.sqrt(notes.length);
-    if (lzPad && lzPad.key === notes.join()) { lzPad.out.gain.cancelScheduledValues(t); lzPad.out.gain.setTargetAtTime(lv, t, .03); return; }
+    if (lzPad && lzPad.n === notes.length) { lzPad.out.gain.cancelScheduledValues(t); lzPad.out.gain.setTargetAtTime(lv, t, .03);
+      if (lzPad.key !== notes.join()) { lzPad.key = notes.join(); notes.forEach((m, i) => { for (let k = 0; k < 3; k++) lzPad.oscs[i * 3 + k].frequency.setTargetAtTime(hz(m), t, .03); }); }
+      return; }
     lzPadOff(t);
     const out = ctx.createGain(), trem = ctx.createGain(), lp = ctx.createBiquadFilter(), lfo = ctx.createOscillator(), lfoG = ctx.createGain(), lfoF = ctx.createGain();
     const dry = ctx.createGain(), bp = ctx.createBiquadFilter(), bpG = ctx.createGain();
@@ -803,7 +805,7 @@
     lfo.connect(lfoG); lfoG.connect(trem.gain); lfo.connect(lfoF); lfoF.connect(lp.frequency); lfo.start(t);
     out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(lv, t, .02);
     const oscs = notes.flatMap((m) => [-12, 0, 12].map((dt) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); return o; }));
-    lzPad = { key: notes.join(), out, oscs: [...oscs, lfo], bp, bpG, dry, trem, lfoG };
+    lzPad = { key: notes.join(), n: notes.length, out, oscs: [...oscs, lfo], bp, bpG, dry, trem, lfoG };
   }
   function lzPadMod(bow, freq, t) {   // bow 0..1 = how fast the beams are sliding over each other; freq = where they cross
     const p = lzPad; if (!p) return;
@@ -839,9 +841,10 @@
     lzCross = n;
     // the bow: how fast the aim is moving while the beams cross, smoothed; the crossing point picks the band-pass (higher on screen = brighter)
     const cx = cannon().x, dt = Math.max(1e-3, t - lzT), speed = (Math.abs(aimAng - lzAim) + Math.abs(cx - lzX) / 300) / dt; lzAim = aimAng; lzX = cx; lzT = t;   // aiming or sliding the cannon both bow
-    lzBow += (clamp(speed / 1.2, 0, 1) - lzBow) * Math.min(1, dt * 10); if (!n) lzBow = 0;
-    const freq = lzAt ? 260 * Math.pow(2, 3.6 * clamp(1 - lzAt[1] / H, 0, 1)) : 900;
-    if (n > 0 && shapes.length >= 2) { lzPadOn(notes, t, .7 + .5 * lzBow); lzPadMod(lzBow, freq, t); }      // two shapes: the saw holds, bowing leans on it
+    const multi = shapes.length >= 2; lzBow += (clamp(speed / 1.2, 0, 1) - lzBow) * Math.min(1, dt * 10); if (!n && !multi) lzBow = 0;
+    // band-pass: where the beams cross (higher = brighter); with no crossing, the aim angle sweeps it
+    const freq = lzAt ? 260 * Math.pow(2, 3.6 * clamp(1 - lzAt[1] / H, 0, 1)) : 260 * Math.pow(2, 3.6 * clamp((aimAng - AIM_MIN) / (AIM_MAX - AIM_MIN), 0, 1));
+    if (multi) { lzPadOn(notes, t, .7 + .5 * lzBow); lzPadMod(lzBow, freq, t); }      // Phill: shining on more than one shape = the chord sustains, moving the aim sweeps it
     else if (n > 0 && lzBow > .06) { lzPadOn(notes, t, 1.1 * lzBow); lzPadMod(lzBow, freq, t); }            // one shape: it only sings while you bow across
     else lzPadOff(t, n > 0 ? .12 : .05);   // the bow lifting lets the note ring off a touch
   }
