@@ -237,7 +237,7 @@
   // Phill (Dec 6): aim like a laptop trackpad. Touching above the strip no longer snaps the barrel to the thumb;
   // sliding the aim thumb sideways turns the barrel from where it is, with mouse-style acceleration, so a small thumb move
   // can swing it far. Slow moves stay fine for precise aiming. The rail slide is unchanged.
-  const AIM_PAD = true, AIM_SLOW = .0055, AIM_FAST = .024, AIM_ACCEL_PX = 22;   // radians per pixel at slow / fast thumb speed
+  const AIM_PAD = true, AIM_SLOW = .0042, AIM_FAST = .021, AIM_ACCEL_PX = 26;   // radians per pixel at slow / fast thumb speed
   function padAim(p, x) {   // p = the aim thumb, x = its new screen x
     if (p.ax == null) { p.ax = x; return; }
     const dx = x - p.ax; p.ax = x; if (!dx) return;
@@ -679,8 +679,8 @@
     for (const rg of s.rings) { const fl = Math.max(0, 1 - (t - rg.flash) / .3), n = 18, spin = t * (rg.k % 2 ? -.7 : .9) * (1 + rg.k * .3);
       g.lineWidth = 2.5 + 3 * fl;
       for (let q = 0; q < n; q++) { const a = spin + q * 2 * Math.PI / n, col = `hsl(${(rg.hue + q * 360 / n) % 360},100%,${62 + 18 * fl}%)`;
-        g.strokeStyle = col; g.shadowColor = col; g.shadowBlur = 10 + 16 * fl; g.globalAlpha = .55 + .45 * fl;
-        g.beginPath(); g.arc(s.x, s.y, rg.r + 3 * fl, a, a + 2 * Math.PI / n * .78); g.stroke(); } }
+        g.strokeStyle = col; g.globalAlpha = .55 + .45 * fl;
+        g.beginPath(); g.arc(s.x, s.y, rg.r + 3 * fl, a, a + 2 * Math.PI / n * .78); glow2(); } }
     g.restore();
   }
   function bhResolve(t) {   // the melody's ending: lands on the home chord's root with its 3rd, ringing out in the reverb
@@ -706,7 +706,7 @@
   function gClear(s, t) {
     G.cleared++; G.score += 5; G.clearLog.push(Math.max(0, G.chord)); G.zone = Math.max(ZONE_MIN, G.zone - ZONE_CLEAR);
     // flourish: the whole chord, quickly, upward
-    if (!T.muted) { relMul = susRel(); s.notes.forEach((m, i) => voice(s.sound, m + 12 - gBend(s), t + .02 + i * .05, susLen())); relMul = 1; }
+    if (!T.muted && t - (G.flourishAt || -9) > .25) { G.flourishAt = t; relMul = susRel(); s.notes.forEach((m, i) => voice(s.sound, m + 12 - gBend(s), t + .02 + i * .05, susLen())); relMul = 1; }   // one flourish at a time (several clearing together made a loud stab)
     burst(s.x, s.y, s.col, t, 40); for (const b of T.balls) if (b.inside === s) { b.inside = null; b.note = -1; b.t0 = t - BALL_LIFE + .4; }
     G.stacks = G.stacks.filter((x) => x !== s); s.cleared = true;
     if (s.bh) holeCleared(s, t);
@@ -818,7 +818,7 @@
   }
   // the prism's chord: big detuned saws, wide voicing of the current chord, lots of reverb; glides when the chord changes
   const hold = (prm, t) => { if (prm.cancelAndHoldAtTime) prm.cancelAndHoldAtTime(t); else { const v = prm.value; prm.cancelScheduledValues(t); prm.setValueAtTime(v, t); } };   // no jump when a chord lets go
-  let prPad = null; const PR_GAIN = .018, BLUE_GAIN = .022;
+  let prPad = null; const PR_GAIN = .018, BLUE_GAIN = .04;
   function prismNotes() { const ch = GPROG[Math.max(0, G.chord)], r = 48 + ch.root - (ch.root > 6 ? 12 : 0); return [r, r + 7, r + 12, r + 12 + ch.iv[1], r + 12 + ch.iv[3], r + 24 + ch.iv[2]]; }
   function prismPadStep(on, t) {
     if (!ctx || T.muted || G.paused) on = false;
@@ -845,9 +845,11 @@
       // Phill (9:37 PM): soothing but brighter than the clear prism, nuanced in-key chords, gentle vibrato, lots of reverb
       const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain(), vib = ctx.createOscillator(), vg = ctx.createGain();
       lp.type = 'lowpass'; lp.frequency.value = 4200; lp.Q.value = .4; lfo.frequency.value = .25; lg.gain.value = 900; lfo.connect(lg); lg.connect(lp.frequency); lfo.start(t);
-      vib.frequency.value = 5.2; vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(12, t + 1.2); vib.connect(vg); vib.start(t);   // vibrato eases in, +-12 cents
+      vib.frequency.value = 5.2; vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(20, t + .8); vib.connect(vg); vib.start(t);   // vibrato eases in, +-12 cents
       lp.connect(out); out.connect(master); wet.gain.value = 1.4; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
-      out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(BLUE_GAIN, t, .5);   // swells in
+      out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(BLUE_GAIN, t, .35);   // swells in
+      // Phill: tremolo you can hear: the level pulses at the vibrato's rate (about 35% deep)
+      const trem = ctx.createGain(), tg = ctx.createGain(); trem.gain.value = .75; tg.gain.value = .25; vib.connect(tg); tg.connect(trem.gain); lp.disconnect(); lp.connect(trem); trem.connect(out);
       const oscs = []; notes.forEach((m, i) => { for (const [mul, type, det, g0] of [[1, 'sawtooth', -10, .45], [1, 'sawtooth', 10, .45], [1, 'triangle', 0, .6], [2, 'sine', 4, .25]]) {
         const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.detune.value = det; vg.connect(o.detune); o.frequency.value = hz(m) * mul; og.gain.value = g0 / (1 + i * .15); o.connect(og); og.connect(lp); o.start(t); oscs.push({ o, i, mul }); } });
       lfo.vib = vib;
@@ -945,7 +947,7 @@
     const o = G.orb; if (!o) return; const pop = Math.min(1, (t - o.t0) / .35), r = ORB_R * (.6 + .4 * pop) * (1 + .06 * Math.sin(t * 9));
     g.save(); g.globalCompositeOperation = 'lighter'; g.lineWidth = 3.5; g.lineCap = 'round';
     for (let k = 0; k < 12; k++) { const a = t * 3 + k * Math.PI / 6, col = `hsl(${(k * 30 + t * 240) % 360},100%,62%)`;
-      g.strokeStyle = col; g.shadowColor = col; g.shadowBlur = 14; g.beginPath(); g.arc(o.x, o.y, r, a, a + Math.PI / 6 + .02); g.stroke(); }
+      g.strokeStyle = col; g.beginPath(); g.arc(o.x, o.y, r, a, a + Math.PI / 6 + .02); glow2(); }
     g.shadowBlur = 0; const cg = g.createRadialGradient(o.x, o.y, 0, o.x, o.y, r * .8); cg.addColorStop(0, 'rgba(255,255,255,.95)'); cg.addColorStop(1, `hsla(${(t * 240) % 360},100%,65%,.15)`);
     g.fillStyle = cg; g.beginPath(); g.arc(o.x, o.y, r * .8, 0, 7); g.fill(); g.restore();
   }
@@ -1110,11 +1112,11 @@
     let q = 0; for (const [P, Q] of s.segs) for (let j = 0; j < 4; j++, q++) {
       const u0 = j / 4, u1 = (j + 1) / 4, col = `hsl(${(q * 30 - t * 260) % 360 + 360},100%,${60 + 12 * k}%)`;
       const A = [P[0] + (Q[0] - P[0]) * u0, P[1] + (Q[1] - P[1]) * u0], B = [P[0] + (Q[0] - P[0]) * u1, P[1] + (Q[1] - P[1]) * u1];
-      g.strokeStyle = col; g.shadowColor = col; g.shadowBlur = 16 + 18 * k; g.globalAlpha = on * (.75 + .25 * Math.sin(t * 10 + q));
-      g.beginPath(); meltLine(s, A, B, t, a0, true); g.stroke(); }
+      g.strokeStyle = col; g.globalAlpha = on * (.75 + .25 * Math.sin(t * 10 + q));
+      g.beginPath(); meltLine(s, A, B, t, a0, true); glow2(); }
     g.restore();
     g.save(); g.lineWidth = 4; g.lineCap = 'round';
-    for (let i = 0; i < 24 * k; i++) { const a0 = -Math.PI / 2 + i * Math.PI / 12, col = RAINBOW[i % 6]; g.strokeStyle = col; g.shadowColor = col; g.shadowBlur = 10; g.beginPath(); g.arc(s.x, s.y, r, a0, a0 + Math.PI / 12 + .01); g.stroke(); }
+    for (let i = 0; i < 24 * k; i++) { const a0 = -Math.PI / 2 + i * Math.PI / 12, col = RAINBOW[i % 6]; g.strokeStyle = col; g.beginPath(); g.arc(s.x, s.y, r, a0, a0 + Math.PI / 12 + .01); glow2(); }
     g.restore();
   }
   function drawBumper(s, t) {
@@ -1202,6 +1204,9 @@
     const beams = pts.filter((p, i) => i < pts.length - 1 && inView(p, pts[i + 1])).length || 1;
     // Phill's stab rules: nothing unless the laser bounces off a shape; a stab only with more than two beams
     if (!shapes.length) { lzCross = n; lzPadOff(t); return; }
+    // Phill: an abrupt stab sometimes fired at the diamonds. When the beam flickers on a diamond's edge the laser jumps between
+    // ending there and bouncing on, so the crossing count jumps and a stab fires. No beam stabs/pads near a lit diamond.
+    if (t - (G.prOnAt || -9) < .8) { lzCross = n; lzPadOff(t); return; }
     const base = shapes.length >= 2 ? [...new Set([...shapes[0].notes, ...shapes[1].notes])].sort((a, b) => a - b) : [...shapes[0].notes].sort((a, b) => a - b);
     const notes = []; for (let i = 0; i < beams; i++) notes.push(base[i % base.length] + 12 * Math.floor(i / base.length));
     if (n > lzCross && beams > 2 && t - lzBlipAt > .07) { lzBlipAt = t; lzBlip(notes, t); }   // a new crossing: quick short pad chord
@@ -1377,11 +1382,21 @@
   }
 
   // ---------- draw ----------
-  function glowDot(x, y, r, col, a) {
-    const gr = g.createRadialGradient(x, y, 0, x, y, r * 3); gr.addColorStop(0, rgba(col, a)); gr.addColorStop(.35, rgba(col, a * .35)); gr.addColorStop(1, rgba(col, 0));
-    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r * 3, 0, 7); g.fill();
-    g.fillStyle = rgba('#FFF4EA', a); g.beginPath(); g.arc(x, y, r * .55, 0, 7); g.fill();
+  // PERFORMANCE (Phill: lag with lots of balls): glows are pre-drawn once per colour/size and stamped, instead of building a
+  // radial gradient for every ball every frame; neon strokes use a cheap two-pass glow instead of shadowBlur.
+  const glowCache = new Map();
+  function glowSprite(col, r) {
+    const key = col + r + DPR; let c = glowCache.get(key); if (c) return c;
+    const R = Math.ceil(r * 3), sz = R * 2; c = document.createElement('canvas'); c.width = c.height = Math.ceil(sz * DPR); const q = c.getContext('2d'); q.scale(DPR, DPR);
+    const gr = q.createRadialGradient(R, R, 0, R, R, r * 3); gr.addColorStop(0, rgba(col, 1)); gr.addColorStop(.35, rgba(col, .35)); gr.addColorStop(1, rgba(col, 0));
+    q.fillStyle = gr; q.beginPath(); q.arc(R, R, r * 3, 0, 7); q.fill(); q.fillStyle = '#FFF4EA'; q.beginPath(); q.arc(R, R, r * .55, 0, 7); q.fill();
+    c.R = R; if (glowCache.size > 300) glowCache.clear(); glowCache.set(key, c); return c;
   }
+  function glowDot(x, y, r, col, a) {
+    if (!(a > 0)) return; const c = glowSprite(col, Math.round(r * 2) / 2), ga = g.globalAlpha; g.globalAlpha = Math.min(1, a);
+    g.drawImage(c, x - c.R, y - c.R, c.R * 2, c.R * 2); g.globalAlpha = ga;
+  }
+  function glow2() { const lw = g.lineWidth, a = g.globalAlpha; g.lineWidth = lw * 3.2; g.globalAlpha = a * .22; g.stroke(); g.lineWidth = lw; g.globalAlpha = a; g.stroke(); }
   function rrect(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
   function draw(t) {
     g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'source-over';
