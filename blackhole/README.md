@@ -190,3 +190,7 @@ Phill asked for a blank project to build his own Stack Fall cascades. Pick a pie
 
 ### Ceiling bumper (Dec 7)
 - The very top edge of the screen is an invisible bumper (`CEIL() = 0`). Balls, the laser and the shot solver all bounce exactly there, and the laser draws its bounce on that edge.
+
+### Black hole suction (Dec 7)
+- A ball that gets into the cluster's gap (the gap's mouth, `SUCK_MOUTH`) or anywhere inside the ring (`SUCK_IN`) is sucked in: it homes straight into the black hole. Balls near the cluster but outside the gap are not affected.
+- The laser and the shot solver treat anything that reaches inside the ring as a hit, so the laser turns gold as soon as it goes into the gap.

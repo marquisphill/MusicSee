@@ -871,7 +871,7 @@
     return { segs, doors }; }
   function traceShot(a, c, f, { segs, doors }, hole, rec, maxB) {   // maxB: bounces allowed before it's gone (rainbow balls: 2)
     let px = c.x + Math.cos(a) * 40, py = c.y + Math.sin(a) * 40, wy = py, vx = Math.cos(a) * ballSpeed(), vy = Math.sin(a) * ballSpeed(), tt = 0, first = null;
-    const hr = hole ? hole.R * .85 : 0; if (rec) rec.pts.push([px, py]);
+    const hr = hole ? (hole.gapA != null ? SUCK_IN : hole.R * .85) : 0;   // a hole in its cluster catches anything that gets inside the ring (suction) if (rec) rec.pts.push([px, py]);
     for (let k = 0; k < (rec ? (G.fast ? 3 : LASER_BOUNCES + 1) : 9); k++) {   // Phill: up to 30 bounces, fading (rainbow balls: their 2)
       const rx = vx, ry = vy - f, rs = Math.hypot(rx, ry), dx = rx / rs, dy = ry / rs;
       let best = Infinity, kind = null, seg = null;
@@ -973,7 +973,7 @@
   }
   // THE CLUSTER (Phill, Dec 6): the black hole sits inside a ring of solid shapes with only ONE way through (the gap).
   // The gap faces up or up-sideways (Phill: harder), so the only way in is a tricky bank off the ceiling.
-  const CL_R = 30, CL_GAP = 52;
+  const CL_R = 30, CL_GAP = 52, SUCK_IN = BH_R + CL_R + 8 - CL_R * .2, SUCK_MOUTH = BH_R + 2 * CL_R + 14;   // suction: anywhere inside the ring, or in the gap's mouth
   function clusterRing(hx, hy) {
     const d = gDiff(), rr = BH_R + CL_R + 8, ga = (CL_GAP + 22 * (1 - d)) / rr + .55, side = Math.random() < .5;   // early holes: a wider gap
     const up = .45 + Math.random() * (Math.PI / 2 - .45) * (.35 + .65 * d), gapA = side ? -up : -Math.PI + up;   // gap on the top or upper sides; early ones lean sideways (easier)
@@ -1005,7 +1005,7 @@
       if (open(0) > .12 || open(130) > .12 || open(260) > .12) continue;
       if (!solveShots(c, shapes, hole, gFall() / ORB_SPEED * 1.0, 2).length) continue;
       { const L = shapes.map((o) => Object.assign({}, o, { y: o.y + 130 })); if (!solveShots(c, L, Object.assign({}, hole, { y: hole.y + 130 }), gFall() / ORB_SPEED, 2).length) continue; }   // and still once it has fallen a bit   // a real line in with at most 2 bounces (rainbow balls get 2)
-      return { cx, hole, shapes };
+      return { cx, hole, shapes, gapA: ring.gapA, ga: ring.ga };
     }
     return null;
   }
@@ -1022,7 +1022,7 @@
     const rr = BH_RINGS ? RING_R[0] : BH_R + 2 * CL_R + 8, lowRel = Math.max(d.hole.y + rr, ...d.shapes.map((o) => o.y + o.R)), hiTop = Math.min(0, ...G.stacks.map((s) => s.y - s.R));
     o0 = Math.min(o0, hiTop - 40 - lowRel);
     for (const o of d.shapes) { const st = makeStack({ col: '#6D3BF8', sound: G.sound, dir: 'up' }); Object.assign(st, o, { gx: true, y: o.y + o0, need: 0, got: 0, role: 0 }); gSetChord(st); st.group = sw; G.stacks.push(st); sw.members.push(st); }
-    const h = makeHole(d.hole.x, d.hole.y + o0, Math.round(5 + 9 * gDiff() + Math.random() * 2)); h.group = sw; if (BH_RINGS) h.rings = RING_R.map((r, k) => ({ r, k, flash: -9, hue: Math.random() * 360 })); G.stacks.push(h); sw.members.push(h); sw.hole = h;
+    const h = makeHole(d.hole.x, d.hole.y + o0, Math.round(5 + 9 * gDiff() + Math.random() * 2)); h.group = sw; h.gapA = d.gapA; h.ga = d.ga; if (BH_RINGS) h.rings = RING_R.map((r, k) => ({ r, k, flash: -9, hue: Math.random() * 360 })); G.stacks.push(h); sw.members.push(h); sw.hole = h;
     sw.phase = 'group'; G.groupsDone++; G.melIdx = -1;   // each black hole starts its melody from the top
   }
   function sweetStep(fall, t) {
@@ -1312,6 +1312,7 @@
     if (G.custom && !G.over && !G.stacks.some((s) => !s.solid || s.bh)) return gOver(t, true);   // the cascade is done
     if (Math.floor(t * 4) !== G.hudTick) { G.hudTick = Math.floor(t * 4); gHud(); }
     // balls: small sub-steps so they can't skip through thin walls (more when they're super fast)
+    const suckHole = G.stacks.find((o) => o.bh && o.gapA != null) || null;
     for (let i = T.balls.length - 1; i >= 0; i--) {
       const b = T.balls[i], sub = b.fast ? 6 : 3;
       for (let k = 0; k < sub; k++) {
@@ -1331,6 +1332,11 @@
           if (!inPoly(st, b.x, b.y)) { b.inside = null; b.out = st; b.tout = t; b.t0 = t; b.note = -1; }   // escaped: it flies on and can land somewhere else
           continue; }
         ringCross(b, t);
+        // Phill (Dec 7): a ball that gets into the cluster's gap is sucked into the black hole (it homes straight in)
+        if (suckHole && !b.inside) { const dx = suckHole.x - b.x, dy = suckHole.y - b.y, dist = Math.hypot(dx, dy);
+          if (!b.sucked && dist < SUCK_MOUTH) { const da = Math.abs(Math.atan2(Math.sin(Math.atan2(-dy, -dx) - suckHole.gapA), Math.cos(Math.atan2(-dy, -dx) - suckHole.gapA)));
+            if (dist < SUCK_IN || da < suckHole.ga / 2 + .08) b.sucked = suckHole; }
+          if (b.sucked === suckHole && dist > 1) { const sp = Math.max(Math.hypot(b.vx, b.vy), ballSpeed()); b.vx = dx / dist * sp; b.vy = dy / dist * sp; } }
         for (const st of G.stacks) { if (Math.abs(b.x - st.x) > st.R + 8 || Math.abs(b.y - st.y) > st.R + 8) continue;
           let hit = false; for (const [P, Q] of st.segs) hit = bounceSeg(b, st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]) || hit;
           if (hit) { b.banked = true; if (fastBounce(b, t)) break; }
