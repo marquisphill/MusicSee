@@ -174,9 +174,7 @@
   let railX = .5; try { railX = +(localStorage.getItem('bhd.toy.rail') || .5); } catch (e) {}
   // Phill (Dec 7): the top of the screen is an invisible bumper. It used to sit behind the score bar, so balls vanished under the
   // bar before bouncing; now the bounce line is the bar's lower edge, nothing drawn. (Seen from the falling shapes it rises.)
-  let ceilPx = 44; const ceilMeasure = () => { const h = $('gbar').offsetHeight; if (h) ceilPx = Math.max(4, h - 2); };
-  const CEIL = () => G.on ? ceilPx : 4;
-  addEventListener('resize', () => setTimeout(ceilMeasure, 50));
+  const CEIL = () => 0;   // Phill (Dec 7): balls and the laser bounce exactly at the top edge of the screen (invisible)
   const RAIL_PAD = 40, cannon = () => ({ x: clamp(railX * W, RAIL_PAD, W - RAIL_PAD), y: H - 46 });
   // each stack is a box with a door in one wall. "auto" puts the door on the wall that faces the cannon.
   function doorSide(s) {
@@ -604,7 +602,7 @@
     T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true; $('toast').classList.remove('show');
     G.formNo = 0; G.lastForm = null; G.t0 = now();
     gFormation();   // Phill (Dec 7): shapes only ever cascade in from the top, the first ones too
-    $('bar').hidden = true; $('gbar').hidden = false; ceilMeasure(); gHud(); toast('Land balls in the shapes. +5 for each one you clear. Don’t let one reach the bottom!');
+    $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in the shapes. +5 for each one you clear. Don’t let one reach the bottom!');
   }
   function gExit() { gSoundOpen(false); dronesStopAll(); lzPadOff(now()); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
   function gOver(t, done) {
@@ -886,7 +884,7 @@
       if (!kind || tt + best > BALL_LIFE - .3) { if (rec) { const tl = Math.max(0, BALL_LIFE - .3 - tt); rec.pts.push([px + rx * tl, py + ry * tl]); } return null; }
       px += rx * best; py += ry * best; wy += vy * best; tt += best;
       if (rec) { let qx = px, qy = py;   // draw the bounce ON the wall (the ball's centre turns BALL_R away from it)
-        if (kind === 'seg') { qx -= seg[4] * BALL_R; qy -= seg[5] * BALL_R; } else if (kind === 'side') qx += vx < 0 ? -BALL_R : BALL_R; else if (kind === 'top') qy += vy < 0 ? -BALL_R : BALL_R;
+        if (kind === 'seg') { qx -= seg[4] * BALL_R; qy -= seg[5] * BALL_R; } else if (kind === 'side') qx += vx < 0 ? -BALL_R : BALL_R; else if (kind === 'top') qy = vy < 0 ? CEIL() : qy + BALL_R;   // Phill (Dec 7): the ceiling bounce is drawn exactly on the screen's top edge
         rec.pts.push([qx, qy]); }
       if (kind === 'hole') { if (rec) rec.goal = { s: hole }; return first || [px, wy]; }
       if (kind === 'door') { if (rec) rec.goal = { s: door }; return null; }

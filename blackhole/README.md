@@ -189,4 +189,4 @@ Phill asked for a blank project to build his own Stack Fall cascades. Pick a pie
 - New pieces are never placed on top of an existing shape.
 
 ### Ceiling bumper (Dec 7)
-- The top of the playfield is an invisible bumper at the bottom edge of the score bar (`CEIL`, measured from `#gbar`). Balls, the laser and the shot solver all bounce off it.
+- The very top edge of the screen is an invisible bumper (`CEIL() = 0`). Balls, the laser and the shot solver all bounce exactly there, and the laser draws its bounce on that edge.
