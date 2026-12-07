@@ -172,6 +172,9 @@
   const inRect = (r, x, y, pad = 0) => x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad;
   // the cannon rides an invisible rail along the bottom of the screen
   let railX = .5; try { railX = +(localStorage.getItem('bhd.toy.rail') || .5); } catch (e) {}
+  // Phill (Dec 7): the top of the screen is an invisible bumper. It used to sit behind the score bar, so balls vanished under the
+  // bar before bouncing; now the bounce line is the bar's lower edge, nothing drawn. (Seen from the falling shapes it rises.)
+  const CEIL = () => 0;   // Phill (Dec 7): balls and the laser bounce exactly at the top edge of the screen (invisible)
   const RAIL_PAD = 40, cannon = () => ({ x: clamp(railX * W, RAIL_PAD, W - RAIL_PAD), y: H - 46 });
   // each stack is a box with a door in one wall. "auto" puts the door on the wall that faces the cannon.
   function doorSide(s) {
@@ -382,7 +385,9 @@
      el.textContent = m; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); }
 
   $('startBtn').onclick = async () => {
-    ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9; master.connect(ctx.destination);
+    ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9;
+    // a gentle limiter on the way out: a clear's chord flourish could peak past full scale and crackle (clipping heard as a harsh stab)
+    const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -8; lim.knee.value = 6; lim.ratio.value = 10; lim.attack.value = .003; lim.release.value = .2; master.connect(lim); lim.connect(ctx.destination);
     try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1500))]); } catch (e) {}
     await Promise.race([Promise.all([loadPluck(), loadSamples()]), new Promise((r) => setTimeout(r, 4000))]);
     realign(); $('title').hidden = true; $('bar').hidden = false; toast('Slide along the bottom to move. Slide a thumb sideways above it to aim, like a trackpad.');
@@ -566,6 +571,19 @@
   // [name, from difficulty, to difficulty, weight]
   const FORM_TABLE = [['wallBanks', 0, .7, 3], ['staircase', 0, .6, 2], ['prismGarden', 0, 1, 2.2], ['cornerPockets', .05, .9, 2], ['cupRow', .12, 1, 1.6],
     ['ceilingRow', .25, 1, 1.5], ['bumperFunnel', .2, 1, 1.5], ['diagonals', .3, 1, 1.4], ['zigzag', .45, 1, 1.4], ['fortress', .55, 1, 1.3], ['prismCross', .35, 1, 1.2]];
+  // REACHABLE OPENINGS (Phill, Dec 7): every opening must be hittable by the cannon, straight or by bank shot, all the way down.
+  // canHit traces real ball paths (same tracer as the laser, falling frame, up to 3 bounces) from several rail spots at several
+  // heights the shape will pass through. Other clearable shapes are ignored (they can be cleared); solid pieces count.
+  function canHit(st, solids, hs) {
+    const y0 = st.y, f = gFall(), fieldLow = H - stripH() - st.R - 16, heights = hs || [H * .2, H * .42, H * .62, Math.max(H * .62, fieldLow), H - st.R - 30];
+    let ok = 0;
+    for (const hy of heights) { const dy = hy - y0; st.y = hy; const sol = solids.map((o) => ({ ...o, y: o.y + dy })), world = traceWorld([st, ...sol], null); let hit = false;
+      for (let ci = 0; ci < 5 && !hit; ci++) { const c = { x: RAIL_PAD + (W - 2 * RAIL_PAD) * ci / 4, y: H - 46 };
+        for (let a = AIM_MIN; a <= AIM_MAX && !hit; a += .006) { const rec = { pts: [], touched: [], tk: [], goal: null, fan: [] }; traceShot(a, c, f, world, null, rec, 3); if (rec.goal && rec.goal.s === st) hit = true; } }
+      if (hit) ok++; }
+    st.y = y0; return ok / heights.length;
+  }
+  const NEED_X = 1;   // ball counts multiplier (Phill asked for +30% before the counting bug was found; set to 1.3 to bring it back)
   function gFormation(baseY) {
     const d = gDiff(), pool = FORM_TABLE.filter(([n, a, b]) => d >= a && d <= b && n !== G.lastForm);
     let pick = null; if (G.formNo < 3) pick = ['wallBanks', 'prismGarden', 'staircase'][G.formNo];   // the opening run: one bank, a prism, a staircase
@@ -577,23 +595,36 @@
     for (const q of pcs) {
       const x = clamp((mirror ? 1 - q.x : q.x) * W, Rf + EDGE_GAP, W - Rf - EDGE_GAP), f = mirror ? (typeof q.f === 'number' ? Math.PI - q.f : flip[q.f] || q.f) : q.f;
       // Phill: early shapes cleared before they were even fully in view, so the first minutes need a few more balls (+3, fading out by d = .4)
-      const need = (q.need || Math.max(2, Math.round(2 + d * 7 + (Math.random() - .5) * 2))) + Math.round(3 * Math.max(0, 1 - d / .4));
-      G.stacks.push(gPiece(x, base + q.y, q.k, f || 'down', need, Rf));
+      // Phill (Dec 7): shapes were clearing too fast. The real cause was a bug (one ball counted many times); NEED_X is the extra on top
+      const need = Math.round(((q.need || Math.max(2, Math.round(2 + d * 7 + (Math.random() - .5) * 2))) + Math.round(3 * Math.max(0, 1 - d / .4))) * NEED_X);
+      const py = base + q.y; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - py) < o.R + Rf + 12)) continue;   // never on top of something already there
+      let st = gPiece(x, py, q.k, f || 'down', need, Rf);
+      if (!st.solid && !st.prism && !st.bumper && st.doorSeg) {   // make sure the opening can be hit; otherwise turn it until it can
+        const solids = G.stacks.filter((o) => o.solid || o.bumper || o.prism); let best = canHit(st, solids), bestSt = st; const orig = best;
+        if (best < 1) for (const fa of [Math.PI / 2, Math.PI / 4, 3 * Math.PI / 4, 0, Math.PI, -Math.PI / 4, -3 * Math.PI / 4, -Math.PI / 2]) {
+          gCount--; const alt = gPiece(x, py, q.k, fa, need, Rf), sc = canHit(alt, solids); if (sc > best) { best = sc; bestSt = alt; } if (best >= 1) break; }
+        if (best < 1) for (const k2 of ['pent', 'sq', 'hex']) for (const fa of [-Math.PI / 2, Math.PI, 0, -Math.PI / 4, -3 * Math.PI / 4]) {   // still not hittable everywhere: swap to a simpler shape
+          if (best >= 1) break; gCount--; const alt = gPiece(x, py, k2, fa, need, Rf), sc = canHit(alt, solids); if (sc > best) { best = sc; bestSt = alt; } }
+        st = bestSt; G.reach = (G.reach || []).concat([[q.k, orig, best]]).slice(-200);
+      }
+      G.stacks.push(st); if (baseY != null && py > 0 && G.cleared > 0) burst(x, py, st.col || '#FDE8B9', now(), 10);   // shapes filling a gap pop in with a sparkle
     }
     { const pr = G.stacks.find((o) => o.prism && !o.blue); if (pr && !G.stacks.some((o) => o.blue) && Math.random() < .45) placeBlue(pr); }   // often a blue diamond joins a clear one
     return base + top - Rf;   // the formation's top edge
   }
   function gDirector(t) {   // a new formation once the last one has come fully in (plus a breath), and there's room
-    const live = G.stacks.filter((o) => !o.solid && !o.bh).length, cap = 6 + Math.round(gDiff() * 3);
+    const live = G.stacks.filter((o) => !o.solid && !o.bh).length, cap = (G.sparse ? 10 : 7) + Math.round(gDiff() * 3);
     const highest = Math.min(Infinity, ...G.stacks.map((o) => o.y - o.R));
-    if (live < cap && highest > 24 && t > G.spawnNext) { gFormation(); G.spawnNext = t + .8; }   // the next pattern follows as soon as the last one is in
+    // Phill (Dec 7): no waiting between patterns. The next one queues up right behind the last (still out of sight above the screen),
+    // so the cascade is one continuous stream.
+    if (live < cap && highest > (G.sparse ? -420 : -40) && t > G.spawnNext) { const Rf = Math.min(46, W * .115); gFormation(Math.min(-Rf - 20, highest - 70 - Rf)); G.spawnNext = t + .5; }
   }
   function gStart() {
     G.custom = false; $('gExit').textContent = '✕ Toy';
-    G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.shieldUntil = 0; G.shieldNext = 0; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.clearLog = []; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; dronesStopAll(); lzPadOff(now()); $('gChord').textContent = GPROG[0].name;
+    G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.shieldUntil = 0; G.shieldNext = 0; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.clearLog = []; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; G.catchK = 1; dronesStopAll(); lzPadOff(now()); $('gChord').textContent = GPROG[0].name;
     T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true; $('toast').classList.remove('show');
     G.formNo = 0; G.lastForm = null; G.t0 = now();
-    const top1 = gFormation(H * .5); gFormation(top1 - 70 - Math.min(46, W * .115));   // the first two are already on screen
+    gFormation();   // Phill (Dec 7): shapes only ever cascade in from the top, the first ones too
     $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in the shapes. +5 for each one you clear. Don’t let one reach the bottom!');
   }
   function gExit() { gSoundOpen(false); dronesStopAll(); lzPadOff(now()); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
@@ -699,7 +730,8 @@
   }
   function gEnter(s, b, t) {
     if (s.bh) bhMelody(t);
-    s.got += b.fast ? 2 : 1; G.landed++;   // Phill: a rainbow ball counts as 2 b.inside = s; b.tin = t; b.note = -1;
+    s.got += b.fast ? 2 : 1; G.landed++;   // Phill: a rainbow ball counts as 2
+    b.inside = s; b.tin = t; b.note = -1;   // trapped inside (this line had slipped into the comment above, so one ball counted every frame it was inside)
     s.flash = t; burst(b.x, b.y, s.col, t, 4); gHud();
     if (s.got >= s.need) gClear(s, t);
   }
@@ -736,7 +768,7 @@
   function bankShots(c, targets, surf, all) {
     const shots = [], top = 24, floor = H - stripH() - 10;
     const block = all.flatMap((o) => absSegs(o, BALL_R + 1));
-    const surfaces = [{ a: [4, top], b: [4, floor], n: [1, 0], o: null }, { a: [W - 4, top], b: [W - 4, floor], n: [-1, 0], o: null }, { a: [4, 4], b: [W - 4, 4], n: [0, 1], o: null }];
+    const surfaces = [{ a: [4, top], b: [4, floor], n: [1, 0], o: null }, { a: [W - 4, top], b: [W - 4, floor], n: [-1, 0], o: null }, { a: [4, CEIL()], b: [W - 4, CEIL()], n: [0, 1], o: null }];
     for (const o of surf) for (const sg of absSegs(o, BALL_R)) { const L = Math.hypot(sg[2] - sg[0], sg[3] - sg[1]); if (L < 26) continue;
       const k = 8 / L; surfaces.push({ a: [sg[0] + (sg[2] - sg[0]) * k, sg[1] + (sg[3] - sg[1]) * k], b: [sg[2] - (sg[2] - sg[0]) * k, sg[3] - (sg[3] - sg[1]) * k], n: [sg[4], sg[5]], o }); }
     for (const T of targets) {
@@ -863,20 +895,21 @@
     return { segs, doors }; }
   function traceShot(a, c, f, { segs, doors }, hole, rec, maxB) {   // maxB: bounces allowed before it's gone (rainbow balls: 2)
     let px = c.x + Math.cos(a) * 40, py = c.y + Math.sin(a) * 40, wy = py, vx = Math.cos(a) * ballSpeed(), vy = Math.sin(a) * ballSpeed(), tt = 0, first = null;
-    const hr = hole ? hole.R * .85 : 0; if (rec) rec.pts.push([px, py]);
+    const hr = hole ? (hole.gapA != null ? SUCK_IN : hole.R * .85) : 0;   // a hole in its cluster catches anything that gets inside the ring (suction)
+    if (rec) rec.pts.push([px, py]);
     for (let k = 0; k < (rec ? (G.fast ? 3 : LASER_BOUNCES + 1) : 9); k++) {   // Phill: up to 30 bounces, fading (rainbow balls: their 2)
       const rx = vx, ry = vy - f, rs = Math.hypot(rx, ry), dx = rx / rs, dy = ry / rs;
       let best = Infinity, kind = null, seg = null;
       for (const sg of segs) { const h = raySeg(px, py, dx, dy, sg); if (h && h.t / rs < best) { best = h.t / rs; kind = 'seg'; seg = sg; } }
       let door = null; for (const dr of doors) { const h = raySeg(px, py, dx, dy, dr); if (h && h.t / rs < best) { best = h.t / rs; kind = 'door'; door = dr[4]; } }
       if (vx < 0 && (4 - px) / vx < best) { best = (4 - px) / vx; kind = 'side'; } else if (vx > 0 && (W - 4 - px) / vx < best) { best = (W - 4 - px) / vx; kind = 'side'; }
-      if (vy < 0 && (4 - wy) / vy < best) { best = (4 - wy) / vy; kind = 'top'; } else if (vy > 0 && (H - 4 - wy) / vy < best) { best = (H - 4 - wy) / vy; kind = 'top'; }
+      if (vy < 0 && (CEIL() - wy) / vy < best) { best = (CEIL() - wy) / vy; kind = 'top'; } else if (vy > 0 && (H - 4 - wy) / vy < best) { best = (H - 4 - wy) / vy; kind = 'top'; }
       if (hole) { const ox = px - hole.x, oy = py - hole.y, B = ox * rx + oy * ry, C = ox * ox + oy * oy - hr * hr, disc = B * B - rs * rs * C;
         if (disc >= 0) { const th = (-B - Math.sqrt(disc)) / (rs * rs); if (th > 0 && th < best) { best = th; kind = 'hole'; } } }
       if (!kind || tt + best > BALL_LIFE - .3) { if (rec) { const tl = Math.max(0, BALL_LIFE - .3 - tt); rec.pts.push([px + rx * tl, py + ry * tl]); } return null; }
       px += rx * best; py += ry * best; wy += vy * best; tt += best;
       if (rec) { let qx = px, qy = py;   // draw the bounce ON the wall (the ball's centre turns BALL_R away from it)
-        if (kind === 'seg') { qx -= seg[4] * BALL_R; qy -= seg[5] * BALL_R; } else if (kind === 'side') qx += vx < 0 ? -BALL_R : BALL_R; else if (kind === 'top') qy += vy < 0 ? -BALL_R : BALL_R;
+        if (kind === 'seg') { qx -= seg[4] * BALL_R; qy -= seg[5] * BALL_R; } else if (kind === 'side') qx += vx < 0 ? -BALL_R : BALL_R; else if (kind === 'top') qy = vy < 0 ? CEIL() : qy + BALL_R;   // Phill (Dec 7): the ceiling bounce is drawn exactly on the screen's top edge
         rec.pts.push([qx, qy]); }
       if (kind === 'hole') { if (rec) rec.goal = { s: hole }; return first || [px, wy]; }
       if (kind === 'door') { if (rec) rec.goal = { s: door }; return null; }
@@ -965,7 +998,7 @@
   }
   // THE CLUSTER (Phill, Dec 6): the black hole sits inside a ring of solid shapes with only ONE way through (the gap).
   // The gap faces up or up-sideways (Phill: harder), so the only way in is a tricky bank off the ceiling.
-  const CL_R = 30, CL_GAP = 52;
+  const CL_R = 30, CL_GAP = 52, SUCK_IN = BH_R + CL_R + 8 - CL_R * .2, SUCK_MOUTH = BH_R + 2 * CL_R + 14;   // suction: anywhere inside the ring, or in the gap's mouth
   function clusterRing(hx, hy) {
     const d = gDiff(), rr = BH_R + CL_R + 8, ga = (CL_GAP + 22 * (1 - d)) / rr + .55, side = Math.random() < .5;   // early holes: a wider gap
     const up = .45 + Math.random() * (Math.PI / 2 - .45) * (.35 + .65 * d), gapA = side ? -up : -Math.PI + up;   // gap on the top or upper sides; early ones lean sideways (easier)
@@ -997,7 +1030,7 @@
       if (open(0) > .12 || open(130) > .12 || open(260) > .12) continue;
       if (!solveShots(c, shapes, hole, gFall() / ORB_SPEED * 1.0, 2).length) continue;
       { const L = shapes.map((o) => Object.assign({}, o, { y: o.y + 130 })); if (!solveShots(c, L, Object.assign({}, hole, { y: hole.y + 130 }), gFall() / ORB_SPEED, 2).length) continue; }   // and still once it has fallen a bit   // a real line in with at most 2 bounces (rainbow balls get 2)
-      return { cx, hole, shapes };
+      return { cx, hole, shapes, gapA: ring.gapA, ga: ring.ga };
     }
     return null;
   }
@@ -1009,9 +1042,12 @@
   function sweetRoom(sw) { const d = sw.design, rr = BH_RINGS ? RING_R[0] : BH_R + 2 * CL_R + 8, bot = Math.max(d.hole.y + rr, ...d.shapes.map((o) => o.y + o.R));
     return !G.stacks.some((s) => s.y - s.R < 30 && Math.abs(s.x - d.hole.x) < rr + s.R + 10); }   // it slides in from above, so only the top of its own column has to be clear
   function sweetSpawn(sw, t) {   // phase 2: the group arrives at the top, hole in view, then falls at normal speed
-    const d = sw.design, o0 = -(d.hole.y + (BH_RINGS ? RING_R[0] : BH_R + 2 * CL_R + 8) + 10);   // Phill (9:28 PM): black holes cascade in from above like everything else
+    const d = sw.design; let o0 = -(d.hole.y + (BH_RINGS ? RING_R[0] : BH_R + 2 * CL_R + 8) + 10);   // Phill (9:28 PM): black holes cascade in from above like everything else
+    // Phill (Dec 7): no empty stretch while a hole is coming. It lines up right behind the shapes already queued above the screen.
+    const rr = BH_RINGS ? RING_R[0] : BH_R + 2 * CL_R + 8, lowRel = Math.max(d.hole.y + rr, ...d.shapes.map((o) => o.y + o.R)), hiTop = Math.min(0, ...G.stacks.map((s) => s.y - s.R));
+    o0 = Math.min(o0, hiTop - 40 - lowRel);
     for (const o of d.shapes) { const st = makeStack({ col: '#6D3BF8', sound: G.sound, dir: 'up' }); Object.assign(st, o, { gx: true, y: o.y + o0, need: 0, got: 0, role: 0 }); gSetChord(st); st.group = sw; G.stacks.push(st); sw.members.push(st); }
-    const h = makeHole(d.hole.x, d.hole.y + o0, Math.round(5 + 9 * gDiff() + Math.random() * 2)); h.group = sw; if (BH_RINGS) h.rings = RING_R.map((r, k) => ({ r, k, flash: -9, hue: Math.random() * 360 })); G.stacks.push(h); sw.members.push(h); sw.hole = h;
+    const h = makeHole(d.hole.x, d.hole.y + o0, Math.round(5 + 9 * gDiff() + Math.random() * 2)); h.group = sw; h.gapA = d.gapA; h.ga = d.ga; if (BH_RINGS) h.rings = RING_R.map((r, k) => ({ r, k, flash: -9, hue: Math.random() * 360 })); G.stacks.push(h); sw.members.push(h); sw.hole = h;
     sw.phase = 'group'; G.groupsDone++; G.melIdx = -1;   // each black hole starts its melody from the top
   }
   function sweetStep(fall, t) {
@@ -1021,7 +1057,8 @@
     sw.held = sw.onRail ? sw.held + fall / Math.max(1e-6, gFall()) : 0;
     if (sw.phase === 'zone') {   // Phill: the hole must come soon after the rainbow orb, so the orb waits until the hole's spot is clear
       // the hole lands on a chord change (that chord becomes the progression's last); the orb pops in ORB_LEAD before it
-      if (sw.holeAt == null && sweetRoom(sw)) { const dur = gChordDur(); let tc = G.ct0 + (Math.floor(Math.max(0, t - G.ct0) / dur) + 1) * dur; while (tc - t < ORB_LEAD) tc += dur; sw.holeAt = tc; }
+      if (sw.holeAt == null) {   // Phill (Dec 7): no waiting for room any more; the group joins the back of the cascade queue (sweetSpawn)
+        const dur = gChordDur(); let tc = G.ct0 + (Math.floor(Math.max(0, t - G.ct0) / dur) + 1) * dur; while (tc - t < ORB_LEAD) tc += dur; sw.holeAt = tc; }
       if (sw.holeAt != null && sw.orbAt == null && t >= sw.holeAt - ORB_LEAD) { sw.orbAt = t; orbSpawn(sw.design); }
       if (sw.holeAt != null && t >= sw.holeAt) sweetSpawn(sw, t);
       return; }
@@ -1159,7 +1196,7 @@
   // lzPadMod moves the band-pass to where the beams cross and leans on it the faster the player moves (like bow speed on a string).
   function lzPadOn(notes, t, level) {
     const lv = (level == null ? 1 : level) * .12 / Math.sqrt(notes.length);
-    if (lzPad && lzPad.n === notes.length) { lzPad.out.gain.cancelScheduledValues(t); lzPad.out.gain.setTargetAtTime(lv, t, .03);
+    if (lzPad && lzPad.n === notes.length) { hold(lzPad.out.gain, t); lzPad.out.gain.setTargetAtTime(lv, t, .08);
       if (lzPad.key !== notes.join()) { lzPad.key = notes.join(); notes.forEach((m, i) => { for (let k = 0; k < 3; k++) lzPad.oscs[i * 3 + k].frequency.setTargetAtTime(hz(m), t, .03); }); }
       return; }
     lzPadOff(t);
@@ -1171,7 +1208,7 @@
     const verb = lzVerb(), wet = ctx.createGain(); wet.gain.value = .22; out.connect(wet); wet.connect(verb); verb.connect(master);   // Phill: saw synth with a little reverb
     lfo.type = 'triangle'; lfo.frequency.value = T.bpm / 30; lfoG.gain.value = .5; lfoF.gain.value = 1800;
     lfo.connect(lfoG); lfoG.connect(trem.gain); lfo.connect(lfoF); lfoF.connect(lp.frequency); lfo.start(t);
-    out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(lv, t, .02);
+    out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(lv, t, .12);   // smooth swell in, no attack click
     const oscs = notes.flatMap((m) => [-12, 0, 12].map((dt) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); return o; }));
     lzPad = { key: notes.join(), n: notes.length, out, oscs: [...oscs, lfo], bp, bpG, dry, trem, lfoG };
   }
@@ -1189,12 +1226,17 @@
     lzVerbNode = ctx.createConvolver(); lzVerbNode.buffer = buf; return lzVerbNode;
   }
   const inView = (a, b) => !((a[0] < 0 && b[0] < 0) || (a[0] > W && b[0] > W) || (a[1] < 0 && b[1] < 0) || (a[1] > H && b[1] > H));
-  function lzBlip(notes, t) {   // always a pad (Phill), never the player's ball sound: a quick, short-decay pluck of the pad synth
-    const out = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(2200, t); lp.frequency.exponentialRampToValueAtTime(500, t + .25); lp.Q.value = 1; lp.connect(out); out.connect(master);
-    const pk = .14 / Math.sqrt(notes.length); out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(pk, t + .006); out.gain.exponentialRampToValueAtTime(.0005, t + .28);
-    for (const m of notes) for (const dt of [-7, 7]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); o.stop(t + .32); }
+  // Phill (Dec 7): the crossing sound is no longer a stab: a subtle synth chord that swells in smoothly (slow attack),
+  // soft detuned saws + triangle under a mellow low-pass, a little reverb, and a gentle fade
+  function lzBlip(notes, t) {
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); lp.type = 'lowpass'; lp.Q.value = .5;
+    lp.frequency.setValueAtTime(900, t); lp.frequency.linearRampToValueAtTime(1700, t + .18); lp.frequency.exponentialRampToValueAtTime(800, t + 1.1);
+    lp.connect(out); out.connect(master); wet.gain.value = .3; out.connect(wet); wet.connect(lzVerb()); lzVerb().connect(master);
+    const pk = .075 / Math.sqrt(notes.length); out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(pk, t + .16); out.gain.setTargetAtTime(0, t + .3, .3);
+    for (const m of notes) for (const [type, dt, g0] of [['sawtooth', -7, .5], ['sawtooth', 7, .5], ['triangle', 0, .8]]) {
+      const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.detune.value = dt; o.frequency.value = hz(m); og.gain.value = g0; o.connect(og); og.connect(lp); o.start(t); o.stop(t + 1.6); }
   }
-  function lzPadOff(t, tc) { const p = lzPad; if (!p) return; lzPad = null; tc = tc || .03; p.out.gain.cancelScheduledValues(t); p.out.gain.setTargetAtTime(0, t, tc); for (const o of p.oscs) o.stop(t + tc * 8 + .05); }
+  function lzPadOff(t, tc) { const p = lzPad; if (!p) return; lzPad = null; tc = tc || .03; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, tc); for (const o of p.oscs) o.stop(t + tc * 8 + .05); }
   const LZ_BEAMS = 6;   // the beam sounds listen to the first 6 beams (the bright ones and a few faint)
   function laserMusic(t) {
     if (!ctx || T.muted || G.over || G.paused) { lzPadOff(t); lzCross = 0; return; }
@@ -1209,14 +1251,20 @@
     if (t - (G.prOnAt || -9) < .8) { lzCross = n; lzPadOff(t); return; }
     const base = shapes.length >= 2 ? [...new Set([...shapes[0].notes, ...shapes[1].notes])].sort((a, b) => a - b) : [...shapes[0].notes].sort((a, b) => a - b);
     const notes = []; for (let i = 0; i < beams; i++) notes.push(base[i % base.length] + 12 * Math.floor(i / base.length));
-    if (n > lzCross && beams > 2 && t - lzBlipAt > .07) { lzBlipAt = t; lzBlip(notes, t); }   // a new crossing: quick short pad chord
+    // Phill (Dec 7): a very fast sweep across a diamond made an abrupt stab. The laser's shape changes wildly between frames then
+    // (ending on the diamond, then bouncing everywhere), so crossings jump and the beam pad restarts. While the aim whips fast:
+    // no crossing stabs and no new beam pad (one already sounding carries on). The diamond's own chord is untouched.
+    const aimV = Math.abs(aimAng - lzAim) / Math.max(1e-3, t - lzT), whip = aimV > 2.2;
+    if (whip) G.whipAt = t; const calm = t - (G.whipAt || -9) > .15;
+    if (n > lzCross && beams > 2 && t - lzBlipAt > .3 && calm) { lzBlipAt = t; lzBlip(notes, t); }   // a new crossing: quick short pad chord
     lzCross = n;
     // the bow: how fast the aim is moving while the beams cross, smoothed; the crossing point picks the band-pass (higher on screen = brighter)
     const cx = cannon().x, dt = Math.max(1e-3, t - lzT), speed = (Math.abs(aimAng - lzAim) + Math.abs(cx - lzX) / 300) / dt; lzAim = aimAng; lzX = cx; lzT = t;   // aiming or sliding the cannon both bow
     const multi = shapes.length >= 2; lzBow += (clamp(speed / 1.2, 0, 1) - lzBow) * Math.min(1, dt * 10); if (!n && !multi) lzBow = 0;
     // band-pass: where the beams cross (higher = brighter); with no crossing, the aim angle sweeps it
     const freq = lzAt ? 260 * Math.pow(2, 3.6 * clamp(1 - lzAt[1] / H, 0, 1)) : 260 * Math.pow(2, 3.6 * clamp((aimAng - AIM_MIN) / (AIM_MAX - AIM_MIN), 0, 1));
-    if (multi) { lzPadOn(notes, t, .7 + .5 * lzBow); lzPadMod(lzBow, freq, t); }      // Phill: shining on more than one shape = the chord sustains, moving the aim sweeps it
+    if (!calm && (!lzPad || lzPad.n !== notes.length)) { /* whipping: don't start or rebuild the beam pad */ }
+    else if (multi) { lzPadOn(notes, t, .7 + .5 * lzBow); lzPadMod(lzBow, freq, t); }      // Phill: shining on more than one shape = the chord sustains, moving the aim sweeps it
     else if (n > 0 && lzBow > .06) { lzPadOn(notes, t, 1.1 * lzBow); lzPadMod(lzBow, freq, t); }            // one shape: it only sings while you bow across
     else lzPadOff(t, n > 0 ? .12 : .05);   // the bow lifting lets the note ring off a touch
   }
@@ -1246,13 +1294,32 @@
     schedule(); if (G.over) { sparksStep(dt, t); return; }
     G.frameNo = (G.frameNo || 0) + 1;
     gHarmony(t); gZone(dt, t); gMelt(dt); laserMusic(t); prismStep(dt, t);
-    const c = cannon(), fall = gFall() * dt;
+    // Phill (Dec 7): no empty stretches, and shapes only ever cascade. While there's little to clear in view and nothing is near the
+    // pitch-down zone, the whole cascade glides a little faster (eased, up to 2.2x) until the screen has enough again.
+    if (!G.custom) {
+      const fieldBot = H - stripH() - 90, clr = G.stacks.filter((o) => !o.solid && !o.bh), nView = clr.filter((o) => o.y > 60 && o.y < fieldBot).length;
+      const low = Math.max(-1e9, ...clr.map((o) => o.y + o.R)); G.sparse = nView < 4 + Math.round(2 * gDiff()); const want = G.sparse && t - G.t0 > 20 && low < Math.min(zoneTop() - 150, 70 + (fieldBot - 70) * .55) ? 2.2 : 1;   // never in the easy opening, never pushing shapes toward the zone   // sparse also lets a deeper queue build up out of sight
+      G.catchK = (G.catchK || 1) + (want - (G.catchK || 1)) * Math.min(1, dt * (want > 1 ? 1.2 : 3));
+    } else G.catchK = 1;
+    const c = cannon(), fall = gFall() * dt * G.catchK;
     // the cannon fires by itself
     fireAcc += dt * gFireRate();
     while (fireAcc >= 1) { fireAcc--; const sp = G.fast ? 0 : (Math.random() - .5) * .03, ax = aim.x * Math.cos(sp) - aim.y * Math.sin(sp), ay = aim.x * Math.sin(sp) + aim.y * Math.cos(sp);
       if (T.balls.length < 600) T.balls.push({ x: c.x + ax * 40, y: c.y + ay * 40, vx: ax * ballSpeed(), vy: ay * ballSpeed(), t0: t, fast: !!G.fast }); }
     // shapes cascade down; off the bottom = gone; touching the cannon = game over
     for (const st of G.stacks) st.y += fall;
+    // Phill (Dec 7): shapes only cascade in from the top, never pop in, but empty stretches are boring. So while there's little to
+    // clear in view, the shapes still waiting ABOVE the screen (out of sight) catch up quickly; they enter at the normal speed.
+    if (!G.custom) {
+      const fieldBot = H - stripH() - 90, inView = G.stacks.filter((o) => !o.solid && !o.bh && o.y > 0 && o.y < fieldBot);
+      const sparse = inView.length < 3 || !inView.some((o) => o.y < 70 + (fieldBot - 70) * .4);
+      const hidden = G.stacks.filter((o) => !o.group && o.y + o.R < 0);
+      const shown = G.stacks.filter((o) => !o.group ? o.y + o.R >= 0 : false), cluster = G.stacks.some((o) => o.group && o.y - o.R < 0);
+      if (sparse && hidden.length && !cluster) {   // the hidden queue moves as one block and stops 70 px behind whatever is entering
+        const lo = Math.max(...hidden.map((o) => o.y + o.R)), roof = Math.min(0, ...shown.map((o) => o.y - o.R - 70)), add = Math.min(fall * 7, roof - lo);
+        if (add > 0) for (const o of hidden) o.y += add;
+      }
+    }
     for (const b of T.balls) if (b.inside) b.y += fall;
     if (G.orb) { G.orb.y += fall; if (G.orb.y - ORB_R > H) G.orb = null; }
     shieldStep(t, fall);
@@ -1266,11 +1333,11 @@
     // keep new shapes coming from the top (held back while a sweet-spot group is still sliding in, so nothing lands in its paths)
     // Phill: black holes shouldn't arrive alone. Shapes keep coming while the hole is on its way; they only pause for the last
     // stretch before it lands (or if its spot stays busy too long), and start again right behind it.
-    const holdBack = G.sweet && G.sweet.phase === 'zone' && (G.sweet.holeAt != null || t - G.sweet.t0 > 4);
-    if (!holdBack && !G.custom) gDirector(t);
+    if (!G.custom) gDirector(t);   // never paused now: black holes join the queue instead of waiting for room
     if (G.custom && !G.over && !G.stacks.some((s) => !s.solid || s.bh)) return gOver(t, true);   // the cascade is done
     if (Math.floor(t * 4) !== G.hudTick) { G.hudTick = Math.floor(t * 4); gHud(); }
     // balls: small sub-steps so they can't skip through thin walls (more when they're super fast)
+    const suckHole = G.stacks.find((o) => o.bh && o.gapA != null) || null;
     for (let i = T.balls.length - 1; i >= 0; i--) {
       const b = T.balls[i], sub = b.fast ? 6 : 3;
       for (let k = 0; k < sub; k++) {
@@ -1280,9 +1347,9 @@
           for (let q = 0; q < 6; q++) burst(G.orb.x, G.orb.y, RAINBOW[q], t, 6); G.orb = null; G.fast = true; b.dead = true; break; }
         if (G.shieldIcon && !b.inside && Math.hypot(b.x - G.shieldIcon.x, b.y - G.shieldIcon.y) < SHIELD_R + BALL_R) {   // the shield power-up
           burst(G.shieldIcon.x, G.shieldIcon.y, '#C792FF', t, 30); G.shieldIcon = null; G.shieldUntil = t + SHIELD_SEC; G.shieldNext = t + SHIELD_SEC + 15; b.dead = true; break; }
-        const wb = (b.x < 4 && b.vx < 0) || (b.x > W - 4 && b.vx > 0) || (b.y < 4 && b.vy < 0) || (b.y > H - 4 && b.vy > 0);
+        const ceil = CEIL(), wb = (b.x < 4 && b.vx < 0) || (b.x > W - 4 && b.vx > 0) || (b.y < ceil && b.vy < 0) || (b.y > H - 4 && b.vy > 0);
         if (b.x < 4) { b.x = 4; b.vx = Math.abs(b.vx); b.banked = true; } else if (b.x > W - 4) { b.x = W - 4; b.vx = -Math.abs(b.vx); b.banked = true; }
-        if (b.y < 4) { b.y = 4; b.vy = Math.abs(b.vy); b.banked = true; } else if (b.y > H - 4) { b.y = H - 4; b.vy = -Math.abs(b.vy); b.banked = true; }
+        if (b.y < ceil) { b.y = ceil; b.vy = Math.abs(b.vy); b.banked = true; } else if (b.y > H - 4) { b.y = H - 4; b.vy = -Math.abs(b.vy); b.banked = true; }
         if (wb && fastBounce(b, t)) break;
         if (b.inside) {   // inside a shape: every wall hit plays a note. It can fall back out through the opening (Phill: more chances)
           const st = b.inside; let hit = false; for (const [P, Q] of st.segs) hit = bounceSeg(b, st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]) || hit;
@@ -1290,6 +1357,11 @@
           if (!inPoly(st, b.x, b.y)) { b.inside = null; b.out = st; b.tout = t; b.t0 = t; b.note = -1; }   // escaped: it flies on and can land somewhere else
           continue; }
         ringCross(b, t);
+        // Phill (Dec 7): a ball that gets into the cluster's gap is sucked into the black hole (it homes straight in)
+        if (suckHole && !b.inside) { const dx = suckHole.x - b.x, dy = suckHole.y - b.y, dist = Math.hypot(dx, dy);
+          if (!b.sucked && dist < SUCK_MOUTH) { const da = Math.abs(Math.atan2(Math.sin(Math.atan2(-dy, -dx) - suckHole.gapA), Math.cos(Math.atan2(-dy, -dx) - suckHole.gapA)));
+            if (dist < SUCK_IN || da < suckHole.ga / 2 + .08) b.sucked = suckHole; }
+          if (b.sucked === suckHole && dist > 1) { const sp = Math.max(Math.hypot(b.vx, b.vy), ballSpeed()); b.vx = dx / dist * sp; b.vy = dy / dist * sp; } }
         for (const st of G.stacks) { if (Math.abs(b.x - st.x) > st.R + 8 || Math.abs(b.y - st.y) > st.R + 8) continue;
           let hit = false; for (const [P, Q] of st.segs) hit = bounceSeg(b, st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]) || hit;
           if (hit) { b.banked = true; if (fastBounce(b, t)) break; }
@@ -1503,13 +1575,51 @@
     if (goal) { const [x, y] = pts[pts.length - 1], pr = 10 + 3 * Math.sin(t * 10); g.strokeStyle = rgba(goal.s.col, .95); g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, pr, 0, 7); g.stroke(); }
     g.lineCap = 'butt'; g.globalCompositeOperation = 'source-over';
   }
+  // FOLDABLE SLIDERS (Phill, Dec 7): unfolded, the screen is too wide to slide the cannon comfortably, so two see-through sliders
+  // sit just above the rail strip: LEFT moves the cannon along the rail, RIGHT aims it. Each is no longer than half of a split
+  // keyboard (Gboard style). Drag the handle (or touch the track) and it follows the thumb; the handles also follow the cannon
+  // and aim when they change some other way. Shown only on a near-square, wide screen (an unfolded foldable).
+  const foldMode = () => W >= 600 && W / H > .72 && W / H < 1.45;
+  function foldSliders() {
+    const len = Math.min(W * .27, 280), y = H - stripH() - 62;
+    return [{ id: 'move', x0: W * .18 - len / 2, x1: W * .18 + len / 2, y }, { id: 'aim', x0: W * .8 - len / 2, x1: W * .8 + len / 2, y }];
+  }
+  const foldVal = (sl) => sl.id === 'move' ? clamp((railX * W - RAIL_PAD) / (W - 2 * RAIL_PAD), 0, 1) : clamp((aimAng - AIM_MIN) / (AIM_MAX - AIM_MIN), 0, 1);
+  const foldHeld = new Map();   // pointer id -> slider
+  function foldSet(sl, x) {
+    const u = clamp((x - sl.x0) / (sl.x1 - sl.x0), 0, 1);
+    if (sl.id === 'move') railTarget = (RAIL_PAD + u * (W - 2 * RAIL_PAD)) / W; else setAimAng(AIM_MIN + u * (AIM_MAX - AIM_MIN));
+  }
+  cv.addEventListener('pointerdown', (e) => {
+    if (!ctx || !foldMode() || (typeof B !== 'undefined' && B.on)) return;
+    const sl = foldSliders().find((q) => e.clientX > q.x0 - 30 && e.clientX < q.x1 + 30 && Math.abs(e.clientY - q.y) < 34); if (!sl) return;
+    e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); foldHeld.set(e.pointerId, sl); foldSet(sl, e.clientX);
+    if (sl.id === 'aim' && !G.on) firing = { key: true };   // in the toy, holding the aim handle fires (like holding the aim thumb)
+  }, true);
+  cv.addEventListener('pointermove', (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldSet(sl, e.clientX); }, true);
+  const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId);
+    if (sl.id === 'aim' && firing && firing.key) firing = null; try { localStorage.setItem('bhd.toy.aim', aimAng); localStorage.setItem('bhd.toy.rail', railTarget); } catch (err) {} };
+  cv.addEventListener('pointerup', foldUp, true); cv.addEventListener('pointercancel', foldUp, true);
+  function drawFoldSliders() {
+    if (!foldMode()) return; const held = new Set(foldHeld.values());
+    for (const sl of foldSliders()) { const on = [...held].some((q) => q.id === sl.id), u = foldVal(sl), hx = sl.x0 + u * (sl.x1 - sl.x0);
+      g.save(); g.lineCap = 'round';
+      g.strokeStyle = rgba('#FDE8B9', on ? .22 : .12); g.lineWidth = 14; g.beginPath(); g.moveTo(sl.x0, sl.y); g.lineTo(sl.x1, sl.y); g.stroke();   // see-through track
+      g.strokeStyle = rgba('#FDE8B9', on ? .45 : .25); g.lineWidth = 1.5; g.beginPath(); g.moveTo(sl.x0, sl.y); g.lineTo(sl.x1, sl.y); g.stroke();
+      g.fillStyle = rgba('#2a0f48', on ? .55 : .35); g.strokeStyle = rgba('#FDE8B9', on ? .95 : .6); g.lineWidth = 2;                             // the handle
+      g.beginPath(); g.arc(hx, sl.y, on ? 21 : 18, 0, 7); g.fill(); g.stroke();
+      g.fillStyle = rgba('#FDE8B9', on ? .9 : .55);
+      if (sl.id === 'move') { g.beginPath(); g.moveTo(hx - 9, sl.y); g.lineTo(hx - 4, sl.y - 5); g.lineTo(hx - 4, sl.y + 5); g.fill(); g.beginPath(); g.moveTo(hx + 9, sl.y); g.lineTo(hx + 4, sl.y - 5); g.lineTo(hx + 4, sl.y + 5); g.fill(); }
+      else { const a = aimAng; g.strokeStyle = g.fillStyle; g.lineWidth = 2.5; g.beginPath(); g.moveTo(hx, sl.y + 4); g.lineTo(hx + Math.cos(a) * 11, sl.y + 4 + Math.sin(a) * 11); g.stroke(); }
+      g.restore(); }
+  }
   function drawStrip(t) {
     const y = H - stripH(), moving = [...pads.values()].some((p) => p.y >= y);
     const gr = g.createLinearGradient(0, y, 0, H); gr.addColorStop(0, rgba('#AC4FFB', moving ? .16 : .07)); gr.addColorStop(1, rgba('#AC4FFB', 0)); g.fillStyle = gr; g.fillRect(0, y, W, H - y);
     g.strokeStyle = rgba('#AC4FFB', moving ? .55 : .25); g.lineWidth = 1; g.setLineDash([2, 8]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
     g.fillStyle = rgba('#FDE8B9', moving ? .5 : .28); g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('◀ slide to move ▶', 12, y + 8);
     if (firing && !firing.key) { g.strokeStyle = rgba('#FDE8B9', .45); g.lineWidth = 1.5; g.beginPath(); g.arc(firing.x, firing.y, 18, 0, 7); g.stroke(); }
-    drawShield(t); drawSight(t);
+    drawShield(t); drawSight(t); drawFoldSliders();
   }
   function drawCannon(t) {
     drawStrip(t);
@@ -1639,5 +1749,5 @@
     $('gExit').textContent = '✕ Build';
   }
   $('bPlay').onclick = () => bPlay();
-  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen };
+  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece };
 })();
