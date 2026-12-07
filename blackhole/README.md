@@ -209,3 +209,4 @@ Now its own game in `stackfall/` (live: https://marquisphill.github.io/MusicSee/
 - Rainbow orb / shield: touched by the laser. The orb doubles laser power (faster clears and burns) until the hole is done.
 - More diamonds: 55% of patterns add a clear diamond (max 3), and blue diamonds join 85% of the time (max 2).
 - Light is instant, so the laser shows no falling-frame lead. Best score is kept separately (bhd.toy.bestL).
+- Black hole pull (Dec 7, `stackfall/`): any laser beam (main, second or faint) that passes the mouth of the hole's gap bends along a curve into the hole (`rec.bend`), and tiny glowing specks stream in along it (`G.suckP`). The light it delivers fills the hole.

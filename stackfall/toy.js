@@ -763,6 +763,9 @@
       if (goal.lightLeft <= 0) { goal.lightLeft = 0; gClear(goal, t); }
     }
     // the black hole drinks light: every .35 s of light counts as one ball (its melody note plays)
+    G.suckP = (G.suckP || []).filter((q) => { const hh = q.h; if (!G.stacks.includes(hh)) return false; const ddx = hh.x - q.x, ddy = hh.y - q.y, d = Math.hypot(ddx, ddy); q.v += dt * 520; const m = Math.min(d, q.v * dt); q.x += ddx / (d || 1) * m; q.y += ddy / (d || 1) * m; return d > 3 && t - q.t0 < 2; });
+    if (goal && goal.bh && sp.bend) for (let j = 0; j < 4; j++) { const bp = sp.bend.pts, q = bp[Math.floor(Math.random() * bp.length * .6)];   // tiny glowing specks stream into the hole
+      G.suckP.push({ x: q[0] + (Math.random() - .5) * 18, y: q[1] + (Math.random() - .5) * 18, v: 60 + Math.random() * 80, t0: t, h: goal, c: ['#FDC626', '#FFF4EA', '#F525C4', '#C792FF'][j] }); }
     if (goal && goal.bh) { goal.feed = (goal.feed || 0) + dt * P; while (goal.feed >= .35 && G.stacks.includes(goal)) { goal.feed -= .35; gEnter(goal, { x: goal.x, y: goal.y, fast: false }, t); } }
     // burning: the first strong beam that hits a shape's wall heats that spot; stay within BURN_SPAN for BURN_SEC and it burns through
     const h = sp.hits.find((q) => q.k < 2 && clearable(q.o) && q.o !== goal);
@@ -781,6 +784,7 @@
     return out;
   }
   function drawLaserFx(t) {
+    for (const q of G.suckP || []) glowDot(q.x, q.y, 1.6, q.c, .95);
     for (const s of G.stacks) { if (!clearable(s)) continue;
       // burned holes: a glowing ring in the wall
       for (const [hx, hy] of s.holes) { const x = s.x + hx, y = s.y + hy, fl = Math.max(0, 1 - (t - (s.holeFlash || -9)) / .6);
@@ -975,11 +979,20 @@
       if (vy < 0 && (CEIL() - wy) / vy < best) { best = (CEIL() - wy) / vy; kind = 'top'; } else if (vy > 0 && (H - 4 - wy) / vy < best) { best = (H - 4 - wy) / vy; kind = 'top'; }
       if (hole) { const ox = px - hole.x, oy = py - hole.y, B = ox * rx + oy * ry, C = ox * ox + oy * oy - hr * hr, disc = B * B - rs * rs * C;
         if (disc >= 0) { const th = (-B - Math.sqrt(disc)) / (rs * rs); if (th > 0 && th < best) { best = th; kind = 'hole'; } } }
+      if (rec && LASER && hole && hole.gapA != null) {   // Phill (Dec 7): any beam passing the mouth of the hole's gap gets pulled in
+        const ox = px - hole.x, oy = py - hole.y, B = ox * dx + oy * dy, disc = B * B - (ox * ox + oy * oy - SUCK_MOUTH * SUCK_MOUTH);
+        if (disc >= 0) { const tA = Math.max(.5, -B - Math.sqrt(disc)), tB = -B + Math.sqrt(disc);
+          for (let q = 0; q <= 10 && tB > tA; q++) { const d2 = tA + (tB - tA) * q / 10, sx = px + dx * d2, sy = py + dy * d2, an = Math.atan2(sy - hole.y, sx - hole.x);
+            if (Math.abs(Math.atan2(Math.sin(an - hole.gapA), Math.cos(an - hole.gapA))) < hole.ga / 2 + .08) { if (d2 / rs < best) { best = d2 / rs; kind = 'suck'; } break; } } } }
       if (!kind || tt + best > BALL_LIFE - .3) { if (rec) { const tl = Math.max(0, BALL_LIFE - .3 - tt); rec.pts.push([px + rx * tl, py + ry * tl]); } return null; }
       px += rx * best; py += ry * best; wy += vy * best; tt += best;
       if (rec) { let qx = px, qy = py;   // draw the bounce ON the wall (the ball's centre turns BALL_R away from it)
         if (kind === 'seg') { qx -= seg[4] * BALL_R; qy -= seg[5] * BALL_R; } else if (kind === 'side') qx += vx < 0 ? -BALL_R : BALL_R; else if (kind === 'top') qy = vy < 0 ? CEIL() : qy + BALL_R;   // Phill (Dec 7): the ceiling bounce is drawn exactly on the screen's top edge
         rec.pts.push([qx, qy]); }
+      if (rec && LASER && (kind === 'suck' || kind === 'hole')) {   // the light bends into the hole along a curve
+        const dist = Math.hypot(hole.x - px, hole.y - py), cx = px + dx * dist * .6, cy = py + dy * dist * .6, bp = [];
+        for (let q = 0; q <= 12; q++) { const u = q / 12, w = 1 - u; bp.push([w * w * px + 2 * w * u * cx + u * u * hole.x, w * w * py + 2 * w * u * cy + u * u * hole.y]); }
+        rec.bend = { k, pts: bp }; rec.goal = { s: hole }; return [px, wy]; }
       if (kind === 'hole') { if (rec) rec.goal = { s: hole }; return first || [px, wy]; }
       if (kind === 'door') { if (rec) { rec.goal = { s: door }; rec.entry = { x: px, y: py, dx: rx / rs, dy: ry / rs }; } return null; }
       if (rec && LASER && kind === 'seg' && seg[6] && seg[6].holes && seg[6].holes.length && seg[6].holes.some(([hx, hy]) => Math.hypot(seg[6].x + hx - px, seg[6].y + hy - py) < HOLE_W)) {
@@ -1644,7 +1657,10 @@
       g.strokeStyle = rgba(f.col, .3); g.lineWidth = f.blue ? 8 : 6; g.beginPath(); g.moveTo(f.x1, f.y1); g.lineTo(f.x2, f.y2); g.stroke();
       if (f.blue) { g.strokeStyle = rgba('#FFFFFF', .5); g.lineWidth = .8; g.beginPath(); g.moveTo(f.x1, f.y1); g.lineTo(f.x2, f.y2); g.stroke(); }
       g.strokeStyle = rgba(f.col, .85); g.lineWidth = 1.6; g.beginPath(); g.moveTo(f.x1, f.y1); g.lineTo(f.x2, f.y2); g.stroke(); }
-    if (goal) { const [x, y] = pts[pts.length - 1], pr = 10 + 3 * Math.sin(t * 10); g.strokeStyle = rgba(goal.s.col, .95); g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, pr, 0, 7); g.stroke(); }
+    const bend = G.on && sightPath().bend;
+    if (bend) { const a = beamAlpha(bend.k), main = bend.k === 0, line = () => { g.beginPath(); bend.pts.forEach(([x, y], q) => q ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
+      g.strokeStyle = rgba('#FDC626', Math.max(.25, a) * .5); g.lineWidth = main ? 9 : 5; line(); g.strokeStyle = rgba('#FFF4EA', Math.max(.35, a)); g.lineWidth = main ? 2.2 : 1.3; line(); }
+    if (goal && !bend) { const [x, y] = pts[pts.length - 1], pr = 10 + 3 * Math.sin(t * 10); g.strokeStyle = rgba(goal.s.col, .95); g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, pr, 0, 7); g.stroke(); }
     g.lineCap = 'butt'; g.globalCompositeOperation = 'source-over';
   }
   // FOLDABLE SLIDERS (Phill, Dec 7): unfolded, the screen is too wide to slide the cannon comfortably, so two see-through sliders
