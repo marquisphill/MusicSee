@@ -205,7 +205,7 @@ Now its own game in `stackfall/` (live: https://marquisphill.github.io/MusicSee/
 - No cannon balls in the game. The laser clears shapes.
 - Laser through an opening (or a burned hole): light bounces inside and the shape's timer (the number, in seconds) runs down while the light stays in. It plays the shape's chord notes on 8th notes. Each shape's time = 0.5 s per ball it would have needed (min 1.5 s), so shapes differ.
 - Laser on a wall (first 2 beams): stay within 40 px for 3 s and it burns a hole. Three spark phases: embers, hot sparks, white-hot shower with a closing ring. Moving off cools it at once.
-- Black hole: every 1.2 s of light in the hole counts as one ball (melody note), so a hole takes about 6-19 s of light (HOLE_FEED; was 0.35 s, Phill asked for much longer).
+- Black hole: every 3.5 s of light in the hole counts as one ball (melody note), so a hole takes about 18-56 s of light (HOLE_FEED; was 0.35 s, then 1.2 s; Phill asked for much, much longer).
 - Rainbow orb / shield: touched by the laser. The orb doubles laser power (faster clears and burns) until the hole is done.
 - More diamonds: 55% of patterns add a clear diamond (max 3), and blue diamonds join 85% of the time (max 2).
 - Light is instant, so the laser shows no falling-frame lead. Best score is kept separately (bhd.toy.bestL).
