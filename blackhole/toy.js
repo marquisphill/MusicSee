@@ -1511,13 +1511,51 @@
     if (goal) { const [x, y] = pts[pts.length - 1], pr = 10 + 3 * Math.sin(t * 10); g.strokeStyle = rgba(goal.s.col, .95); g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, pr, 0, 7); g.stroke(); }
     g.lineCap = 'butt'; g.globalCompositeOperation = 'source-over';
   }
+  // FOLDABLE SLIDERS (Phill, Dec 7): unfolded, the screen is too wide to slide the cannon comfortably, so two see-through sliders
+  // sit just above the rail strip: LEFT moves the cannon along the rail, RIGHT aims it. Each is no longer than half of a split
+  // keyboard (Gboard style). Drag the handle (or touch the track) and it follows the thumb; the handles also follow the cannon
+  // and aim when they change some other way. Shown only on a near-square, wide screen (an unfolded foldable).
+  const foldMode = () => W >= 600 && W / H > .72 && W / H < 1.45;
+  function foldSliders() {
+    const len = Math.min(W * .27, 280), y = H - stripH() - 62;
+    return [{ id: 'move', x0: W * .18 - len / 2, x1: W * .18 + len / 2, y }, { id: 'aim', x0: W * .8 - len / 2, x1: W * .8 + len / 2, y }];
+  }
+  const foldVal = (sl) => sl.id === 'move' ? clamp((railX * W - RAIL_PAD) / (W - 2 * RAIL_PAD), 0, 1) : clamp((aimAng - AIM_MIN) / (AIM_MAX - AIM_MIN), 0, 1);
+  const foldHeld = new Map();   // pointer id -> slider
+  function foldSet(sl, x) {
+    const u = clamp((x - sl.x0) / (sl.x1 - sl.x0), 0, 1);
+    if (sl.id === 'move') railTarget = (RAIL_PAD + u * (W - 2 * RAIL_PAD)) / W; else setAimAng(AIM_MIN + u * (AIM_MAX - AIM_MIN));
+  }
+  cv.addEventListener('pointerdown', (e) => {
+    if (!ctx || !foldMode() || (typeof B !== 'undefined' && B.on)) return;
+    const sl = foldSliders().find((q) => e.clientX > q.x0 - 30 && e.clientX < q.x1 + 30 && Math.abs(e.clientY - q.y) < 34); if (!sl) return;
+    e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); foldHeld.set(e.pointerId, sl); foldSet(sl, e.clientX);
+    if (sl.id === 'aim' && !G.on) firing = { key: true };   // in the toy, holding the aim handle fires (like holding the aim thumb)
+  }, true);
+  cv.addEventListener('pointermove', (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldSet(sl, e.clientX); }, true);
+  const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId);
+    if (sl.id === 'aim' && firing && firing.key) firing = null; try { localStorage.setItem('bhd.toy.aim', aimAng); localStorage.setItem('bhd.toy.rail', railTarget); } catch (err) {} };
+  cv.addEventListener('pointerup', foldUp, true); cv.addEventListener('pointercancel', foldUp, true);
+  function drawFoldSliders() {
+    if (!foldMode()) return; const held = new Set(foldHeld.values());
+    for (const sl of foldSliders()) { const on = [...held].some((q) => q.id === sl.id), u = foldVal(sl), hx = sl.x0 + u * (sl.x1 - sl.x0);
+      g.save(); g.lineCap = 'round';
+      g.strokeStyle = rgba('#FDE8B9', on ? .22 : .12); g.lineWidth = 14; g.beginPath(); g.moveTo(sl.x0, sl.y); g.lineTo(sl.x1, sl.y); g.stroke();   // see-through track
+      g.strokeStyle = rgba('#FDE8B9', on ? .45 : .25); g.lineWidth = 1.5; g.beginPath(); g.moveTo(sl.x0, sl.y); g.lineTo(sl.x1, sl.y); g.stroke();
+      g.fillStyle = rgba('#2a0f48', on ? .55 : .35); g.strokeStyle = rgba('#FDE8B9', on ? .95 : .6); g.lineWidth = 2;                             // the handle
+      g.beginPath(); g.arc(hx, sl.y, on ? 21 : 18, 0, 7); g.fill(); g.stroke();
+      g.fillStyle = rgba('#FDE8B9', on ? .9 : .55);
+      if (sl.id === 'move') { g.beginPath(); g.moveTo(hx - 9, sl.y); g.lineTo(hx - 4, sl.y - 5); g.lineTo(hx - 4, sl.y + 5); g.fill(); g.beginPath(); g.moveTo(hx + 9, sl.y); g.lineTo(hx + 4, sl.y - 5); g.lineTo(hx + 4, sl.y + 5); g.fill(); }
+      else { const a = aimAng; g.strokeStyle = g.fillStyle; g.lineWidth = 2.5; g.beginPath(); g.moveTo(hx, sl.y + 4); g.lineTo(hx + Math.cos(a) * 11, sl.y + 4 + Math.sin(a) * 11); g.stroke(); }
+      g.restore(); }
+  }
   function drawStrip(t) {
     const y = H - stripH(), moving = [...pads.values()].some((p) => p.y >= y);
     const gr = g.createLinearGradient(0, y, 0, H); gr.addColorStop(0, rgba('#AC4FFB', moving ? .16 : .07)); gr.addColorStop(1, rgba('#AC4FFB', 0)); g.fillStyle = gr; g.fillRect(0, y, W, H - y);
     g.strokeStyle = rgba('#AC4FFB', moving ? .55 : .25); g.lineWidth = 1; g.setLineDash([2, 8]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
     g.fillStyle = rgba('#FDE8B9', moving ? .5 : .28); g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('◀ slide to move ▶', 12, y + 8);
     if (firing && !firing.key) { g.strokeStyle = rgba('#FDE8B9', .45); g.lineWidth = 1.5; g.beginPath(); g.arc(firing.x, firing.y, 18, 0, 7); g.stroke(); }
-    drawShield(t); drawSight(t);
+    drawShield(t); drawSight(t); drawFoldSliders();
   }
   function drawCannon(t) {
     drawStrip(t);
