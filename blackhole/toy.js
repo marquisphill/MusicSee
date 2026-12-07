@@ -234,20 +234,32 @@
     let aimPad = null; for (const p of pads.values()) { if (p.y >= H - stripH()) railTarget = clamp(p.x / W, RAIL_PAD / W, 1 - RAIL_PAD / W); else aimPad = p; }
     firing = aimPad; pointAt();
   }
-  function pointAt() { if (!firing || firing.key) return; const c = cannon(); setAimAng(Math.atan2(Math.min(firing.y, c.y - 20) - c.y, firing.x - c.x)); }
-  function controlsStep(dt) { railX += (railTarget - railX) * Math.min(1, dt * 14); pointAt(); sweetControls(); }   // the cannon glides; the barrel keeps pointing at your thumb
+  // Phill (Dec 6): aim like a laptop trackpad. Touching above the strip no longer snaps the barrel to the thumb;
+  // sliding the aim thumb sideways turns the barrel from where it is, with mouse-style acceleration, so a small thumb move
+  // can swing it far. Slow moves stay fine for precise aiming. The rail slide is unchanged.
+  const AIM_PAD = true, AIM_SLOW = .0055, AIM_FAST = .024, AIM_ACCEL_PX = 22;   // radians per pixel at slow / fast thumb speed
+  function padAim(p, x) {   // p = the aim thumb, x = its new screen x
+    if (p.ax == null) { p.ax = x; return; }
+    const dx = x - p.ax; p.ax = x; if (!dx) return;
+    const k = Math.min(1, Math.abs(dx) / AIM_ACCEL_PX), gain = AIM_SLOW + (AIM_FAST - AIM_SLOW) * k * k;
+    setAimAng(aimAng + dx * gain);
+  }
+  function pointAt() { if (AIM_PAD || !firing || firing.key) return; const c = cannon(); setAimAng(Math.atan2(Math.min(firing.y, c.y - 20) - c.y, firing.x - c.x)); }
+  function controlsStep(dt) { railX += (railTarget - railX) * Math.min(1, dt * 14); pointAt(); sweetControls(); }   // the cannon glides
   cv.addEventListener('pointerdown', (e) => {
     if (!ctx) return;
     const hit = G.on || e.clientY >= H - stripH() ? null : [...T.stacks].reverse().find((s) => inRect(stackRect(s), e.clientX, e.clientY, 10));
     if (hit && !drag) { drag = { id: e.pointerId, s: hit, ox: e.clientX - hit.x * W, oy: e.clientY - hit.y * H, sx: e.clientX, sy: e.clientY, moved: false }; cv.setPointerCapture(e.pointerId); return; }
-    pads.set(e.pointerId, { x: e.clientX, y: e.clientY }); cv.setPointerCapture(e.pointerId); padsChanged();
+    pads.set(e.pointerId, { x: e.clientX, y: e.clientY, ax: e.clientY < H - stripH() ? e.clientX : null }); cv.setPointerCapture(e.pointerId); padsChanged();
   });
   cv.addEventListener('pointermove', (e) => {
     if (drag && drag.id === e.pointerId) {
       if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8) drag.moved = true;
       if (drag.moved) { drag.s.x = clamp((e.clientX - drag.ox) / W, .05, .95); drag.s.y = clamp((e.clientY - drag.oy) / H, .1, .95); }
     }
-    const p = pads.get(e.pointerId); if (p) { p.x = e.clientX; p.y = e.clientY; padsChanged(); }
+    const p = pads.get(e.pointerId); if (p) {
+      if (AIM_PAD) { if (e.clientY < H - stripH()) padAim(p, e.clientX); else p.ax = null; }   // trackpad aim only above the strip
+      p.x = e.clientX; p.y = e.clientY; padsChanged(); }
   });
   const up = (e) => {
     if (drag && drag.id === e.pointerId) { if (!drag.moved) select(drag.s); else save(); drag = null; }
@@ -373,7 +385,7 @@
     ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9; master.connect(ctx.destination);
     try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1500))]); } catch (e) {}
     await Promise.race([Promise.all([loadPluck(), loadSamples()]), new Promise((r) => setTimeout(r, 4000))]);
-    realign(); $('title').hidden = true; $('bar').hidden = false; toast('Slide along the bottom to move. Touch above to aim and fire.');
+    realign(); $('title').hidden = true; $('bar').hidden = false; toast('Slide along the bottom to move. Slide a thumb sideways above it to aim, like a trackpad.');
   };
 
   // ======================================================================
