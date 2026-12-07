@@ -315,7 +315,13 @@
     for (const p of PRESETS) { const b = document.createElement('button'); b.className = 'preset'; b.innerHTML = `<b>${p.name}</b><span>${p.desc} · ${p.bpm} BPM</span>`; b.onclick = () => applyPreset(p); list.appendChild(b); }
     const b = document.createElement('button'); b.className = 'preset ghost'; b.innerHTML = '<b>↩ My last layout</b><span>Undo the last preset</span>'; b.onclick = restorePrev; list.appendChild(b);
   }
-  $('gameBtn').onclick = () => gStart();
+  $('gameBtn').onclick = () => { gStart(); gTut(true); };   // Phill: the two-thumb picture shows when the game starts
+  function gTut(on) {   // pauses the game while it's up (same pause as the sound picker)
+    if (on) { G.paused = true; G.pauseAt = performance.now(); }
+    else if (G.paused) { G.paused = false; const pd = (performance.now() - G.pauseAt) / 1000; G.t0 += pd; G.boostUntil += pd; G.sweetNext += pd; G.ct0 += pd; }
+    $('gtut').hidden = !on;
+  }
+  $('gTutGo').onclick = () => gTut(false);
   $('gExit').onclick = () => gExit();
   // full screen (Phill): ⛶ in both bars toggles it; the title card can start straight into it. Hidden where the browser can't do it.
   const fsEl = document.documentElement, fsOK = !!(fsEl.requestFullscreen || fsEl.webkitRequestFullscreen);
@@ -387,7 +393,9 @@
   G.sound = 'marimba'; try { G.sound = localStorage.getItem('bhd.toy.gsound') || 'marimba'; } catch (e) {}
   const SHAPES = [['triangle', 3], ['square', 4], ['pentagon', 5], ['hexagon', 6], ['circle', 22]];
   const G_DOOR = 40, G_HOLD = 2.5, CANNON_R = 26;
-  const gFall = () => 16 * (1 + .11 * G.cleared);                          // px per second
+  // DIFFICULTY (Phill: start easy and satisfying, get harder). 0 at the start, 1 after ~6 minutes (clears push it a little too).
+  const gDiff = () => G.on ? clamp((now() - G.t0) / 360 + G.cleared / 150, 0, 1) : 0;
+  const gFall = () => 17 * (1 + 1.2 * gDiff());                          // px per second
   // Fire rate (Phill): a steady default; every 3 cleared stacks = 10 s boost; clearing a sweet spot = 10 s of an even faster boost
   const G_RATE = 1.5, G_BOOST = 6, G_SWEET_BOOST = 10, BOOST_SEC = 10;
   const gFireRate = () => G.on && now() < G.boostUntil ? G.boostRate : G_RATE;
@@ -473,10 +481,91 @@
     Object.assign(st, { gx: true, x, y, R: PRISM_R * 1.15, n: 4, shape: 'prism', verts: v, segs: v.map((P, q) => [P, v[(q + 1) % 4]]), doorSeg: [[0, 0], [0, 0]], doorN: [0, 1], dc: [0, 0], need: 0, got: 0, role: 0, solid: true, prism: true });
     gSetChord(st); return st;
   }
+  // ---------- SHAPE LIBRARY ----------
+  // Regular shapes are built with their opening at the bottom, then turned so the opening faces any angle.
+  // Odd shapes (L, T, U, chevron, slanted block) are drawn from outlines; their opening goes on the edge that best faces the asked direction.
+  const ODD = {
+    L: { v: [[-1, -1], [-.15, -1], [-.15, .1], [1, .1], [1, 1], [-1, 1]], lp: [-.55, .35] },
+    T: { v: [[-1, -.25], [-.32, -.25], [-.32, -1], [.32, -1], [.32, -.25], [1, -.25], [1, .7], [-1, .7]], lp: [0, .3] },
+    U: { v: [[-1, -1], [-.42, -1], [-.42, .3], [.42, .3], [.42, -1], [1, -1], [1, 1], [-1, 1]], lp: [0, .66] },
+    chev: { v: [[0, -1], [1, .05], [1, 1], [0, .2], [-1, 1], [-1, .05]], lp: [0, -.2] },
+    para: { v: [[-1, -.62], [.38, -.62], [1, .62], [-.38, .62]], lp: [0, .05] },
+  };
+  const FACE = { down: Math.PI / 2, up: -Math.PI / 2, left: Math.PI, right: 0 };
+  const faceAng = (f) => typeof f === 'number' ? f : FACE[f] != null ? FACE[f] : FACE.down;
+  function rotGeo(geo, th) {   // turn a shape built with its door facing down (doorN 0,1) to face angle th
+    const r = th - Math.PI / 2, c = Math.cos(r), s2 = Math.sin(r), R2 = ([x, y]) => [x * c - y * s2, x * s2 + y * c];
+    return { v: geo.v.map(R2), segs: geo.segs.map(([P, Q]) => [R2(P), R2(Q)]), doorSeg: geo.doorSeg.map(R2), doorN: R2(geo.doorN) };
+  }
+  function oddGeo(kind, R, face) {
+    const def = ODD[kind], v = def.v.map(([x, y]) => [x * R * .85, y * R * .85]); let area = 0;
+    for (let i = 0; i < v.length; i++) { const [x1, y1] = v[i], [x2, y2] = v[(i + 1) % v.length]; area += x1 * y2 - x2 * y1; }
+    const wind = Math.sign(area), fx = Math.cos(faceAng(face)), fy = Math.sin(faceAng(face)); let best = -9, bi = 0;
+    v.forEach((P, i) => { const Q = v[(i + 1) % v.length], ex = Q[0] - P[0], ey = Q[1] - P[1], L = Math.hypot(ex, ey); if (L < G_DOOR + 14) return;
+      const d = (wind * ey / L) * fx + (-wind * ex / L) * fy + L * .001; if (d > best) { best = d; bi = i; } });
+    const segs = []; let doorSeg = null, doorN = null;
+    v.forEach((P, i) => { const Q = v[(i + 1) % v.length]; if (i !== bi) { segs.push([P, Q]); return; }
+      const ex = Q[0] - P[0], ey = Q[1] - P[1], L = Math.hypot(ex, ey), ux = ex / L, uy = ey / L, mx = (P[0] + Q[0]) / 2, my = (P[1] + Q[1]) / 2;
+      const P1 = [mx - ux * G_DOOR / 2, my - uy * G_DOOR / 2], P2 = [mx + ux * G_DOOR / 2, my + uy * G_DOOR / 2]; segs.push([P, P1], [P2, Q]); doorSeg = [P1, P2]; doorN = [wind * uy, -wind * ux]; });
+    return { v, segs, doorSeg, doorN, wind, lp: [def.lp[0] * R * .85, def.lp[1] * R * .85] };
+  }
+  const REG = { tri: ['triangle', 3], sq: ['square', 4], pent: ['pentagon', 5], hex: ['hexagon', 6], circ: ['circle', 22] };
+  function gPiece(x, y, kind, face, need, R) {   // one shape of a formation
+    if (kind === 'prism') return makePrism(x, y);
+    if (kind.startsWith('bump')) { const n = +kind.slice(4) || 4; return makeBumper(x, y, n, R * .8); }
+    const role = gCount % GROLES.length, st = makeStack({ root: 0, qual: 'maj', dir: GDIRS[gCount % GDIRS.length], rate: 4, hold: G_HOLD, gate: .55, col: COLS[gCount % COLS.length], sound: G.sound });
+    let geo, shape, n;
+    if (REG[kind]) { [shape, n] = REG[kind]; geo = rotGeo(makeShape(n, R, null), faceAng(face)); } else { shape = kind; geo = oddGeo(kind, R, face); n = geo.v.length; }
+    const ds = geo.doorSeg, Rb = Math.max(...geo.v.map(([a, b]) => Math.hypot(a, b)));
+    Object.assign(st, { gx: true, x, y, R: Rb, shape, n, verts: geo.v, segs: geo.segs, doorSeg: ds, doorN: geo.doorN, dc: [(ds[0][0] + ds[1][0]) / 2, (ds[0][1] + ds[1][1]) / 2], need, got: 0, role, wind: geo.wind, lp: geo.lp });
+    gSetChord(st); gCount++; st.next = 0; return st;
+  }
+  // ---------- FORMATIONS (the "levels": the cascade is built from these patterns) ----------
+  // Each returns pieces {x (0-1 of the width), y (px above the formation's bottom row, so negative = higher), k (kind), f (face), need?}.
+  // The director mirrors them left/right at random (inverted patterns) and picks by difficulty, so the first minutes are full of
+  // easy, musical shots: openings that face the walls (one bank), prisms with shapes waiting in their rainbow, staircases, cups.
+  const RND = (a) => a[Math.floor(Math.random() * a.length)];
+  const FORM = {
+    wallBanks: (d) => [{ x: .13, y: 0, k: RND(['sq', 'pent', 'hex']), f: 'left' }, { x: .87, y: -60, k: RND(['sq', 'pent', 'hex']), f: 'right' }, { x: .5, y: -170, k: RND(['tri', 'circ']), f: 'down' }],
+    staircase: (d) => [{ x: .2, y: 0, k: 'sq', f: 'down' }, { x: .5, y: -95, k: 'pent', f: 'down' }, { x: .8, y: -190, k: 'hex', f: d < .3 ? 'down' : 'left' }],
+    prismGarden: (d) => [{ x: .5, y: 0, k: 'prism' }, { x: .2, y: -150, k: RND(['sq', 'circ', 'L']), f: 'down', need: 2 + Math.round(d * 3) }, { x: .5, y: -220, k: RND(['hex', 'U']), f: 'down', need: 2 + Math.round(d * 3) }, { x: .8, y: -150, k: RND(['pent', 'chev']), f: 'down', need: 2 + Math.round(d * 3) }],
+    cornerPockets: (d) => [{ x: .14, y: 0, k: 'L', f: 'left' }, { x: .86, y: 0, k: 'L', f: 'right' }, { x: .5, y: -120, k: 'chev', f: 'down' }],
+    cupRow: (d) => [{ x: .2, y: 0, k: 'U', f: 'down' }, { x: .5, y: -40, k: 'T', f: 'down' }, { x: .8, y: 0, k: 'U', f: 'down' }],
+    ceilingRow: (d) => [{ x: .2, y: 0, k: RND(['sq', 'hex']), f: 'up' }, { x: .5, y: -30, k: 'para', f: 'up' }, { x: .8, y: 0, k: RND(['pent', 'circ']), f: 'up' }],
+    bumperFunnel: (d) => [{ x: .28, y: 0, k: 'bump4' }, { x: .72, y: 0, k: 'bump4' }, { x: .5, y: -150, k: RND(['hex', 'U', 'circ']), f: 'down' }, { x: .15, y: -230, k: 'sq', f: 'left' }],
+    diagonals: (d) => [{ x: .18, y: 0, k: 'sq', f: Math.PI * .75 }, { x: .82, y: -70, k: 'sq', f: Math.PI * .25 }, { x: .5, y: -190, k: 'para', f: 'down' }],
+    zigzag: (d) => [{ x: .25, y: 0, k: 'pent', f: 'right' }, { x: .75, y: -95, k: 'pent', f: 'left' }, { x: .25, y: -190, k: 'hex', f: 'right' }, { x: .75, y: -285, k: 'hex', f: 'left' }],
+    fortress: (d) => [{ x: .38, y: 0, k: 'bump3' }, { x: .62, y: 0, k: 'bump3' }, { x: .5, y: -120, k: RND(['U', 'T', 'hex']), f: 'up' }, { x: .12, y: -200, k: 'chev', f: 'left' }, { x: .88, y: -200, k: 'chev', f: 'right' }],
+    prismCross: (d) => [{ x: .25, y: 0, k: 'prism' }, { x: .7, y: -110, k: RND(['L', 'T']), f: 'left', need: 3 + Math.round(d * 3) }, { x: .55, y: -260, k: 'hex', f: 'down', need: 3 + Math.round(d * 3) }, { x: .9, y: -250, k: 'bump4' }],
+  };
+  // [name, from difficulty, to difficulty, weight]
+  const FORM_TABLE = [['wallBanks', 0, .7, 3], ['staircase', 0, .6, 2], ['prismGarden', 0, 1, 2.2], ['cornerPockets', .05, .9, 2], ['cupRow', .12, 1, 1.6],
+    ['ceilingRow', .25, 1, 1.5], ['bumperFunnel', .2, 1, 1.5], ['diagonals', .3, 1, 1.4], ['zigzag', .45, 1, 1.4], ['fortress', .55, 1, 1.3], ['prismCross', .35, 1, 1.2]];
+  function gFormation(baseY) {
+    const d = gDiff(), pool = FORM_TABLE.filter(([n, a, b]) => d >= a && d <= b && n !== G.lastForm);
+    let pick = null; if (G.formNo < 3) pick = ['wallBanks', 'prismGarden', 'staircase'][G.formNo];   // the opening run: one bank, a prism, a staircase
+    if (G.forceForm) pick = G.forceForm;
+    if (!pick) { let tot = pool.reduce((a, r) => a + r[3], 0), r = Math.random() * tot; for (const row of pool) { r -= row[3]; if (r <= 0) { pick = row[0]; break; } } pick = pick || pool[0][0]; }
+    G.lastForm = pick; G.formNo++;
+    const mirror = Math.random() < .5, flip = { left: 'right', right: 'left' }, Rf = Math.min(46, W * .115);
+    const pcs = FORM[pick](d), top = Math.min(...pcs.map((q) => q.y)), base = baseY != null ? baseY : -Rf - 20;
+    for (const q of pcs) {
+      const x = clamp((mirror ? 1 - q.x : q.x) * W, Rf + 6, W - Rf - 6), f = mirror ? (typeof q.f === 'number' ? Math.PI - q.f : flip[q.f] || q.f) : q.f;
+      const need = q.need || Math.max(2, Math.round(2 + d * 7 + (Math.random() - .5) * 2));
+      G.stacks.push(gPiece(x, base + q.y, q.k, f || 'down', need, Rf));
+    }
+    return base + top - Rf;   // the formation's top edge
+  }
+  function gDirector(t) {   // a new formation once the last one has come fully in (plus a breath), and there's room
+    const live = G.stacks.filter((o) => !o.solid && !o.bh).length, cap = 6 + Math.round(gDiff() * 3);
+    const highest = Math.min(Infinity, ...G.stacks.map((o) => o.y - o.R));
+    if (live < cap && highest > 24 && t > G.spawnNext) { gFormation(); G.spawnNext = t + .8; }   // the next pattern follows as soon as the last one is in
+  }
   function gStart() {
     G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.shieldUntil = 0; G.shieldNext = 0; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.clearLog = []; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; dronesStopAll(); lzPadOff(now()); $('gChord').textContent = GPROG[0].name;
     T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true; $('toast').classList.remove('show');
-    for (const yy of [.14, .3, .46]) gSpawn(yy * H);
+    G.formNo = 0; G.lastForm = null; G.t0 = now();
+    const top1 = gFormation(H * .5); gFormation(top1 - 70 - Math.min(46, W * .115));   // the first two are already on screen
     $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in the shapes. +5 for each one you clear. Don’t let one touch the cannon!');
   }
   function gExit() { gSoundOpen(false); dronesStopAll(); lzPadOff(now()); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
@@ -573,7 +662,8 @@
   const SW_TOL = 16, SPOT_DELAY = 2.5, ZONE_LEAD = 4, ZONE_FORCE = 6;
   function absSegs(o, inflate) {   // a shape's walls in screen space, pushed outward by `inflate` (the ball's radius) so rays match real bounces
     return o.segs.map(([P, Q]) => { const ex = Q[0] - P[0], ey = Q[1] - P[1], L = Math.hypot(ex, ey); let nx = ey / L, ny = -ex / L;
-      const mx = (P[0] + Q[0]) / 2, my = (P[1] + Q[1]) / 2; if (nx * mx + ny * my < 0) { nx = -nx; ny = -ny; }
+      const mx = (P[0] + Q[0]) / 2, my = (P[1] + Q[1]) / 2;
+      if (o.wind) { nx *= o.wind; ny *= o.wind; } else if (nx * mx + ny * my < 0) { nx = -nx; ny = -ny; }   // concave shapes (L, U...) use their winding
       const ux = ex / L * inflate * 2.5, uy = ey / L * inflate * 2.5;   // also stretched past the corners, so no ray slips through a corner gap
       return [o.x + P[0] + nx * inflate - ux, o.y + P[1] + ny * inflate - uy, o.x + Q[0] + nx * inflate + ux, o.y + Q[1] + ny * inflate + uy, nx, ny, o]; });
   }
@@ -729,7 +819,7 @@
     if (G.shieldIcon) { G.shieldIcon.y += fall; if (G.shieldIcon.y - SHIELD_R > H) G.shieldIcon = null; return; }
     if (t < (G.shieldUntil || 0) || t < (G.shieldNext || 0)) return;
     const live = G.stacks.filter((s) => !s.solid && !s.bh), low = Math.max(0, ...live.map((s) => s.y + s.R)), floor = H - stripH();
-    const danger = (live.length >= 4 && low > H * .55) || (live.length >= 3 && low > floor - 70);
+    const danger = (live.length >= 5 && low > H * .66) || (live.length >= 3 && low > floor - 70);   // a lot of shapes, and close to the cannon
     if (!danger) return;
     for (let k = 0; k < 12; k++) { const x = 30 + Math.random() * (W - 60), y = 90 + Math.random() * H * .3;
       if (G.stacks.every((o) => Math.hypot(o.x - x, o.y - y) > o.R + SHIELD_R + 12)) { G.shieldIcon = { x, y, t0: t }; return; } }
@@ -779,8 +869,8 @@
   // The gap faces up or up-sideways (Phill: harder), so the only way in is a tricky bank off the ceiling.
   const CL_R = 30, CL_GAP = 52;
   function clusterRing(hx, hy) {
-    const rr = BH_R + CL_R + 8, ga = CL_GAP / rr + .55, side = Math.random() < .5;
-    const up = .45 + Math.random() * (Math.PI / 2 - .45), gapA = side ? -up : -Math.PI + up;   // Phill: gap on the top or upper sides (26°-90° up)
+    const d = gDiff(), rr = BH_R + CL_R + 8, ga = (CL_GAP + 22 * (1 - d)) / rr + .55, side = Math.random() < .5;   // early holes: a wider gap
+    const up = .45 + Math.random() * (Math.PI / 2 - .45) * (.35 + .65 * d), gapA = side ? -up : -Math.PI + up;   // gap on the top or upper sides; early ones lean sideways (easier)
     const m = Math.ceil((2 * Math.PI - ga) * rr / 36) + 1, step = (2 * Math.PI - ga) / (m - 1), pieces = [];
     for (let k = 0; k < m; k++) { const a = gapA + ga / 2 + k * step, nn = [4, 5, 6][Math.floor(Math.random() * 3)], rot = Math.random() * 2 * Math.PI, v = [];
       for (let q = 0; q < nn; q++) { const b = rot + 2 * Math.PI * q / nn; v.push([Math.cos(b) * CL_R, Math.sin(b) * CL_R]); }
@@ -820,7 +910,7 @@
   function sweetSpawn(sw, t) {   // phase 2: the group arrives at the top, hole in view, then falls at normal speed
     const d = sw.design, o0 = 0;
     for (const o of d.shapes) { const st = makeStack({ col: '#6D3BF8', sound: G.sound, dir: 'up' }); Object.assign(st, o, { gx: true, y: o.y + o0, need: 0, got: 0, role: 0 }); gSetChord(st); st.group = sw; G.stacks.push(st); sw.members.push(st); }
-    const h = makeHole(d.hole.x, d.hole.y + o0, Math.round(2 * (3 + Math.min(5, G.groupsDone) + Math.random() * 2))); h.group = sw; G.stacks.push(h); sw.members.push(h); sw.hole = h;
+    const h = makeHole(d.hole.x, d.hole.y + o0, Math.round(5 + 9 * gDiff() + Math.random() * 2)); h.group = sw; G.stacks.push(h); sw.members.push(h); sw.hole = h;
     sw.phase = 'group'; G.groupsDone++; G.melIdx = -1;   // each black hole starts its melody from the top
   }
   function sweetStep(fall, t) {
@@ -1053,7 +1143,7 @@
     sweetStep(fall, t);
     // keep new shapes coming from the top (held back while a sweet-spot group is still sliding in, so nothing lands in its paths)
     const holdBack = G.sweet && (G.sweet.phase === 'zone' || G.sweet.members.some((m) => G.stacks.includes(m) && m.y - m.R < 150));
-    if (!holdBack && G.stacks.filter((o) => !o.solid).length < gMaxOnScreen() && t > G.spawnNext) { if (gSpawn(-90)) G.spawnNext = t + 3.5 / (1 + .05 * G.cleared); }
+    if (!holdBack) gDirector(t);
     if (Math.floor(t * 4) !== G.hudTick) { G.hudTick = Math.floor(t * 4); gHud(); }
     // balls: small sub-steps so they can't skip through thin walls (more when they're super fast)
     for (let i = T.balls.length - 1; i >= 0; i--) {
@@ -1137,10 +1227,10 @@
     const ds = s.doorSeg, o1 = meltPt(s, ds[0][0], ds[0][1] * (s.n > 12 ? .995 : 1), t, a), o2 = meltPt(s, ds[1][0], ds[1][1] * (s.n > 12 ? .995 : 1), t, a);
     g.setLineDash([1, 7]); g.lineWidth = 2; g.strokeStyle = rgba('#FDE8B9', .55 + .3 * Math.sin(t * 6)); g.beginPath(); g.moveTo(o1[0], o1[1]); g.lineTo(o2[0], o2[1]); g.stroke(); g.setLineDash([]);
     // text sags and stretches with the shape
-    const tc = meltPt(s, 0, s.n === 3 ? s.R * .18 : 0, t, a);
+    const tc = s.lp ? meltPt(s, s.lp[0], s.lp[1], t, a) : meltPt(s, 0, s.n === 3 ? s.R * .18 : 0, t, a);
     g.save(); g.translate(tc[0], tc[1]); g.scale(1 + .08 * a * Math.sin(t * 2 + s.id), 1 + .35 * a); g.rotate(.08 * a * Math.sin(t * 1.3 + s.id));
     g.fillStyle = '#FFF4EA'; g.font = `800 ${Math.round(s.R * .5)}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(left, 0, 0); g.restore();
-    const lc = meltPt(s, 0, -s.R * (s.n === 3 ? .1 : .5), t, a);
+    const lc = s.lp ? meltPt(s, s.lp[0], s.lp[1] - s.R * .32, t, a) : meltPt(s, 0, -s.R * (s.n === 3 ? .1 : .5), t, a);
     g.fillStyle = rgba(s.col, .95); g.font = '800 10px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText((s.group ? '✦ ' : '') + s.chordName + ' · ' + GROLES[s.role].name + ' ' + DIR_ICON[s.dir] + (s.d > 0 ? '  ↓' + Math.round(gBend(s)) : ''), lc[0], lc[1]); g.textAlign = 'left';
   }
 

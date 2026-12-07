@@ -54,3 +54,8 @@
 #gsound .susrow input { width: min(220px, 50vw); accent-color: #FD80C3; }
 #gsound .susrow b { color: var(--pink); font-size: 13px; min-width: 70px; text-align: left; }
 #gsound small + .susrow, #gsound .susrow + small { margin-bottom: 14px; }
+
+/* two-thumb tutorial (Phill): one picture, then play */
+.card.tut { align-items: center; text-align: center; }
+.card.tut svg { max-width: 70vw; height: auto; }
+#gtut { background: rgba(16,1,34,.9); }
