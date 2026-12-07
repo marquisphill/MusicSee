@@ -1161,7 +1161,7 @@
   // lzPadMod moves the band-pass to where the beams cross and leans on it the faster the player moves (like bow speed on a string).
   function lzPadOn(notes, t, level) {
     const lv = (level == null ? 1 : level) * .12 / Math.sqrt(notes.length);
-    if (lzPad && lzPad.n === notes.length) { hold(lzPad.out.gain, t); lzPad.out.gain.setTargetAtTime(lv, t, .03);
+    if (lzPad && lzPad.n === notes.length) { hold(lzPad.out.gain, t); lzPad.out.gain.setTargetAtTime(lv, t, .08);
       if (lzPad.key !== notes.join()) { lzPad.key = notes.join(); notes.forEach((m, i) => { for (let k = 0; k < 3; k++) lzPad.oscs[i * 3 + k].frequency.setTargetAtTime(hz(m), t, .03); }); }
       return; }
     lzPadOff(t);
@@ -1173,7 +1173,7 @@
     const verb = lzVerb(), wet = ctx.createGain(); wet.gain.value = .22; out.connect(wet); wet.connect(verb); verb.connect(master);   // Phill: saw synth with a little reverb
     lfo.type = 'triangle'; lfo.frequency.value = T.bpm / 30; lfoG.gain.value = .5; lfoF.gain.value = 1800;
     lfo.connect(lfoG); lfoG.connect(trem.gain); lfo.connect(lfoF); lfoF.connect(lp.frequency); lfo.start(t);
-    out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(lv, t, .02);
+    out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(lv, t, .12);   // smooth swell in, no attack click
     const oscs = notes.flatMap((m) => [-12, 0, 12].map((dt) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); return o; }));
     lzPad = { key: notes.join(), n: notes.length, out, oscs: [...oscs, lfo], bp, bpG, dry, trem, lfoG };
   }
@@ -1191,10 +1191,15 @@
     lzVerbNode = ctx.createConvolver(); lzVerbNode.buffer = buf; return lzVerbNode;
   }
   const inView = (a, b) => !((a[0] < 0 && b[0] < 0) || (a[0] > W && b[0] > W) || (a[1] < 0 && b[1] < 0) || (a[1] > H && b[1] > H));
-  function lzBlip(notes, t) {   // always a pad (Phill), never the player's ball sound: a quick, short-decay pluck of the pad synth
-    const out = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(2200, t); lp.frequency.exponentialRampToValueAtTime(500, t + .25); lp.Q.value = 1; lp.connect(out); out.connect(master);
-    const pk = .14 / Math.sqrt(notes.length); out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(pk, t + .006); out.gain.exponentialRampToValueAtTime(.0005, t + .28);
-    for (const m of notes) for (const dt of [-7, 7]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); o.stop(t + .32); }
+  // Phill (Dec 7): the crossing sound is no longer a stab: a subtle synth chord that swells in smoothly (slow attack),
+  // soft detuned saws + triangle under a mellow low-pass, a little reverb, and a gentle fade
+  function lzBlip(notes, t) {
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); lp.type = 'lowpass'; lp.Q.value = .5;
+    lp.frequency.setValueAtTime(900, t); lp.frequency.linearRampToValueAtTime(1700, t + .18); lp.frequency.exponentialRampToValueAtTime(800, t + 1.1);
+    lp.connect(out); out.connect(master); wet.gain.value = .3; out.connect(wet); wet.connect(lzVerb()); lzVerb().connect(master);
+    const pk = .075 / Math.sqrt(notes.length); out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(pk, t + .16); out.gain.setTargetAtTime(0, t + .3, .3);
+    for (const m of notes) for (const [type, dt, g0] of [['sawtooth', -7, .5], ['sawtooth', 7, .5], ['triangle', 0, .8]]) {
+      const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.detune.value = dt; o.frequency.value = hz(m); og.gain.value = g0; o.connect(og); og.connect(lp); o.start(t); o.stop(t + 1.6); }
   }
   function lzPadOff(t, tc) { const p = lzPad; if (!p) return; lzPad = null; tc = tc || .03; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, tc); for (const o of p.oscs) o.stop(t + tc * 8 + .05); }
   const LZ_BEAMS = 6;   // the beam sounds listen to the first 6 beams (the bright ones and a few faint)
@@ -1216,7 +1221,7 @@
     // no crossing stabs and no new beam pad (one already sounding carries on). The diamond's own chord is untouched.
     const aimV = Math.abs(aimAng - lzAim) / Math.max(1e-3, t - lzT), whip = aimV > 2.2;
     if (whip) G.whipAt = t; const calm = t - (G.whipAt || -9) > .15;
-    if (n > lzCross && beams > 2 && t - lzBlipAt > .07 && calm) { lzBlipAt = t; lzBlip(notes, t); }   // a new crossing: quick short pad chord
+    if (n > lzCross && beams > 2 && t - lzBlipAt > .3 && calm) { lzBlipAt = t; lzBlip(notes, t); }   // a new crossing: quick short pad chord
     lzCross = n;
     // the bow: how fast the aim is moving while the beams cross, smoothed; the crossing point picks the band-pass (higher on screen = brighter)
     const cx = cannon().x, dt = Math.max(1e-3, t - lzT), speed = (Math.abs(aimAng - lzAim) + Math.abs(cx - lzX) / 300) / dt; lzAim = aimAng; lzX = cx; lzT = t;   // aiming or sliding the cannon both bow
