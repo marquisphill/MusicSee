@@ -571,6 +571,18 @@
   // [name, from difficulty, to difficulty, weight]
   const FORM_TABLE = [['wallBanks', 0, .7, 3], ['staircase', 0, .6, 2], ['prismGarden', 0, 1, 2.2], ['cornerPockets', .05, .9, 2], ['cupRow', .12, 1, 1.6],
     ['ceilingRow', .25, 1, 1.5], ['bumperFunnel', .2, 1, 1.5], ['diagonals', .3, 1, 1.4], ['zigzag', .45, 1, 1.4], ['fortress', .55, 1, 1.3], ['prismCross', .35, 1, 1.2]];
+  // REACHABLE OPENINGS (Phill, Dec 7): every opening must be hittable by the cannon, straight or by bank shot, all the way down.
+  // canHit traces real ball paths (same tracer as the laser, falling frame, up to 3 bounces) from several rail spots at several
+  // heights the shape will pass through. Other clearable shapes are ignored (they can be cleared); solid pieces count.
+  function canHit(st, solids, hs) {
+    const y0 = st.y, f = gFall(), fieldLow = H - stripH() - st.R - 16, heights = hs || [H * .2, H * .42, H * .62, Math.max(H * .62, fieldLow), H - st.R - 30];
+    let ok = 0;
+    for (const hy of heights) { const dy = hy - y0; st.y = hy; const sol = solids.map((o) => ({ ...o, y: o.y + dy })), world = traceWorld([st, ...sol], null); let hit = false;
+      for (let ci = 0; ci < 5 && !hit; ci++) { const c = { x: RAIL_PAD + (W - 2 * RAIL_PAD) * ci / 4, y: H - 46 };
+        for (let a = AIM_MIN; a <= AIM_MAX && !hit; a += .006) { const rec = { pts: [], touched: [], tk: [], goal: null, fan: [] }; traceShot(a, c, f, world, null, rec, 3); if (rec.goal && rec.goal.s === st) hit = true; } }
+      if (hit) ok++; }
+    st.y = y0; return ok / heights.length;
+  }
   function gFormation(baseY) {
     const d = gDiff(), pool = FORM_TABLE.filter(([n, a, b]) => d >= a && d <= b && n !== G.lastForm);
     let pick = null; if (G.formNo < 3) pick = ['wallBanks', 'prismGarden', 'staircase'][G.formNo];   // the opening run: one bank, a prism, a staircase
@@ -582,9 +594,19 @@
     for (const q of pcs) {
       const x = clamp((mirror ? 1 - q.x : q.x) * W, Rf + EDGE_GAP, W - Rf - EDGE_GAP), f = mirror ? (typeof q.f === 'number' ? Math.PI - q.f : flip[q.f] || q.f) : q.f;
       // Phill: early shapes cleared before they were even fully in view, so the first minutes need a few more balls (+3, fading out by d = .4)
-      const need = (q.need || Math.max(2, Math.round(2 + d * 7 + (Math.random() - .5) * 2))) + Math.round(3 * Math.max(0, 1 - d / .4));
+      // Phill (Dec 7): shapes were clearing too fast, so every count is 30% higher
+      const need = Math.round(((q.need || Math.max(2, Math.round(2 + d * 7 + (Math.random() - .5) * 2))) + Math.round(3 * Math.max(0, 1 - d / .4))) * 1.3);
       const py = base + q.y; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - py) < o.R + Rf + 12)) continue;   // never on top of something already there
-      const st = gPiece(x, py, q.k, f || 'down', need, Rf); G.stacks.push(st); if (baseY != null && py > 0 && G.cleared > 0) burst(x, py, st.col || '#FDE8B9', now(), 10);   // shapes filling a gap pop in with a sparkle
+      let st = gPiece(x, py, q.k, f || 'down', need, Rf);
+      if (!st.solid && !st.prism && !st.bumper && st.doorSeg) {   // make sure the opening can be hit; otherwise turn it until it can
+        const solids = G.stacks.filter((o) => o.solid || o.bumper || o.prism); let best = canHit(st, solids), bestSt = st; const orig = best;
+        if (best < 1) for (const fa of [Math.PI / 2, Math.PI / 4, 3 * Math.PI / 4, 0, Math.PI, -Math.PI / 4, -3 * Math.PI / 4, -Math.PI / 2]) {
+          gCount--; const alt = gPiece(x, py, q.k, fa, need, Rf), sc = canHit(alt, solids); if (sc > best) { best = sc; bestSt = alt; } if (best >= 1) break; }
+        if (best < 1) for (const k2 of ['pent', 'sq', 'hex']) for (const fa of [-Math.PI / 2, Math.PI, 0, -Math.PI / 4, -3 * Math.PI / 4]) {   // still not hittable everywhere: swap to a simpler shape
+          if (best >= 1) break; gCount--; const alt = gPiece(x, py, k2, fa, need, Rf), sc = canHit(alt, solids); if (sc > best) { best = sc; bestSt = alt; } }
+        st = bestSt; G.reach = (G.reach || []).concat([[q.k, orig, best]]).slice(-200);
+      }
+      G.stacks.push(st); if (baseY != null && py > 0 && G.cleared > 0) burst(x, py, st.col || '#FDE8B9', now(), 10);   // shapes filling a gap pop in with a sparkle
     }
     { const pr = G.stacks.find((o) => o.prism && !o.blue); if (pr && !G.stacks.some((o) => o.blue) && Math.random() < .45) placeBlue(pr); }   // often a blue diamond joins a clear one
     return base + top - Rf;   // the formation's top edge
@@ -1725,5 +1747,5 @@
     $('gExit').textContent = '✕ Build';
   }
   $('bPlay').onclick = () => bPlay();
-  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector };
+  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece };
 })();

@@ -194,3 +194,8 @@ Phill asked for a blank project to build his own Stack Fall cascades. Pick a pie
 ### Black hole suction (Dec 7)
 - A ball that gets into the cluster's gap (the gap's mouth, `SUCK_MOUTH`) or anywhere inside the ring (`SUCK_IN`) is sucked in: it homes straight into the black hole. Balls near the cluster but outside the gap are not affected.
 - The laser and the shot solver treat anything that reaches inside the ring as a hit, so the laser turns gold as soon as it goes into the gap.
+
+### Every opening can be hit (Dec 7)
+- Analysis: about half of all generated shapes (65 of 137 on a phone, 77 of 141 on a foldable) had an opening that could not be hit at some point on the way down, almost always once they sank to the bottom strip (openings facing down or toward a nearby wall).
+- `canHit` traces real ball paths (the laser's tracer, falling frame, up to 3 bounces) from 5 rail spots at 5 heights, from near the top to just above the bottom. Every new shape is checked; if its opening fails anywhere, it is turned to another direction, and as a last resort swapped for a simpler shape, until it passes. After the fix: 0 failures in 283 test shapes. Solid pieces (bumpers, prisms, clusters) count as obstacles; other clearable shapes don't (they can be cleared).
+- Shapes need 30% more balls.
