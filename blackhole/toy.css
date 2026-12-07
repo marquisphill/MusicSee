@@ -47,3 +47,29 @@
 #toast { max-width: 92vw; white-space: normal; text-align: center; }
 
 #fsStart { display: block; margin: 10px auto 0; }
+
+#gScore.neg { color: #FF5A7A; }
+#gbar .boost { color: #FDC626; margin-left: 4px; }
+#gsound .susrow { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 4px 0 6px; font-weight: 800; color: var(--cream); }
+#gsound .susrow input { width: min(220px, 50vw); accent-color: #FD80C3; }
+#gsound .susrow b { color: var(--pink); font-size: 13px; min-width: 70px; text-align: left; }
+#gsound small + .susrow, #gsound .susrow + small { margin-bottom: 14px; }
+
+/* two-thumb tutorial (Phill): one picture, then play */
+.card.tut { align-items: center; text-align: center; }
+.card.tut svg { max-width: 70vw; height: auto; }
+#gtut { background: rgba(16,1,34,.9); }
+
+/* cascade builder */
+#bbar { position: fixed; top: 0; left: 0; right: 0; z-index: 3; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: max(10px, env(safe-area-inset-top)) 12px 8px; background: linear-gradient(#100122ee, #10012200); }
+#bpal { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; display: flex; gap: 6px; overflow-x: auto; padding: 8px 10px max(10px, env(safe-area-inset-bottom));
+  background: #12022ae6; border-top: 1px solid #ffffff22; }
+#bpal button { flex: 0 0 auto; min-width: 58px; min-height: 52px; border-radius: 14px; border: 1px solid #ffffff30; background: #2a0f48d0; color: #fff; font-weight: 800; font-size: 20px; line-height: 1; padding: 6px 8px; }
+#bpal button small { display: block; font-size: 10px; font-weight: 700; margin-top: 4px; opacity: .8; }
+#bpal button.on { border-color: #FDC626; box-shadow: 0 0 12px #FDC62688; background: #4a1d6e; }
+#bsel { position: fixed; left: 0; right: 0; z-index: 4; display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; padding: 8px 10px;
+  background: #160629e6; border-top: 1px solid #ffffff22; }
+#bsel .brow { display: inline-flex; align-items: center; gap: 6px; }
+#bsel .brow b { min-width: 34px; text-align: center; }
+#bsel .lab { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--cream); }
