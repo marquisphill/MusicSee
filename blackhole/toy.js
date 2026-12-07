@@ -172,6 +172,11 @@
   const inRect = (r, x, y, pad = 0) => x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad;
   // the cannon rides an invisible rail along the bottom of the screen
   let railX = .5; try { railX = +(localStorage.getItem('bhd.toy.rail') || .5); } catch (e) {}
+  // Phill (Dec 7): the top of the screen is an invisible bumper. It used to sit behind the score bar, so balls vanished under the
+  // bar before bouncing; now the bounce line is the bar's lower edge, nothing drawn. (Seen from the falling shapes it rises.)
+  let ceilPx = 44; const ceilMeasure = () => { const h = $('gbar').offsetHeight; if (h) ceilPx = Math.max(4, h - 2); };
+  const CEIL = () => G.on ? ceilPx : 4;
+  addEventListener('resize', () => setTimeout(ceilMeasure, 50));
   const RAIL_PAD = 40, cannon = () => ({ x: clamp(railX * W, RAIL_PAD, W - RAIL_PAD), y: H - 46 });
   // each stack is a box with a door in one wall. "auto" puts the door on the wall that faces the cannon.
   function doorSide(s) {
@@ -580,23 +585,40 @@
       const x = clamp((mirror ? 1 - q.x : q.x) * W, Rf + EDGE_GAP, W - Rf - EDGE_GAP), f = mirror ? (typeof q.f === 'number' ? Math.PI - q.f : flip[q.f] || q.f) : q.f;
       // Phill: early shapes cleared before they were even fully in view, so the first minutes need a few more balls (+3, fading out by d = .4)
       const need = (q.need || Math.max(2, Math.round(2 + d * 7 + (Math.random() - .5) * 2))) + Math.round(3 * Math.max(0, 1 - d / .4));
-      G.stacks.push(gPiece(x, base + q.y, q.k, f || 'down', need, Rf));
+      const py = base + q.y; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - py) < o.R + Rf + 12)) continue;   // never on top of something already there
+      const st = gPiece(x, py, q.k, f || 'down', need, Rf); G.stacks.push(st); if (baseY != null && py > 0 && G.cleared > 0) burst(x, py, st.col || '#FDE8B9', now(), 10);   // shapes filling a gap pop in with a sparkle
     }
     { const pr = G.stacks.find((o) => o.prism && !o.blue); if (pr && !G.stacks.some((o) => o.blue) && Math.random() < .45) placeBlue(pr); }   // often a blue diamond joins a clear one
     return base + top - Rf;   // the formation's top edge
   }
   function gDirector(t) {   // a new formation once the last one has come fully in (plus a breath), and there's room
-    const live = G.stacks.filter((o) => !o.solid && !o.bh).length, cap = 6 + Math.round(gDiff() * 3);
+    const live = G.stacks.filter((o) => !o.solid && !o.bh).length, cap = 7 + Math.round(gDiff() * 3);
     const highest = Math.min(Infinity, ...G.stacks.map((o) => o.y - o.R));
     if (live < cap && highest > 24 && t > G.spawnNext) { gFormation(); G.spawnNext = t + .8; }   // the next pattern follows as soon as the last one is in
   }
+  // Phill (Dec 7): big empty gaps (after a black hole, or just between patterns) are boring. Look down the playfield for the
+  // biggest stretch with nothing to clear; if it's more than about a quarter of the screen, a pattern pops in right there.
+  // Runs even while a black hole is on its way: fills land in view, below where the hole comes in.
+  function gGapFill(t) {
+    const live = G.stacks.filter((o) => !o.solid && !o.bh).length, cap = 7 + Math.round(gDiff() * 3);
+    if (t > (G.gapNext || 0)) {
+      const top = 70, bot = H - stripH() - 90, ys = G.stacks.filter((o) => !o.solid && !o.bh && o.y > top - 60 && o.y < bot + 60).map((o) => o.y).sort((a, b) => a - b);
+      let gTop = ys.length ? Math.min(ys[0], top + (bot - top) * .5) : top, best = 0, at = 0;   // the band above the top shape only counts once it's half the field (new ones are already falling in there)
+      for (const y of [...ys, bot + 60]) { if (y - gTop > best) { best = y - gTop; at = y; } gTop = Math.max(gTop, y); }
+      if (best > (bot - top) * .27 && live < cap + 3) {   // centre the pattern in the gap; if most of it lands on something (a hole's cluster), try again a bit higher/lower
+        const mid = Math.min(top + (bot - top) * .75, at - 70, at - best * .5 + 120), n0 = G.stacks.length;
+        for (const dy of [0, -110, 110, -220]) { const n = G.stacks.length; gFormation(Math.min(bot, mid + dy)); if (G.stacks.length - n0 >= 3 || G.stacks.length - n >= 2) break; }
+        G.gapNext = t + 1.2;
+      }
+    }
+  }
   function gStart() {
     G.custom = false; $('gExit').textContent = '✕ Toy';
-    G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.shieldUntil = 0; G.shieldNext = 0; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.clearLog = []; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; dronesStopAll(); lzPadOff(now()); $('gChord').textContent = GPROG[0].name;
+    G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.shieldUntil = 0; G.shieldNext = 0; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.clearLog = []; G.t0 = now(); G.spawnNext = 0; G.gapNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; dronesStopAll(); lzPadOff(now()); $('gChord').textContent = GPROG[0].name;
     T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true; $('toast').classList.remove('show');
     G.formNo = 0; G.lastForm = null; G.t0 = now();
     const top1 = gFormation(H * .5); gFormation(top1 - 70 - Math.min(46, W * .115));   // the first two are already on screen
-    $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in the shapes. +5 for each one you clear. Don’t let one reach the bottom!');
+    $('bar').hidden = true; $('gbar').hidden = false; ceilMeasure(); gHud(); toast('Land balls in the shapes. +5 for each one you clear. Don’t let one reach the bottom!');
   }
   function gExit() { gSoundOpen(false); dronesStopAll(); lzPadOff(now()); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
   function gOver(t, done) {
@@ -738,7 +760,7 @@
   function bankShots(c, targets, surf, all) {
     const shots = [], top = 24, floor = H - stripH() - 10;
     const block = all.flatMap((o) => absSegs(o, BALL_R + 1));
-    const surfaces = [{ a: [4, top], b: [4, floor], n: [1, 0], o: null }, { a: [W - 4, top], b: [W - 4, floor], n: [-1, 0], o: null }, { a: [4, 4], b: [W - 4, 4], n: [0, 1], o: null }];
+    const surfaces = [{ a: [4, top], b: [4, floor], n: [1, 0], o: null }, { a: [W - 4, top], b: [W - 4, floor], n: [-1, 0], o: null }, { a: [4, CEIL()], b: [W - 4, CEIL()], n: [0, 1], o: null }];
     for (const o of surf) for (const sg of absSegs(o, BALL_R)) { const L = Math.hypot(sg[2] - sg[0], sg[3] - sg[1]); if (L < 26) continue;
       const k = 8 / L; surfaces.push({ a: [sg[0] + (sg[2] - sg[0]) * k, sg[1] + (sg[3] - sg[1]) * k], b: [sg[2] - (sg[2] - sg[0]) * k, sg[3] - (sg[3] - sg[1]) * k], n: [sg[4], sg[5]], o }); }
     for (const T of targets) {
@@ -872,7 +894,7 @@
       for (const sg of segs) { const h = raySeg(px, py, dx, dy, sg); if (h && h.t / rs < best) { best = h.t / rs; kind = 'seg'; seg = sg; } }
       let door = null; for (const dr of doors) { const h = raySeg(px, py, dx, dy, dr); if (h && h.t / rs < best) { best = h.t / rs; kind = 'door'; door = dr[4]; } }
       if (vx < 0 && (4 - px) / vx < best) { best = (4 - px) / vx; kind = 'side'; } else if (vx > 0 && (W - 4 - px) / vx < best) { best = (W - 4 - px) / vx; kind = 'side'; }
-      if (vy < 0 && (4 - wy) / vy < best) { best = (4 - wy) / vy; kind = 'top'; } else if (vy > 0 && (H - 4 - wy) / vy < best) { best = (H - 4 - wy) / vy; kind = 'top'; }
+      if (vy < 0 && (CEIL() - wy) / vy < best) { best = (CEIL() - wy) / vy; kind = 'top'; } else if (vy > 0 && (H - 4 - wy) / vy < best) { best = (H - 4 - wy) / vy; kind = 'top'; }
       if (hole) { const ox = px - hole.x, oy = py - hole.y, B = ox * rx + oy * ry, C = ox * ox + oy * oy - hr * hr, disc = B * B - rs * rs * C;
         if (disc >= 0) { const th = (-B - Math.sqrt(disc)) / (rs * rs); if (th > 0 && th < best) { best = th; kind = 'hole'; } } }
       if (!kind || tt + best > BALL_LIFE - .3) { if (rec) { const tl = Math.max(0, BALL_LIFE - .3 - tt); rec.pts.push([px + rx * tl, py + ry * tl]); } return null; }
@@ -1281,6 +1303,7 @@
     // stretch before it lands (or if its spot stays busy too long), and start again right behind it.
     const holdBack = G.sweet && G.sweet.phase === 'zone' && (G.sweet.holeAt != null || t - G.sweet.t0 > 4);
     if (!holdBack && !G.custom) gDirector(t);
+    if (!G.custom) gGapFill(t);
     if (G.custom && !G.over && !G.stacks.some((s) => !s.solid || s.bh)) return gOver(t, true);   // the cascade is done
     if (Math.floor(t * 4) !== G.hudTick) { G.hudTick = Math.floor(t * 4); gHud(); }
     // balls: small sub-steps so they can't skip through thin walls (more when they're super fast)
@@ -1293,9 +1316,9 @@
           for (let q = 0; q < 6; q++) burst(G.orb.x, G.orb.y, RAINBOW[q], t, 6); G.orb = null; G.fast = true; b.dead = true; break; }
         if (G.shieldIcon && !b.inside && Math.hypot(b.x - G.shieldIcon.x, b.y - G.shieldIcon.y) < SHIELD_R + BALL_R) {   // the shield power-up
           burst(G.shieldIcon.x, G.shieldIcon.y, '#C792FF', t, 30); G.shieldIcon = null; G.shieldUntil = t + SHIELD_SEC; G.shieldNext = t + SHIELD_SEC + 15; b.dead = true; break; }
-        const wb = (b.x < 4 && b.vx < 0) || (b.x > W - 4 && b.vx > 0) || (b.y < 4 && b.vy < 0) || (b.y > H - 4 && b.vy > 0);
+        const ceil = CEIL(), wb = (b.x < 4 && b.vx < 0) || (b.x > W - 4 && b.vx > 0) || (b.y < ceil && b.vy < 0) || (b.y > H - 4 && b.vy > 0);
         if (b.x < 4) { b.x = 4; b.vx = Math.abs(b.vx); b.banked = true; } else if (b.x > W - 4) { b.x = W - 4; b.vx = -Math.abs(b.vx); b.banked = true; }
-        if (b.y < 4) { b.y = 4; b.vy = Math.abs(b.vy); b.banked = true; } else if (b.y > H - 4) { b.y = H - 4; b.vy = -Math.abs(b.vy); b.banked = true; }
+        if (b.y < ceil) { b.y = ceil; b.vy = Math.abs(b.vy); b.banked = true; } else if (b.y > H - 4) { b.y = H - 4; b.vy = -Math.abs(b.vy); b.banked = true; }
         if (wb && fastBounce(b, t)) break;
         if (b.inside) {   // inside a shape: every wall hit plays a note. It can fall back out through the opening (Phill: more chances)
           const st = b.inside; let hit = false; for (const [P, Q] of st.segs) hit = bounceSeg(b, st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]) || hit;
@@ -1690,5 +1713,5 @@
     $('gExit').textContent = '✕ Build';
   }
   $('bPlay').onclick = () => bPlay();
-  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen };
+  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, gGapFill };
 })();

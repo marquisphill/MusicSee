@@ -180,3 +180,11 @@ Phill asked for a blank project to build his own Stack Fall cascades. Pick a pie
 - **Fast sweeps (Phill, Dec 7):** a very fast laser sweep across a diamond made an abrupt stab. The test showed it was the laser's own crossing stab and beam pad restarting as the beam shape jumped between frames. While the aim whips (over 2.2 rad/s, plus 0.15 s), crossing stabs don't fire and the beam pad doesn't start or rebuild; beam pad level changes no longer jump. A gentle limiter on the master output stops clear flourishes from clipping. The diamond chords are unchanged.
 - **Foldable sliders (Phill, Dec 7):** on a wide, near-square screen (an unfolded foldable: width ≥ 600 px, aspect 0.72-1.45), two see-through sliders with handles sit just above the rail strip: the left one moves the cannon along the rail, the right one aims (left end = far left, right end = far right). Each is at most 27% of the width (max 280 px), about half a split keyboard. Touching the track jumps the handle there; the handles follow the cannon and aim when they change another way. The old strip/trackpad controls still work. In the toy, holding the aim handle fires.
 - **Soft crossing chords (Phill, Dec 7):** the laser-crossing sound is now a subtle chord that swells in (160 ms attack, mellow saws + triangle, a little reverb, ~1 s fade) instead of a stab, at most every 0.3 s. The sustained beam pad also swells in (0.12 s) and moves level smoothly.
+
+### Never long empty stretches (Dec 7)
+- `gGapFill` looks down the playfield for the biggest stretch with nothing to clear. If it is more than about a quarter of the field, a pattern pops in (with a sparkle) in the middle of that gap, at most 3/4 of the way down. It also runs while a black hole is on its way and while its group is up, and it retries higher or lower if the cluster is in the way.
+- New pieces are never placed on top of an existing shape.
+- Live shape cap is 7 + 3 x difficulty.
+
+### Ceiling bumper (Dec 7)
+- The top of the playfield is an invisible bumper at the bottom edge of the score bar (`CEIL`, measured from `#gbar`). Balls, the laser and the shot solver all bounce off it.
