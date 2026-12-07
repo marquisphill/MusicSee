@@ -1,0 +1,1825 @@
+// Arp Cannon · MusicSee v3 toy
+// A cannon rides a rail along the bottom. Touch the bottom strip to slide it under your thumb; touch anywhere above to point the barrel at your thumb (the toy fires while held).
+// Chord stacks sit around the screen. Each ball that lands in a stack holds one of its notes (lowest free note first) for a few seconds.
+// Every stack runs an arpeggiator over the notes that are held right now, like FL Studio's channel arpeggiator:
+// direction Up / Down / Up-Down / Up-Down with doubled ends / Random, Time (1/8, 1/16, 1/32), Gate (note length) and Range (octaves).
+// All stacks share one clock, so they always play in time together. One pluck sound for now (sounds/toy-pluck-C4.wav).
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const cv = $('cv'), g = cv.getContext('2d');
+  let W = 0, H = 0, DPR = 1;
+  function resize() { DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; }
+  addEventListener('resize', resize); resize();
+
+  const COLS = ['#FD80C3', '#47ACFE', '#FDC626', '#AC4FFB', '#FEAC83', '#F525C4'];
+  const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const QUALS = { maj: [0, 4, 7], min: [0, 3, 7], '7': [0, 4, 7, 10], maj7: [0, 4, 7, 11], m7: [0, 3, 7, 10], sus2: [0, 2, 7], sus4: [0, 5, 7], add9: [0, 4, 7, 14] };
+  const DIRS = [['up', '↑ Up'], ['down', '↓ Down'], ['updown', '↑↓ Up-Down'], ['updown2', '↑↓ Doubled ends'], ['random', '? Random']];
+  const DIR_ICON = { up: '↑', down: '↓', updown: '↑↓', updown2: '↑↓²', random: '?' };
+  const RATES = [[2, '1/8'], [4, '1/16'], [8, '1/32']];   // steps per beat
+  const MAXN = 6, KEY_LO = 60, KEY_N = 24;                  // up to 6 notes per stack; note keyboard C4..B5
+  const BAR_H = 24, STACK_W = 104, DOOR = 40, BALL_R = 4, FIRE_RATE = 16, BALL_SPEED = 560, BALL_LIFE = 6;
+  const nn = (m) => NAMES[m % 12] + (Math.floor(m / 12) - 1);
+  const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  // ---------- state ----------
+  const chordNotes = (root, qual) => QUALS[qual].map((iv) => KEY_LO + root + iv).filter((m) => m < KEY_LO + KEY_N).sort((a, b) => a - b);
+  let nextId = 1;
+  function makeStack(o) {
+    const s = Object.assign({ x: .5, y: .3, root: 0, qual: 'maj', dir: 'up', rate: 4, range: 1, gate: .6, hold: 4, col: COLS[0], sound: 'pluck', door: 'auto' }, o);
+    s.id = nextId++; if (!s.notes) s.notes = chordNotes(s.root, s.qual);
+    s.held = []; s.i = 0; s.next = 0; s.fx = []; s.flash = 0; return s;
+  }
+  const DEFAULT_STACKS = [
+    { x: .22, y: .3, root: 0, qual: 'maj', dir: 'up', col: COLS[0] },
+    { x: .78, y: .3, root: 9, qual: 'min', dir: 'down', col: COLS[1] },
+    { x: .26, y: .76, root: 5, qual: 'maj7', dir: 'updown', col: COLS[2] },
+    { x: .74, y: .76, root: 7, qual: 'sus4', dir: 'updown2', rate: 2, col: COLS[3] },
+  ];
+  // ---------- presets: chord-stack layouts that sound good together ----------
+  // positions: four corners around the cannon, plus a top-centre and bottom-centre slot
+  const P4 = [[.22, .3], [.78, .3], [.26, .76], [.74, .76]], TOP = [.5, .2], BOT = [.5, .82];
+  const st = (pos, root, qual, dir, rate = 4, range = 1, gate = .6, extra = {}) => Object.assign({ x: pos[0], y: pos[1], root, qual, dir, rate, range, gate }, extra);
+  const PRESETS = [
+    { name: 'Pop Loop', desc: 'I–V–vi–IV in C: C, G, Am, F', bpm: 120, stacks: [
+      st(P4[0], 0, 'maj', 'up'), st(P4[1], 7, 'maj', 'down'), st(P4[2], 9, 'min', 'updown'), st(P4[3], 5, 'maj', 'up', 2)] },
+    { name: 'Buzz Town Night', desc: 'G# minor like your song: G#m, E, B, F#', bpm: 175, stacks: [
+      st(P4[0], 8, 'min', 'up'), st(P4[1], 4, 'maj', 'updown'), st(P4[2], 11, 'maj', 'down', 8, 1, .4), st(P4[3], 6, 'maj', 'updown2', 2, 2)] },
+    { name: 'Dreamy Sevenths', desc: 'Jazzy ii–V–I: Dm7, G7, Cmaj7, Am7', bpm: 92, stacks: [
+      st(P4[0], 2, 'm7', 'up', 4, 2), st(P4[1], 7, '7', 'down', 4, 2), st(P4[2], 0, 'maj7', 'updown', 2, 2, .9), st(P4[3], 9, 'm7', 'updown2', 4, 1)] },
+    { name: 'Sus Shimmer', desc: 'Open, floaty sus chords at 1/32', bpm: 140, stacks: [
+      st(P4[0], 0, 'sus2', 'up', 8, 2, .35), st(P4[1], 5, 'sus2', 'down', 8, 2, .35), st(P4[2], 7, 'sus4', 'updown', 8, 1, .35), st(P4[3], 2, 'sus2', 'random', 4, 2, .5)] },
+    { name: 'Andalusian', desc: 'Dark and Spanish: Am, G, F, E', bpm: 110, stacks: [
+      st(P4[0], 9, 'min', 'down'), st(P4[1], 7, 'maj', 'down'), st(P4[2], 5, 'maj', 'down'), st(P4[3], 4, 'maj', 'updown2', 4, 2)] },
+    { name: 'Add9 Sunrise', desc: 'Bright add9 chords: C, G, F plus Em', bpm: 128, stacks: [
+      st(P4[0], 0, 'add9', 'up', 4, 1), st(P4[1], 7, 'add9', 'updown'), st(P4[2], 5, 'add9', 'down'), st(P4[3], 4, 'min', 'up', 2, 2)] },
+    { name: 'Call and Answer', desc: 'Two stacks: C up, Am down. Easy to play', bpm: 150, stacks: [
+      st([.25, .4], 0, 'maj', 'up', 4, 2), st([.75, .4], 9, 'min', 'down', 4, 2)] },
+    { name: 'Arp Storm', desc: 'One big 6-note stack on random 1/32, with a bass pulse', bpm: 175, stacks: [
+      st(TOP, 0, 'custom', 'random', 8, 3, .3, { notes: [60, 64, 67, 71, 74, 79] }), st(BOT, 9, 'custom', 'up', 2, 1, .8, { notes: [57 + 12, 64 + 12] }),
+      st(P4[0], 5, 'maj7', 'updown', 4, 1), st(P4[1], 7, 'sus4', 'down', 4, 1)] },
+  ];
+  // a sound for each preset stack, in order
+  const PRESET_SOUNDS = { 'Pop Loop': ['pluck', 'bell', 'pad', 'bass'], 'Buzz Town Night': ['lead', 'pluck', 'chip', 'bass'], 'Dreamy Sevenths': ['keys', 'bell', 'pad', 'marimba'],
+    'Sus Shimmer': ['bell', 'chip', 'pluck', 'pad'], 'Andalusian': ['marimba', 'pluck', 'keys', 'lead'], 'Add9 Sunrise': ['keys', 'pluck', 'bell', 'bass'],
+    'Call and Answer': ['pluck', 'marimba'], 'Arp Storm': ['chip', 'bass', 'pad', 'bell'] };
+  for (const p of PRESETS) p.stacks.forEach((o, k) => { o.sound = (PRESET_SOUNDS[p.name] || [])[k] || 'pluck'; });
+  const T = { bpm: 175, stacks: [], balls: [], sparks: [], sel: null, muted: false };
+  function save() {
+    try { localStorage.setItem('bhd.toy', JSON.stringify({ bpm: T.bpm, stacks: T.stacks.map(({ x, y, root, qual, notes, dir, rate, range, gate, hold, col, sound, door }) => ({ x, y, root, qual, notes, dir, rate, range, gate, hold, col, sound, door })) })); } catch (e) {}
+  }
+  function load() {
+    let d = null; try { d = JSON.parse(localStorage.getItem('bhd.toy') || 'null'); } catch (e) {}
+    T.bpm = (d && d.bpm) || 175; T.stacks = ((d && d.stacks && d.stacks.length) ? d.stacks : DEFAULT_STACKS).map(makeStack);
+  }
+  load();
+  function applyPreset(p) {
+    try { localStorage.setItem('bhd.toy.prev', localStorage.getItem('bhd.toy') || ''); } catch (e) {}   // keep your own layout so it can come back
+    T.bpm = p.bpm; T.stacks = p.stacks.map((o, k) => makeStack(Object.assign({ col: COLS[k % COLS.length] }, o, o.notes ? { notes: o.notes.slice() } : {})));
+    T.balls = []; select(null); save(); syncBpm(); if (ctx) realign(); showPresets(false); toast(`${p.name} · ${p.bpm} BPM`);
+  }
+  function restorePrev() {
+    let d = null; try { d = JSON.parse(localStorage.getItem('bhd.toy.prev') || 'null'); } catch (e) {}
+    if (!d || !d.stacks) return toast('No earlier layout saved');
+    try { localStorage.setItem('bhd.toy.prev', localStorage.getItem('bhd.toy') || ''); } catch (e) {}
+    T.bpm = d.bpm || 175; T.stacks = d.stacks.map(makeStack); T.balls = []; select(null); save(); syncBpm(); if (ctx) realign(); showPresets(false); toast('Back to your last layout');
+  }
+
+  // ---------- audio ----------
+  let ctx = null, master = null, pluckBuf = null, t0 = 0;
+  const now = () => ctx ? ctx.currentTime : performance.now() / 1000;
+  async function loadPluck() { try { const r = await fetch('sounds/toy-pluck-C4.wav'); if (r.ok) pluckBuf = await ctx.decodeAudioData(await r.arrayBuffer()); } catch (e) {} }
+  // ---------- sounds: every stack picks one ----------
+  // pluck = the sample file; the rest are small Web Audio synths; "Your sample" = a file you load (recorded at C4, pitched for every note)
+  const SOUNDS = [['pluck', 'Pluck'], ['bell', 'Bell'], ['marimba', 'Marimba'], ['keys', 'Keys'], ['pad', 'Pad'], ['lead', 'Saw lead'], ['chip', 'Chiptune'], ['bass', 'Bass']];
+  const samples = {};   // name -> AudioBuffer, for sounds you load yourself
+  const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+  function env(gn, when, peak, a, len, rel) { rel *= relMul; gn.gain.setValueAtTime(0, when); gn.gain.linearRampToValueAtTime(peak, when + a); gn.gain.setValueAtTime(peak, when + Math.max(a, len)); gn.gain.linearRampToValueAtTime(0, when + Math.max(a, len) + rel); return when + Math.max(a, len) + rel + .02; }
+  function osc(type, f, when, end, out, detune = 0) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = detune; o.connect(out); o.start(when); o.stop(end); return o; }
+  let relMul = 1, lastVoice = null, voiceDest = null;   // voiceDest: send the next voices somewhere other than master (reverb)   // relMul stretches/shrinks every release (the game's Sustain); lastVoice = the newest voice's gain, for choking
+  function voice(sound, m, when, len) {
+    const gn = ctx.createGain(); gn.connect(master); if (voiceDest) gn.connect(voiceDest); const f = hz(m); lastVoice = { gn, at: when };
+    const buf = sound === 'pluck' ? pluckBuf : sound.startsWith('sample:') ? samples[sound.slice(7)] : null;
+    if (buf || sound === 'pluck' || sound.startsWith('sample:')) {
+      if (!buf) return voice('keys', m, when, len);                      // file not loaded: stand in with a synth
+      const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = Math.pow(2, (m - 60) / 12); src.connect(gn);
+      const end = env(gn, when, .42, .003, len, .05); src.start(when); src.stop(end); return; }
+    if (sound === 'bell') {     // FM bell: rings past the gate
+      const end = env(gn, when, .32, .004, len * .3, 1.1), mod = ctx.createOscillator(), mg = ctx.createGain(), car = ctx.createOscillator();
+      mod.frequency.value = f * 3.5; mg.gain.setValueAtTime(f * 2.2, when); mg.gain.exponentialRampToValueAtTime(f * .05, end); mod.connect(mg); car.frequency.value = f; mg.connect(car.frequency); car.connect(gn);
+      mod.start(when); car.start(when); mod.stop(end); car.stop(end); return; }
+    if (sound === 'marimba') {  // sine + quick 4th-partial knock
+      const end = env(gn, when, .5, .002, .02, .45); osc('sine', f, when, end, gn);
+      const k = ctx.createGain(); k.connect(gn); k.gain.setValueAtTime(.5, when); k.gain.exponentialRampToValueAtTime(.001, when + .08); osc('sine', f * 4, when, when + .1, k); return; }
+    if (sound === 'keys') {     // soft electric-piano style: triangle + a touch of the octave
+      const end = env(gn, when, .32, .005, len, .25); osc('triangle', f, when, end, gn); const o2 = ctx.createGain(); o2.gain.value = .25; o2.connect(gn); osc('sine', f * 2, when, end, o2); return; }
+    if (sound === 'pad') {      // two detuned saws through a soft filter, slow attack
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400; lp.connect(gn);
+      const end = env(gn, when, .16, .06, len, .3); osc('sawtooth', f, when, end, lp, -9); osc('sawtooth', f, when, end, lp, 9); return; }
+    if (sound === 'lead') {     // saw lead with a filter blip
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 6; lp.frequency.setValueAtTime(4200, when); lp.frequency.exponentialRampToValueAtTime(700, when + .18); lp.connect(gn);
+      const end = env(gn, when, .2, .004, len, .06); osc('sawtooth', f, when, end, lp); return; }
+    if (sound === 'chip') {     // square wave, short and bright
+      const end = env(gn, when, .12, .001, len * .8, .02); osc('square', f, when, end, gn); return; }
+    if (sound === 'bass') {     // an octave down: sine + triangle
+      const end = env(gn, when, .5, .004, len, .08); osc('sine', f / 2, when, end, gn); const t2 = ctx.createGain(); t2.gain.value = .35; t2.connect(gn); osc('triangle', f / 2, when, end, t2); return; }
+    return voice('pluck', m, when, len);
+  }
+  // your own samples are kept in the browser (IndexedDB) so they come back next time
+  const idb = () => new Promise((res, rej) => { const r = indexedDB.open('bhd-toy', 1); r.onupgradeneeded = () => r.result.createObjectStore('samples'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  const within = (ms, p) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
+  async function storeSample(name, bytes) { try { const db = await within(1500, idb()); if (!db) return; db.transaction('samples', 'readwrite').objectStore('samples').put(bytes, name); } catch (e) {} }
+  async function loadSamples() {
+    try { const db = await within(1500, idb()); if (!db) return; const tx = db.transaction('samples'), os = tx.objectStore('samples');
+      const keys = await new Promise((res) => { const r = os.getAllKeys(); r.onsuccess = () => res(r.result); r.onerror = () => res([]); });
+      for (const k of keys) { const bytes = await new Promise((res) => { const r = db.transaction('samples').objectStore('samples').get(k); r.onsuccess = () => res(r.result); r.onerror = () => res(null); });
+        if (bytes) try { samples[k] = await ctx.decodeAudioData(bytes.slice(0)); } catch (e) {} } } catch (e) {}
+  }
+  const stepDur = (s) => 60 / T.bpm / s.rate;
+  function realign() { t0 = now() + .05; for (const s of T.stacks) s.next = 0; }
+
+  // ---------- the arpeggiator ----------
+  // Only notes held by a ball right now are in the sequence. With Range > 1 the held notes repeat an octave up, then two.
+  const heldIdx = (s, when) => s.notes.map((_, i) => i).filter((i) => s.held[i] && s.held[i].exp > when);
+  function sequence(s, idx) {
+    const L = []; for (let o = 0; o < s.range; o++) for (const i of idx) L.push({ m: s.notes[i] + 12 * o, i, o });
+    if (s.dir === 'down') return L.reverse();
+    if (s.dir === 'updown') return L.length > 2 ? L.concat(L.slice(1, -1).reverse()) : L;
+    if (s.dir === 'updown2') return L.concat(L.slice().reverse());
+    return L;
+  }
+  function step(s, when) {
+    const idx = heldIdx(s, when); if (!idx.length) { s.i = 0; return; }
+    const seq = sequence(s, idx), n = s.dir === 'random' ? seq[Math.floor(Math.random() * seq.length)] : seq[s.i % seq.length]; s.i++;
+    if (!T.muted) voice(s.sound || 'pluck', n.m, when, Math.max(.03, stepDur(s) * s.gate));
+    s.fx.push({ at: when, i: n.i, o: n.o, len: stepDur(s) * s.gate });
+  }
+  function schedule() {
+    if (G.on) return;   // in the game, notes play when balls enter, not on a timer
+    if (!ctx) return; const t = now();
+    for (const s of (G.on ? G.stacks : T.stacks)) {
+      const d = stepDur(s); if (!s.next || s.next < t - .2) s.next = t0 + Math.ceil((t - t0) / d) * d;
+      while (s.next < t + .12) { step(s, s.next); s.next += d; }
+    }
+  }
+
+  // ---------- geometry ----------
+  const stackH = (s) => s.notes.length * BAR_H + 16;
+  const stackRect = (s) => { const h = stackH(s), cx = s.x * W, cy = s.y * H; return { x: cx - STACK_W / 2, y: cy - h / 2, w: STACK_W, h }; };
+  const barY = (s, r, i) => r.y + r.h - 8 - (i + 1) * BAR_H;   // lowest note at the bottom
+  const inRect = (r, x, y, pad = 0) => x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad;
+  // the cannon rides an invisible rail along the bottom of the screen
+  let railX = .5; try { railX = +(localStorage.getItem('bhd.toy.rail') || .5); } catch (e) {}
+  // Phill (Dec 7): the top of the screen is an invisible bumper. It used to sit behind the score bar, so balls vanished under the
+  // bar before bouncing; now the bounce line is the bar's lower edge, nothing drawn. (Seen from the falling shapes it rises.)
+  const CEIL = () => 0;   // Phill (Dec 7): balls and the laser bounce exactly at the top edge of the screen (invisible)
+  const RAIL_PAD = 40, cannon = () => ({ x: clamp(railX * W, RAIL_PAD, W - RAIL_PAD), y: H - 46 });
+  // each stack is a box with a door in one wall. "auto" puts the door on the wall that faces the cannon.
+  function doorSide(s) {
+    if (s.door && s.door !== 'auto') return s.door;
+    const dx = W / 2 - s.x * W, dy = H - s.y * H; return Math.abs(dx) * .8 > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'bottom' : 'top');
+  }
+  const full = (s) => s.notes.every((_, i) => s.held[i]);
+  // the door's span along its wall: [from, to] in screen px, on the x axis for top/bottom walls, the y axis for left/right walls
+  function doorSpan(s, r) { const side = doorSide(s), mid = side === 'left' || side === 'right' ? r.y + r.h / 2 : r.x + r.w / 2; return [mid - DOOR / 2, mid + DOOR / 2]; }
+
+  // A ball that gets in through the door holds the lowest free note for the stack's Hold time, bouncing around inside.
+  // When its time is up it pops; if it bounces back out through the door, its note lets go. A full stack closes its door.
+  function enter(s, b, t) {
+    const k = s.notes.findIndex((_, i) => !s.held[i]); if (k < 0) return false;
+    b.inside = s; b.note = k; b.tin = t; s.held[k] = { exp: t + s.hold, ball: b }; s.flash = t; burst(b.x, b.y, s.col, t, 6); return true;
+  }
+  function leave(b) { const s = b.inside; if (s && s.held[b.note] && s.held[b.note].ball === b) s.held[b.note] = null; b.inside = null; b.note = -1; }
+  function burst(x, y, c, t, n) { for (let j = 0; j < n; j++) { const a = Math.random() * 7; T.sparks.push({ x, y, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, t0: t, c }); } }
+  // move a ball one step against one stack's walls; returns true if it went through the door
+  function collide(b, s, x0, y0, t) {
+    const r = stackRect(s), side = doorSide(s), [d0, d1] = doorSpan(s, r), open = !full(s) || b.inside === s, R = BALL_R;
+    if (b.inside === s) {   // inside: bounce off the inner walls, except through the door
+      const L = r.x + R, Rr = r.x + r.w - R, T0 = r.y + R, B = r.y + r.h - R;
+      const through = (w, along) => side === w && along > d0 + R && along < d1 - R;
+      if (b.x < L) { if (through('left', b.y)) { leave(b); return; } b.x = L; b.vx = Math.abs(b.vx); }
+      else if (b.x > Rr) { if (through('right', b.y)) { leave(b); return; } b.x = Rr; b.vx = -Math.abs(b.vx); }
+      if (b.y < T0) { if (through('top', b.x)) { leave(b); return; } b.y = T0; b.vy = Math.abs(b.vy); }
+      else if (b.y > B) { if (through('bottom', b.x)) { leave(b); return; } b.y = B; b.vy = -Math.abs(b.vy); }
+      return;
+    }
+    // outside: if this step crossed into the box, see which wall it crossed and where
+    const L = r.x - R, Rr = r.x + r.w + R, T0 = r.y - R, B = r.y + r.h + R;
+    if (!(b.x > L && b.x < Rr && b.y > T0 && b.y < B)) return;
+    const dx = b.x - x0, dy = b.y - y0; let best = null;
+    const tryWall = (w, tc, along) => { if (tc >= 0 && tc <= 1.0001 && (!best || tc < best.tc)) best = { w, tc, along }; };
+    if (x0 <= L && dx > 0) { const tc = (L - x0) / dx; tryWall('left', tc, y0 + dy * tc); }
+    if (x0 >= Rr && dx < 0) { const tc = (Rr - x0) / dx; tryWall('right', tc, y0 + dy * tc); }
+    if (y0 <= T0 && dy > 0) { const tc = (T0 - y0) / dy; tryWall('top', tc, x0 + dx * tc); }
+    if (y0 >= B && dy < 0) { const tc = (B - y0) / dy; tryWall('bottom', tc, x0 + dx * tc); }
+    if (!best) { best = { w: Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'left' : 'right') : (dy > 0 ? 'top' : 'bottom'), tc: 0, along: 0 }; }
+    if (best.w === side && open && best.along > d0 + R && best.along < d1 - R && enter(s, b, t)) return;   // in through the door
+    // hit the outside of a wall: bounce off, no sound
+    b.x = x0 + dx * best.tc; b.y = y0 + dy * best.tc;
+    if (best.w === 'left') { b.x = L - .5; b.vx = -Math.abs(b.vx); } else if (best.w === 'right') { b.x = Rr + .5; b.vx = Math.abs(b.vx); }
+    else if (best.w === 'top') { b.y = T0 - .5; b.vy = -Math.abs(b.vy); } else { b.y = B + .5; b.vy = Math.abs(b.vy); }
+  }
+
+  // ---------- input ----------
+  // Thumb controls (Claude's pick): the screen has two zones.
+  //   bottom strip (where the cannon rides): touch or slide there and the cannon glides to sit right under your thumb
+  //   anywhere above it: the barrel points straight at your thumb (in the toy, it also fires while you hold)
+  // Zones go by where the thumb is right now, so one thumb can slide along the bottom, then push up to aim. Two thumbs work too.
+  // Touches that start on a stack still pick it up / open its editor.
+  const AIM_MIN = -Math.PI + .12, AIM_MAX = -.12, stripH = () => Math.max(96, H * .16);
+  let aimAng = -Math.PI / 2; try { aimAng = clamp(+(localStorage.getItem('bhd.toy.aim') || -Math.PI / 2), AIM_MIN, AIM_MAX); } catch (e) {}
+  let aim = { x: Math.cos(aimAng), y: Math.sin(aimAng) }, firing = null, fireAcc = 0, drag = null, railTarget = railX;
+  const pads = new Map();   // pointer id -> where that thumb is
+  function setAimAng(a) { if (!isFinite(a)) return; aimAng = clamp(a, AIM_MIN, AIM_MAX); aim = { x: Math.cos(aimAng), y: Math.sin(aimAng) }; }
+  function padsChanged() {
+    let aimPad = null; for (const p of pads.values()) { if (p.y >= H - stripH()) railTarget = clamp(p.x / W, RAIL_PAD / W, 1 - RAIL_PAD / W); else aimPad = p; }
+    firing = aimPad; pointAt();
+  }
+  // Phill (Dec 6): aim like a laptop trackpad. Touching above the strip no longer snaps the barrel to the thumb;
+  // sliding the aim thumb sideways turns the barrel from where it is, with mouse-style acceleration, so a small thumb move
+  // can swing it far. Slow moves stay fine for precise aiming. The rail slide is unchanged.
+  const AIM_PAD = true, AIM_SLOW = .0042, AIM_FAST = .021, AIM_ACCEL_PX = 26;   // radians per pixel at slow / fast thumb speed
+  function padAim(p, x) {   // p = the aim thumb, x = its new screen x
+    if (p.ax == null) { p.ax = x; return; }
+    const dx = x - p.ax; p.ax = x; if (!dx) return;
+    const k = Math.min(1, Math.abs(dx) / AIM_ACCEL_PX), gain = AIM_SLOW + (AIM_FAST - AIM_SLOW) * k * k;
+    setAimAng(aimAng + dx * gain);
+  }
+  function pointAt() { if (AIM_PAD || !firing || firing.key) return; const c = cannon(); setAimAng(Math.atan2(Math.min(firing.y, c.y - 20) - c.y, firing.x - c.x)); }
+  function controlsStep(dt) { railX += (railTarget - railX) * Math.min(1, dt * 14); pointAt(); sweetControls(); }   // the cannon glides
+  cv.addEventListener('pointerdown', (e) => {
+    if (!ctx) return;
+    const hit = G.on || e.clientY >= H - stripH() ? null : [...T.stacks].reverse().find((s) => inRect(stackRect(s), e.clientX, e.clientY, 10));
+    if (hit && !drag) { drag = { id: e.pointerId, s: hit, ox: e.clientX - hit.x * W, oy: e.clientY - hit.y * H, sx: e.clientX, sy: e.clientY, moved: false }; cv.setPointerCapture(e.pointerId); return; }
+    pads.set(e.pointerId, { x: e.clientX, y: e.clientY, ax: e.clientY < H - stripH() ? e.clientX : null }); cv.setPointerCapture(e.pointerId); padsChanged();
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (drag && drag.id === e.pointerId) {
+      if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8) drag.moved = true;
+      if (drag.moved) { drag.s.x = clamp((e.clientX - drag.ox) / W, .05, .95); drag.s.y = clamp((e.clientY - drag.oy) / H, .1, .95); }
+    }
+    const p = pads.get(e.pointerId); if (p) {
+      if (AIM_PAD) { if (e.clientY < H - stripH()) padAim(p, e.clientX); else p.ax = null; }   // trackpad aim only above the strip
+      p.x = e.clientX; p.y = e.clientY; padsChanged(); }
+  });
+  const up = (e) => {
+    if (drag && drag.id === e.pointerId) { if (!drag.moved) select(drag.s); else save(); drag = null; }
+    if (pads.delete(e.pointerId)) { padsChanged(); try { localStorage.setItem('bhd.toy.aim', aimAng); localStorage.setItem('bhd.toy.rail', railTarget); } catch (err) {} }
+  };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  // keyboard on a computer: ← → move, ↑ ↓ aim, space fires
+  addEventListener('keydown', (e) => { if (!ctx || e.target.tagName === 'INPUT') return;
+    if (e.key === 'ArrowLeft') railTarget = clamp(railTarget - .03, 0, 1); else if (e.key === 'ArrowRight') railTarget = clamp(railTarget + .03, 0, 1);
+    else if (e.key === 'ArrowUp') setAimAng(aimAng + .06); else if (e.key === 'ArrowDown') setAimAng(aimAng - .06);
+    else if (e.key === ' ') { firing = firing || { key: true }; e.preventDefault(); } });
+  addEventListener('keyup', (e) => { if (e.key === ' ' && firing && firing.key) firing = null; });
+
+  // ---------- edit panel ----------
+  function chips(el, items, cur, on) {
+    el.innerHTML = ''; for (const [v, label] of items) { const b = document.createElement('button'); b.className = 'chip' + (v === cur ? ' on' : ''); b.textContent = label; b.onclick = () => on(v); el.appendChild(b); }
+  }
+  function renderEdit() {
+    const s = T.sel; if (!s) return;
+    chips($('roots'), NAMES.map((n, i) => [i, n]), s.qual === 'custom' ? -1 : s.root, (v) => { s.root = v; if (s.qual === 'custom') s.qual = 'maj'; setNotes(s, chordNotes(s.root, s.qual)); });
+    chips($('quals'), ['maj', 'min', '7', 'maj7', 'm7', 'sus2', 'sus4', 'add9'].map((q) => [q, q]).concat([['custom', 'custom']]), s.qual, (v) => { if (v === 'custom') return; s.qual = v; setNotes(s, chordNotes(s.root, s.qual)); });
+    const keys = $('keys'); keys.innerHTML = '';
+    for (let k = 0; k < KEY_N; k++) { const m = KEY_LO + k, b = document.createElement('button'), black = [1, 3, 6, 8, 10].includes(m % 12);
+      b.className = 'key' + (black ? ' black' : '') + (s.notes.includes(m) ? ' on' : ''); b.textContent = m % 12 === 0 ? nn(m) : ''; b.title = nn(m);
+      b.onclick = () => { let ns = s.notes.slice(); if (ns.includes(m)) { if (ns.length > 1) ns = ns.filter((x) => x !== m); } else if (ns.length < MAXN) ns.push(m); else return toast('Up to 6 notes per stack');
+        s.qual = 'custom'; setNotes(s, ns.sort((a, b) => a - b)); }; keys.appendChild(b); }
+    chips($('dirs'), DIRS, s.dir, (v) => { s.dir = v; s.i = 0; changed(); });
+    chips($('rates'), RATES, s.rate, (v) => { s.rate = v; s.next = 0; changed(); });
+    chips($('doors'), [['auto', 'Auto'], ['left', '← Left'], ['right', 'Right →'], ['top', '↑ Top'], ['bottom', '↓ Bottom']], s.door || 'auto', (v) => { s.door = v; changed(); });
+    chips($('ranges'), [[1, '1 oct'], [2, '2'], [3, '3']], s.range, (v) => { s.range = v; changed(); });
+    const snd = SOUNDS.concat(Object.keys(samples).map((k) => ['sample:' + k, '♪ ' + k.replace(/\.[^.]+$/, '').slice(0, 14)])).concat([['load', '＋ Your sample']]);
+    chips($('sounds'), snd, s.sound || 'pluck', (v) => { if (v === 'load') return $('sampleFile').click(); s.sound = v; changed(); preview(s); });
+    $('gate').value = s.gate; $('hold').value = s.hold; $('holdVal').textContent = s.hold + 's';
+  }
+  function preview(s) { if (!ctx || T.muted) return; voice(s.sound || 'pluck', s.notes[0], ctx.currentTime + .02, .25); }
+  $('sampleFile').onchange = async (e) => {
+    const f = e.target.files && e.target.files[0]; e.target.value = ''; const forGame = sampleForGame; sampleForGame = false; if (!f || !ctx) return;
+    try { const bytes = await f.arrayBuffer(); samples[f.name] = await ctx.decodeAudioData(bytes.slice(0)); storeSample(f.name, bytes);
+      if (forGame) setGSound('sample:' + f.name); else if (T.sel) { T.sel.sound = 'sample:' + f.name; changed(); preview(T.sel); } toast(`${f.name} loaded. It plays as C4 and is pitched for each note`); }
+    catch (err) { toast('Could not read that file. Try a WAV or MP3'); }
+  };
+  function setNotes(s, ns) { for (const b of T.balls) if (b.inside === s) leave(b); s.notes = ns; s.held = []; s.i = 0; changed(); }
+  function changed() { save(); renderEdit(); }
+  $('gate').oninput = (e) => { if (T.sel) { T.sel.gate = +e.target.value; save(); } };
+  $('hold').oninput = (e) => { if (T.sel) { T.sel.hold = +e.target.value; $('holdVal').textContent = T.sel.hold + 's'; save(); } };
+  function select(s) { T.sel = s; $('edit').hidden = !s; renderEdit(); }
+  $('doneBtn').onclick = () => select(null);
+  $('delBtn').onclick = () => { if (!T.sel) return; T.stacks = T.stacks.filter((x) => x !== T.sel); select(null); save(); };
+  // new stacks cycle through the diatonic chords of C major: C, Dm, Em, F, G, Am
+  const DIATONIC = [[0, 'maj'], [2, 'min'], [4, 'min'], [5, 'maj'], [7, 'maj'], [9, 'min']];
+  let addN = 0;
+  $('addBtn').onclick = () => {
+    const [root, qual] = DIATONIC[addN % DIATONIC.length], a = Math.random() * 7;
+    const s = makeStack({ x: clamp(.5 + Math.cos(a) * .3, .1, .9), y: clamp(.5 + Math.sin(a) * .28, .18, .85), root, qual, col: COLS[(T.stacks.length) % COLS.length] });
+    addN++; T.stacks.push(s); s.next = 0; save(); select(s); toast(`${NAMES[root]}${qual === 'min' ? 'm' : ''} added: hold and drag it anywhere`);
+  };
+  let clearArm = 0;
+  $('clearBtn').onclick = () => { const t = performance.now();
+    if (t - clearArm < 2500) { T.stacks = []; T.balls = []; select(null); save(); $('clearBtn').textContent = 'Clear'; clearArm = 0; return; }
+    clearArm = t; $('clearBtn').textContent = 'Tap again to clear'; setTimeout(() => { if (performance.now() - clearArm >= 2400) $('clearBtn').textContent = 'Clear'; }, 2600); };
+  function syncBpm() { $('bpm').value = T.bpm; $('bpmVal').textContent = T.bpm; }
+  syncBpm();
+  function showPresets(on) {
+    const el = $('presets'); el.hidden = !on; if (!on) return; const list = $('presetList'); list.innerHTML = '';
+    for (const p of PRESETS) { const b = document.createElement('button'); b.className = 'preset'; b.innerHTML = `<b>${p.name}</b><span>${p.desc} · ${p.bpm} BPM</span>`; b.onclick = () => applyPreset(p); list.appendChild(b); }
+    const b = document.createElement('button'); b.className = 'preset ghost'; b.innerHTML = '<b>↩ My last layout</b><span>Undo the last preset</span>'; b.onclick = restorePrev; list.appendChild(b);
+  }
+  $('gameBtn').onclick = () => { gStart(); gTut(true); };   // Phill: the two-thumb picture shows when the game starts
+  function gTut(on) {   // pauses the game while it's up (same pause as the sound picker)
+    if (on) { G.paused = true; G.pauseAt = performance.now(); }
+    else if (G.paused) { G.paused = false; const pd = (performance.now() - G.pauseAt) / 1000; G.t0 += pd; G.boostUntil += pd; G.sweetNext += pd; G.ct0 += pd; }
+    $('gtut').hidden = !on;
+  }
+  $('gTutGo').onclick = () => gTut(false);
+  $('gExit').onclick = () => { const c = G.custom; gExit(); if (c) bOpen(true); };
+  // full screen (Phill): ⛶ in both bars toggles it; the title card can start straight into it. Hidden where the browser can't do it.
+  const fsEl = document.documentElement, fsOK = !!(fsEl.requestFullscreen || fsEl.webkitRequestFullscreen);
+  const fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  function fsToggle() {
+    try { if (fsOn()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      else { const p = (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl, { navigationUI: 'hide' }); if (p && p.catch) p.catch(() => toast('Full screen isn’t allowed here')); } } catch (e) { toast('Full screen isn’t allowed here'); }
+  }
+  document.querySelectorAll('.fsBtn').forEach((b) => { if (!fsOK) b.hidden = true; });
+  document.querySelectorAll('.fsToggle').forEach((b) => b.onclick = fsToggle);
+  const fsSync = () => document.querySelectorAll('.fsToggle').forEach((b) => { b.textContent = fsOn() ? '⤡' : '⛶'; b.title = fsOn() ? 'Exit full screen' : 'Full screen'; });
+  document.addEventListener('fullscreenchange', fsSync); document.addEventListener('webkitfullscreenchange', fsSync);
+  $('fsStart').onclick = () => { if (!fsOn()) fsToggle(); $('startBtn').click(); };
+  // the game's sound picker: pauses the game while it's open
+  let sampleForGame = false;
+  function renderGSounds() {
+    const snd = SOUNDS.concat(Object.keys(samples).map((k) => ['sample:' + k, '♪ ' + k.replace(/\.[^.]+$/, '').slice(0, 14)])).concat([['load', '＋ Your sample']]);
+    chips($('gSounds'), snd, G.sound, (v) => { if (v === 'load') { sampleForGame = true; return $('sampleFile').click(); } setGSound(v); });
+  }
+  function setGSound(v) {
+    G.sound = v; try { localStorage.setItem('bhd.toy.gsound', v); } catch (e) {}
+    for (const s of G.stacks) s.sound = v; renderGSounds();
+    if (ctx && !T.muted) [60, 64, 67, 72].forEach((m, i) => voice(v, m, ctx.currentTime + .02 + i * .09, .25));
+  }
+  function gSoundOpen(on) {
+    if (on && (!G.on || G.over)) return;
+    if (on) { dronesStopAll(); lzPadOff(now()); G.paused = true; G.pauseAt = performance.now(); renderGSounds(); syncSus(); }
+    else if (G.paused) { G.paused = false; const pd = (performance.now() - G.pauseAt) / 1000; G.t0 += pd; G.boostUntil += pd; G.sweetNext += pd; if (G.shieldUntil) G.shieldUntil += pd; if (G.shieldNext) G.shieldNext += pd; }
+    $('gsound').hidden = !on;
+  }
+  // Sustain slider (in the same pop-up)
+  const susWord = (v) => v < .08 ? 'dry: no ringing over' : v < .35 ? 'short' : v < .7 ? 'ringing' : 'long ring';
+  function syncSus() { $('gSus').value = G.sus; $('gSusVal').textContent = susWord(G.sus); }
+  $('gSus').oninput = (e) => { G.sus = +e.target.value; try { localStorage.setItem('bhd.toy.gsus', G.sus); } catch (err) {} syncSus(); };
+  $('gSus').onchange = () => { if (!ctx || T.muted) return; const demo = { sound: G.sound }; [60, 64, 67, 71, 72, 71, 67, 64].forEach((m, i) => gPlay(demo, m, ctx.currentTime + .03 + i * .07)); };
+  $('gSoundBtn').onclick = () => gSoundOpen(true);
+  $('gSoundDone').onclick = () => gSoundOpen(false);
+  $('gsound').onclick = (e) => { if (e.target.id === 'gsound') gSoundOpen(false); };
+  $('goRetry').onclick = () => G.custom ? bPlay() : gStart();
+  $('goToy').onclick = (e) => { e.preventDefault(); const c = G.custom; gExit(); if (c) bOpen(true); };
+  $('presetBtn').onclick = () => { select(null); showPresets($('presets').hidden); };
+  $('presetClose').onclick = () => showPresets(false);
+  $('bpm').oninput = (e) => { T.bpm = +e.target.value; $('bpmVal').textContent = T.bpm; realign(); save(); };
+  $('muteBtn').onclick = () => { T.muted = !T.muted; $('muteBtn').setAttribute('aria-pressed', T.muted); };
+  let toastT = 0; function toast(m) { if (G.on) return; const el = $('toast');   // Phill: no pop-ups during the game
+     el.textContent = m; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); }
+
+  $('startBtn').onclick = async () => {
+    ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9;
+    // a gentle limiter on the way out: a clear's chord flourish could peak past full scale and crackle (clipping heard as a harsh stab)
+    const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -8; lim.knee.value = 6; lim.ratio.value = 10; lim.attack.value = .003; lim.release.value = .2; master.connect(lim); lim.connect(ctx.destination);
+    try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1500))]); } catch (e) {}
+    await Promise.race([Promise.all([loadPluck(), loadSamples()]), new Promise((r) => setTimeout(r, 4000))]);
+    realign(); $('title').hidden = true;
+    if (window.STACK_GAME_ONLY) { $('gExit').hidden = true; $('goToy').hidden = true; gStart(); gTut(true); return; }   // Stack Fall's own page: straight into the game, no toy
+    $('bar').hidden = false; toast('Slide along the bottom to move. Slide a thumb sideways above it to aim, like a trackpad.');
+  };
+
+  // ======================================================================
+  // GAME MODE (one level, designed by Claude): "Stack Fall"
+  // Chord stacks are neon shapes with one opening at the bottom and a number: that many balls must get inside.
+  // A full stack is satisfied, plays a flourish and disappears. Shapes keep cascading down; any that reach the bottom of the screen end the game,
+  // the rest fall off the bottom, and new ones keep coming. Every satisfied stack makes them fall faster.
+  // The cannon fires by itself, slowly at first and faster with every ball you land. You only move (right thumb) and aim (left thumb).
+  // ======================================================================
+  // LASER VERSION (Phill, Dec 7: test page blackhole/laser.html sets window.STACK_LASER). No cannon balls: the laser itself clears
+  // shapes. Light that gets in (through the opening, or a hole it burned) bounces around inside and runs the shape's clear timer.
+  // Hitting a wall burns a hole if the laser stays in one spot (BURN_SPAN px) for BURN_SEC. The rainbow orb doubles laser power.
+  const LASER = !!window.STACK_LASER, BURN_SEC = 3, BURN_SPAN = 40, HOLE_W = 13, LIGHT_K = .5;   // LIGHT_K: seconds of light per ball the shape would need
+  const G = { on: false, over: false, stacks: [], cleared: 0, landed: 0, t0: 0, best: 0, spawnNext: 0, score: 0, boostUntil: 0, boostRate: 0, sweet: null, sweetNext: 0, groupsDone: 0 };
+  try { G.best = +(localStorage.getItem(LASER ? 'bhd.toy.bestL' : 'bhd.toy.best2') || 0); } catch (e) {}   // best SCORE (bhd.toy.best was best stacks, before scoring)
+  // Sustain (Phill): how long each ball sound rings. At the bottom every new hit on a shape cuts the last one off, so fast hits never
+  // pile up into resonance; turn it up and the notes ring on and overlap.
+  G.sus = .3; try { const v = localStorage.getItem('bhd.toy.gsus'); if (v !== null) G.sus = clamp(+v, 0, 1); } catch (e) {}
+  const susRel = () => .12 + 2.4 * G.sus, susHold = () => .02 + 1.6 * G.sus * G.sus, susLen = () => .04 + .4 * G.sus;
+  // Phill: the player picks one sound for every ball in the game (🔊 in the game bar opens the picker; marimba by default)
+  G.sound = 'marimba'; try { G.sound = localStorage.getItem('bhd.toy.gsound') || 'marimba'; } catch (e) {}
+  const SHAPES = [['triangle', 3], ['square', 4], ['pentagon', 5], ['hexagon', 6], ['circle', 22]];
+  const G_DOOR = 40, G_HOLD = 2.5, CANNON_R = 26;
+  // DIFFICULTY (Phill: start easy and satisfying, get harder). 0 at the start, 1 after ~6 minutes (clears push it a little too).
+  const gDiff = () => G.on ? clamp((now() - G.t0) / 360 + G.cleared / 150, 0, 1) : 0;
+  const gFall = () => 17 * (1 + 1.2 * gDiff());                          // px per second
+  // Fire rate (Phill): a steady default; every 5 cleared stacks (Phill, Dec 6) = 10 s boost; clearing a sweet spot = 10 s of an even faster boost
+  const G_RATE = 1.5, G_BOOST = 6, G_SWEET_BOOST = 10, BOOST_SEC = 10;
+  const gFireRate = () => G.on && now() < G.boostUntil ? G.boostRate : G_RATE;
+  function gBoost(rate) { const t = now(); G.boostRate = Math.max(rate, t < G.boostUntil ? G.boostRate : 0); G.boostUntil = t + BOOST_SEC; gHud(); }
+  const gMaxOnScreen = () => Math.min(5, 2 + Math.floor(G.cleared / 6));   // Phill: too many shapes too early made it unbeatable
+  // a regular polygon with a flat bottom edge, and its walls with a gap (the opening) cut out of the bottom
+  function makeShape(n, R, edge) {
+    const v = []; for (let k = 0; k < n; k++) { const a = Math.PI / 2 + Math.PI / n + 2 * Math.PI * k / n; v.push([Math.cos(a) * R, Math.sin(a) * R]); }
+    if (edge != null) {   // sweet-spot shapes: the opening sits in the middle of edge `edge`, whichever way it faces
+      const segs = []; let doorSeg = null, doorN = null;
+      for (let k = 0; k < n; k++) { const A = v[k], B = v[(k + 1) % n];
+        if (k !== edge) { segs.push([A, B]); continue; }
+        const mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2, L = Math.hypot(B[0] - A[0], B[1] - A[1]), ux = (B[0] - A[0]) / L, uy = (B[1] - A[1]) / L;
+        const P1 = [mx - ux * G_DOOR / 2, my - uy * G_DOOR / 2], P2 = [mx + ux * G_DOOR / 2, my + uy * G_DOOR / 2], ml = Math.hypot(mx, my);
+        segs.push([A, P1], [P2, B]); doorSeg = [P1, P2]; doorN = [mx / ml, my / ml]; }
+      return { v, segs, doorSeg, doorN };
+    }
+    const segs = [];
+    for (let k = 0; k < n; k++) { const A = v[k], B = v[(k + 1) % n];
+      if (A[1] > R * .3 && B[1] > R * .3) {        // a bottom edge: cut the opening out of it (|x| < door/2)
+        const cut = (P, Q) => { const lo = -G_DOOR / 2, hi = G_DOOR / 2, out = [];
+          const pts = [P]; for (const xc of [lo, hi]) { const tt = (xc - P[0]) / (Q[0] - P[0]); if (tt > 0 && tt < 1) pts.push([xc, P[1] + (Q[1] - P[1]) * tt]); } pts.push(Q);
+          pts.sort((a, b) => (a[0] - P[0]) * (Q[0] - P[0]) - (b[0] - P[0]) * (Q[0] - P[0]));
+          for (let i = 0; i < pts.length - 1; i++) { const mx = (pts[i][0] + pts[i + 1][0]) / 2; if (mx <= lo || mx >= hi) out.push([pts[i], pts[i + 1]]); } return out; };
+        segs.push(...cut(A, B)); }
+      else segs.push([A, B]); }
+    const by = Math.max(...v.map((q) => q[1]));
+    return { v, segs, doorSeg: [[-G_DOOR / 2, by], [G_DOOR / 2, by]], doorN: [0, 1] };
+  }
+  // Harmony (Phill: every stack must work with the others). All shapes follow ONE shared progression, 2 bars per chord on the BPM clock,
+  // so at any moment every shape is playing tones of the same chord. Each shape gets its own register (low / mid / high) so they
+  // layer like a band instead of piling up in one octave. Progression: Cmaj7 - Am7 - Fmaj7 - G6 (all in C major).
+  const GPROG = [{ name: 'Cmaj7', root: 0, iv: [0, 4, 7, 11] }, { name: 'Am7', root: 9, iv: [0, 3, 7, 10] }, { name: 'Fmaj7', root: 5, iv: [0, 4, 7, 11] }, { name: 'G6', root: 7, iv: [0, 4, 7, 9] }];
+  const GROLES = [{ name: 'low', base: 48, pick: [0, 2] }, { name: 'mid', base: 60, pick: [0, 1, 2, 3] }, { name: 'high', base: 72, pick: [0, 1, 2, 3] }];
+  const gChordDur = () => 8 * 60 / T.bpm;
+  const holeUp = () => !!(G.sweet && G.sweet.hole && !G.sweet.hole.cleared && G.stacks.includes(G.sweet.hole));
+  const gChordIdx = (t) => Math.floor(Math.max(0, t - G.ct0) / gChordDur()) % GPROG.length;   // Phill (9:26 PM): the progression keeps moving while a black hole is up, so it stays part of the same song
+  function gVoice(ch, role) {   // the chord's tones (by role) placed upward from the role's base octave
+    const r = GROLES[role], lo = r.base + ((ch.root - r.base % 12 + 12) % 12) - (ch.root >= 7 ? 12 : 0);
+    return r.pick.map((k) => lo + ch.iv[k]).sort((a, b) => a - b);
+  }
+  function gHarmony(t) {
+    const ci = gChordIdx(t); if (ci === G.chord) return; G.chord = ci; const ch = GPROG[ci]; $('gChord').textContent = ch.name;
+    for (const s of G.stacks) gSetChord(s);
+  }
+  function gSetChord(s) { const ch = GPROG[Math.max(0, G.chord || 0)]; s.notes = gVoice(ch, s.role); s.chordName = ch.name; }
+  const GDIRS = ['up', 'down', 'updown', 'updown2'];
+  let gCount = 0;
+  // early stacks are small (3-5) so you can clear them right away; they grow as you clear
+  const gNeed = () => G.cleared < 4 ? 3 + Math.floor(Math.random() * 3) : Math.min(30, Math.round(4 + Math.random() * 4 + (G.cleared - 4) * 1.1));
+  const gR = (need) => Math.min(84, 44 + need * 1.4);
+  function gMake(x, y, n, shape, need, R, edge) {
+    const geo = makeShape(n, R, edge), role = gCount % GROLES.length;
+    const st = makeStack({ root: 0, qual: 'maj', dir: GDIRS[gCount % GDIRS.length], rate: 4, hold: G_HOLD, gate: .55, col: COLS[gCount % COLS.length], sound: G.sound });
+    const ds = geo.doorSeg;
+    Object.assign(st, { gx: true, x, y, R, shape, n, verts: geo.v, segs: geo.segs, doorSeg: ds, doorN: geo.doorN, dc: [(ds[0][0] + ds[1][0]) / 2, (ds[0][1] + ds[1][1]) / 2], need, got: 0, role }); gSetChord(st); gCount++; st.next = 0;
+    return st;
+  }
+  const EDGE_GAP = 30;   // Phill: keep shapes a little way in from the screen edges
+  // the blue diamond only comes while a clear one is up, and sits where the clear one's rainbow reaches it (Phill: close enough to angle)
+  function placeBlue(pr) {
+    for (let k = 0; k < 10; k++) { const side = Math.random() < .5 ? -1 : 1, bx = clamp(pr.x + side * (55 + Math.random() * 55), PRISM_R + EDGE_GAP, W - PRISM_R - EDGE_GAP), by = pr.y - 95 - Math.random() * 45;
+      if (Math.abs(bx - pr.x) < 45) continue;
+      if (G.stacks.every((o) => o === pr || Math.hypot(o.x - bx, o.y - by) > o.R + PRISM_R + 24)) { G.stacks.push(makePrism(bx, by, true)); return true; } }
+    return false;
+  }
+  function gSpawn(y) {
+    const need = gNeed(), R = gR(need);
+    let x = 0, ok = false;
+    for (let tries = 0; tries < 14 && !ok; tries++) { x = R + EDGE_GAP + Math.random() * Math.max(1, W - 2 * R - 2 * EDGE_GAP); ok = G.stacks.every((o) => Math.hypot(o.x - x, o.y - y) > o.R + R + 70); }
+    if (!ok) return false;
+    const [shape, n] = SHAPES[gCount % SHAPES.length], roll = Math.random(), count = (f) => G.stacks.filter(f).length;
+    if (G.cleared >= 2 && roll < .13 && !count((o) => o.prism && !o.blue)) { G.stacks.push(makePrism(x, y)); return true; }                // a little rare, not super rare
+    if (G.cleared >= 1 && roll >= .13 && roll < .3 && count((o) => o.bumper2) < 2) { G.stacks.push(makeBumper(x, y, n, R * .8)); return true; }
+    const edge = Math.random() < .45 ? null : Math.floor(Math.random() * n);   // Phill: openings on any side (about half still at the bottom)
+    G.stacks.push(gMake(x, y, n, shape, need, R, edge)); return true;
+  }
+  // BUMPERS (Phill): closed shapes with no opening; balls just bounce off (silent, like every outside wall). They fall like the rest.
+  function makeBumper(x, y, n, R) {
+    const v = []; for (let q = 0; q < n; q++) { const a = Math.PI / 2 + Math.PI / n + 2 * Math.PI * q / n; v.push([Math.cos(a) * R, Math.sin(a) * R]); }
+    const st = makeStack({ col: '#8F7FB8', sound: G.sound, dir: 'up' });
+    Object.assign(st, { gx: true, x, y, R, n, shape: 'bumper', verts: v, segs: v.map((P, q) => [P, v[(q + 1) % n]]), doorSeg: [[0, 0], [0, 0]], doorN: [0, 1], dc: [0, 0], need: 0, got: 0, role: 0, solid: true, bumper2: true });
+    gSetChord(st); return st;
+  }
+  // PRISM (Phill): a crystal. Balls bounce off it, but laser light goes in, fans out like a rainbow and leaves in many directions.
+  // A shape held in that rainbow light for PRISM_SEC seconds clears. While the light fans out, a big reverb saw chord plays.
+  const PRISM_R = 30, PRISM_SEC = 3, PRISM_RAYS = 7, PRISM_FAN = 1.9;
+  // BLUE DIAMOND (Phill, Dec 6): only light coming OUT of a clear prism makes it refract (the cannon's own beam just bounces off).
+  // It splits that light into even more beams (BLUE_RAYS), and while it fans, a richer chord plays: extended voicings
+  // (9ths, 13ths, #11 on F) with bright harmonics and a slow shimmer.
+  const BLUE_RAYS = 11, BLUE_FAN = 2.6;
+  function makePrism(x, y, blue) {
+    const v = [[0, -PRISM_R * 1.15], [PRISM_R * .8, 0], [0, PRISM_R * 1.15], [-PRISM_R * .8, 0]];
+    const st = makeStack({ col: blue ? '#3D9BFF' : '#BFF3FF', sound: G.sound, dir: 'up' }); if (blue) st.blue = true;
+    st.life = st.lifeMax = Math.max(4, 10 - 6 * gDiff());   // Phill: each diamond has 10 s of light in it (down to 4 s as the game gets harder); it only counts while it's fanning
+    Object.assign(st, { gx: true, x, y, R: PRISM_R * 1.15, n: 4, shape: 'prism', verts: v, segs: v.map((P, q) => [P, v[(q + 1) % 4]]), doorSeg: [[0, 0], [0, 0]], doorN: [0, 1], dc: [0, 0], need: 0, got: 0, role: 0, solid: true, prism: true });
+    gSetChord(st); return st;
+  }
+  // ---------- SHAPE LIBRARY ----------
+  // Regular shapes are built with their opening at the bottom, then turned so the opening faces any angle.
+  // Odd shapes (L, T, U, chevron, slanted block) are drawn from outlines; their opening goes on the edge that best faces the asked direction.
+  const ODD = {
+    L: { v: [[-1, -1], [-.15, -1], [-.15, .1], [1, .1], [1, 1], [-1, 1]], lp: [-.55, .35] },
+    T: { v: [[-1, -.25], [-.32, -.25], [-.32, -1], [.32, -1], [.32, -.25], [1, -.25], [1, .7], [-1, .7]], lp: [0, .3] },
+    U: { v: [[-1, -1], [-.42, -1], [-.42, .3], [.42, .3], [.42, -1], [1, -1], [1, 1], [-1, 1]], lp: [0, .66] },
+    chev: { v: [[0, -1], [1, .05], [1, 1], [0, .2], [-1, 1], [-1, .05]], lp: [0, -.2] },
+    para: { v: [[-1, -.62], [.38, -.62], [1, .62], [-.38, .62]], lp: [0, .05] },
+  };
+  const FACE = { down: Math.PI / 2, up: -Math.PI / 2, left: Math.PI, right: 0 };
+  const faceAng = (f) => typeof f === 'number' ? f : FACE[f] != null ? FACE[f] : FACE.down;
+  function rotGeo(geo, th) {   // turn a shape built with its door facing down (doorN 0,1) to face angle th
+    const r = th - Math.PI / 2, c = Math.cos(r), s2 = Math.sin(r), R2 = ([x, y]) => [x * c - y * s2, x * s2 + y * c];
+    return { v: geo.v.map(R2), segs: geo.segs.map(([P, Q]) => [R2(P), R2(Q)]), doorSeg: geo.doorSeg.map(R2), doorN: R2(geo.doorN) };
+  }
+  function oddGeo(kind, R, face) {
+    const def = ODD[kind], v = def.v.map(([x, y]) => [x * R * .85, y * R * .85]); let area = 0;
+    for (let i = 0; i < v.length; i++) { const [x1, y1] = v[i], [x2, y2] = v[(i + 1) % v.length]; area += x1 * y2 - x2 * y1; }
+    const wind = Math.sign(area), fx = Math.cos(faceAng(face)), fy = Math.sin(faceAng(face)); let best = -9, bi = 0;
+    v.forEach((P, i) => { const Q = v[(i + 1) % v.length], ex = Q[0] - P[0], ey = Q[1] - P[1], L = Math.hypot(ex, ey); if (L < G_DOOR + 14) return;
+      const d = (wind * ey / L) * fx + (-wind * ex / L) * fy + L * .001; if (d > best) { best = d; bi = i; } });
+    const segs = []; let doorSeg = null, doorN = null;
+    v.forEach((P, i) => { const Q = v[(i + 1) % v.length]; if (i !== bi) { segs.push([P, Q]); return; }
+      const ex = Q[0] - P[0], ey = Q[1] - P[1], L = Math.hypot(ex, ey), ux = ex / L, uy = ey / L, mx = (P[0] + Q[0]) / 2, my = (P[1] + Q[1]) / 2;
+      const P1 = [mx - ux * G_DOOR / 2, my - uy * G_DOOR / 2], P2 = [mx + ux * G_DOOR / 2, my + uy * G_DOOR / 2]; segs.push([P, P1], [P2, Q]); doorSeg = [P1, P2]; doorN = [wind * uy, -wind * ux]; });
+    return { v, segs, doorSeg, doorN, wind, lp: [def.lp[0] * R * .85, def.lp[1] * R * .85] };
+  }
+  const REG = { tri: ['triangle', 3], sq: ['square', 4], pent: ['pentagon', 5], hex: ['hexagon', 6], circ: ['circle', 22] };
+  function gPiece(x, y, kind, face, need, R) {   // one shape of a formation
+    if (kind === 'prism') return makePrism(x, y); if (kind === 'blue') return makePrism(x, y, true);
+    if (kind.startsWith('bump')) { const n = +kind.slice(4) || 4; return makeBumper(x, y, n, R * .8); }
+    const role = gCount % GROLES.length, st = makeStack({ root: 0, qual: 'maj', dir: GDIRS[gCount % GDIRS.length], rate: 4, hold: G_HOLD, gate: .55, col: COLS[gCount % COLS.length], sound: G.sound });
+    let geo, shape, n;
+    if (REG[kind]) { [shape, n] = REG[kind]; geo = rotGeo(makeShape(n, R, null), faceAng(face)); } else { shape = kind; geo = oddGeo(kind, R, face); n = geo.v.length; }
+    const ds = geo.doorSeg, Rb = Math.max(...geo.v.map(([a, b]) => Math.hypot(a, b)));
+    Object.assign(st, { gx: true, x, y, R: Rb, shape, n, verts: geo.v, segs: geo.segs, doorSeg: ds, doorN: geo.doorN, dc: [(ds[0][0] + ds[1][0]) / 2, (ds[0][1] + ds[1][1]) / 2], need, got: 0, role, wind: geo.wind, lp: geo.lp });
+    st.lightT = st.lightLeft = Math.max(1.5, need * LIGHT_K); st.holes = [];   // laser version: seconds of light to clear
+    gSetChord(st); gCount++; st.next = 0; return st;
+  }
+  // ---------- FORMATIONS (the "levels": the cascade is built from these patterns) ----------
+  // Each returns pieces {x (0-1 of the width), y (px above the formation's bottom row, so negative = higher), k (kind), f (face), need?}.
+  // The director mirrors them left/right at random (inverted patterns) and picks by difficulty, so the first minutes are full of
+  // easy, musical shots: openings that face the walls (one bank), prisms with shapes waiting in their rainbow, staircases, cups.
+  const RND = (a) => a[Math.floor(Math.random() * a.length)];
+  const FORM = {
+    wallBanks: (d) => [{ x: .13, y: 0, k: RND(['sq', 'pent', 'hex']), f: 'left' }, { x: .87, y: -60, k: RND(['sq', 'pent', 'hex']), f: 'right' }, { x: .5, y: -170, k: RND(['tri', 'circ']), f: 'down' }],
+    staircase: (d) => [{ x: .2, y: 0, k: 'sq', f: 'down' }, { x: .5, y: -95, k: 'pent', f: 'down' }, { x: .8, y: -190, k: 'hex', f: d < .3 ? 'down' : 'left' }],
+    prismGarden: (d) => [{ x: .5, y: 0, k: 'prism' }, { x: .2, y: -150, k: RND(['sq', 'circ', 'L']), f: 'down', need: 2 + Math.round(d * 3) }, { x: .5, y: -220, k: RND(['hex', 'U']), f: 'down', need: 2 + Math.round(d * 3) }, { x: .8, y: -150, k: RND(['pent', 'chev']), f: 'down', need: 2 + Math.round(d * 3) }],
+    cornerPockets: (d) => [{ x: .14, y: 0, k: 'L', f: 'left' }, { x: .86, y: 0, k: 'L', f: 'right' }, { x: .5, y: -120, k: 'chev', f: 'down' }],
+    cupRow: (d) => [{ x: .2, y: 0, k: 'U', f: 'down' }, { x: .5, y: -40, k: 'T', f: 'down' }, { x: .8, y: 0, k: 'U', f: 'down' }],
+    ceilingRow: (d) => [{ x: .2, y: 0, k: RND(['sq', 'hex']), f: 'up' }, { x: .5, y: -30, k: 'para', f: 'up' }, { x: .8, y: 0, k: RND(['pent', 'circ']), f: 'up' }],
+    bumperFunnel: (d) => [{ x: .28, y: 0, k: 'bump4' }, { x: .72, y: 0, k: 'bump4' }, { x: .5, y: -150, k: RND(['hex', 'U', 'circ']), f: 'down' }, { x: .15, y: -230, k: 'sq', f: 'left' }],
+    diagonals: (d) => [{ x: .18, y: 0, k: 'sq', f: Math.PI * .75 }, { x: .82, y: -70, k: 'sq', f: Math.PI * .25 }, { x: .5, y: -190, k: 'para', f: 'down' }],
+    zigzag: (d) => [{ x: .25, y: 0, k: 'pent', f: 'right' }, { x: .75, y: -95, k: 'pent', f: 'left' }, { x: .25, y: -190, k: 'hex', f: 'right' }, { x: .75, y: -285, k: 'hex', f: 'left' }],
+    fortress: (d) => [{ x: .38, y: 0, k: 'bump3' }, { x: .62, y: 0, k: 'bump3' }, { x: .5, y: -120, k: RND(['U', 'T', 'hex']), f: 'up' }, { x: .12, y: -200, k: 'chev', f: 'left' }, { x: .88, y: -200, k: 'chev', f: 'right' }],
+    prismCross: (d) => [{ x: .25, y: 0, k: 'prism' }, { x: .7, y: -110, k: RND(['L', 'T']), f: 'left', need: 3 + Math.round(d * 3) }, { x: .55, y: -260, k: 'hex', f: 'down', need: 3 + Math.round(d * 3) }, { x: .9, y: -250, k: 'bump4' }, { x: .45, y: -120, k: 'blue' }],
+  };
+  // [name, from difficulty, to difficulty, weight]
+  const FORM_TABLE = [['wallBanks', 0, .7, 3], ['staircase', 0, .6, 2], ['prismGarden', 0, 1, 2.2], ['cornerPockets', .05, .9, 2], ['cupRow', .12, 1, 1.6],
+    ['ceilingRow', .25, 1, 1.5], ['bumperFunnel', .2, 1, 1.5], ['diagonals', .3, 1, 1.4], ['zigzag', .45, 1, 1.4], ['fortress', .55, 1, 1.3], ['prismCross', .35, 1, 1.2]];
+  // REACHABLE OPENINGS (Phill, Dec 7): every opening must be hittable by the cannon, straight or by bank shot, all the way down.
+  // canHit traces real ball paths (same tracer as the laser, falling frame, up to 3 bounces) from several rail spots at several
+  // heights the shape will pass through. Other clearable shapes are ignored (they can be cleared); solid pieces count.
+  function canHit(st, solids, hs) {
+    const y0 = st.y, f = gFall(), fieldLow = H - stripH() - st.R - 16, heights = hs || [H * .2, H * .42, H * .62, Math.max(H * .62, fieldLow), H - st.R - 30];
+    let ok = 0;
+    for (const hy of heights) { const dy = hy - y0; st.y = hy; const sol = solids.map((o) => ({ ...o, y: o.y + dy })), world = traceWorld([st, ...sol], null); let hit = false;
+      for (let ci = 0; ci < 5 && !hit; ci++) { const c = { x: RAIL_PAD + (W - 2 * RAIL_PAD) * ci / 4, y: H - 46 };
+        for (let a = AIM_MIN; a <= AIM_MAX && !hit; a += .006) { const rec = { pts: [], touched: [], tk: [], goal: null, fan: [] }; traceShot(a, c, f, world, null, rec, 3); if (rec.goal && rec.goal.s === st) hit = true; } }
+      if (hit) ok++; }
+    st.y = y0; return ok / heights.length;
+  }
+  const NEED_X = 1;   // ball counts multiplier (Phill asked for +30% before the counting bug was found; set to 1.3 to bring it back)
+  function gFormation(baseY) {
+    const d = gDiff(), pool = FORM_TABLE.filter(([n, a, b]) => d >= a && d <= b && n !== G.lastForm);
+    let pick = null; if (G.formNo < 3) pick = ['wallBanks', 'prismGarden', 'staircase'][G.formNo];   // the opening run: one bank, a prism, a staircase
+    if (G.forceForm) pick = G.forceForm;
+    if (!pick) { let tot = pool.reduce((a, r) => a + r[3], 0), r = Math.random() * tot; for (const row of pool) { r -= row[3]; if (r <= 0) { pick = row[0]; break; } } pick = pick || pool[0][0]; }
+    G.lastForm = pick; G.formNo++;
+    const mirror = Math.random() < .5, flip = { left: 'right', right: 'left' }, Rf = Math.min(46, W * .115);
+    const pcs = FORM[pick](d), top = Math.min(...pcs.map((q) => q.y)), base = baseY != null ? baseY : -Rf - 20;
+    for (const q of pcs) {
+      const x = clamp((mirror ? 1 - q.x : q.x) * W, Rf + EDGE_GAP, W - Rf - EDGE_GAP), f = mirror ? (typeof q.f === 'number' ? Math.PI - q.f : flip[q.f] || q.f) : q.f;
+      // Phill: early shapes cleared before they were even fully in view, so the first minutes need a few more balls (+3, fading out by d = .4)
+      // Phill (Dec 7): shapes were clearing too fast. The real cause was a bug (one ball counted many times); NEED_X is the extra on top
+      const need = Math.round(((q.need || Math.max(2, Math.round(2 + d * 7 + (Math.random() - .5) * 2))) + Math.round(3 * Math.max(0, 1 - d / .4))) * NEED_X);
+      const py = base + q.y; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - py) < o.R + Rf + 12)) continue;   // never on top of something already there
+      let st = gPiece(x, py, q.k, f || 'down', need, Rf);
+      if (!st.solid && !st.prism && !st.bumper && st.doorSeg) {   // make sure the opening can be hit; otherwise turn it until it can
+        const solids = G.stacks.filter((o) => o.solid || o.bumper || o.prism); let best = canHit(st, solids), bestSt = st; const orig = best;
+        if (best < 1) for (const fa of [Math.PI / 2, Math.PI / 4, 3 * Math.PI / 4, 0, Math.PI, -Math.PI / 4, -3 * Math.PI / 4, -Math.PI / 2]) {
+          gCount--; const alt = gPiece(x, py, q.k, fa, need, Rf), sc = canHit(alt, solids); if (sc > best) { best = sc; bestSt = alt; } if (best >= 1) break; }
+        if (best < 1) for (const k2 of ['pent', 'sq', 'hex']) for (const fa of [-Math.PI / 2, Math.PI, 0, -Math.PI / 4, -3 * Math.PI / 4]) {   // still not hittable everywhere: swap to a simpler shape
+          if (best >= 1) break; gCount--; const alt = gPiece(x, py, k2, fa, need, Rf), sc = canHit(alt, solids); if (sc > best) { best = sc; bestSt = alt; } }
+        st = bestSt; G.reach = (G.reach || []).concat([[q.k, orig, best]]).slice(-200);
+      }
+      G.stacks.push(st); if (baseY != null && py > 0 && G.cleared > 0) burst(x, py, st.col || '#FDE8B9', now(), 10);   // shapes filling a gap pop in with a sparkle
+    }
+    if (LASER && Math.random() < .55 && G.stacks.filter((o) => o.prism && !o.blue).length < 3) {   // Phill (laser version): more diamonds
+      for (let tr = 0; tr < 8; tr++) { const x = W * (.15 + Math.random() * .7), y = base + top * Math.random() - 30; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - y) < o.R + 60)) continue; G.stacks.push(makePrism(x, y)); break; } }
+    { const prs = G.stacks.filter((o) => o.prism && !o.blue), pr = prs[Math.floor(Math.random() * prs.length)], nb = G.stacks.filter((o) => o.blue).length;
+      if (pr && nb < (LASER ? 2 : 1) && Math.random() < (LASER ? .85 : .45)) placeBlue(pr); }   // often a blue diamond joins a clear one (laser version: more often, up to 2)
+    return base + top - Rf;   // the formation's top edge
+  }
+  function gDirector(t) {   // a new formation once the last one has come fully in (plus a breath), and there's room
+    const live = G.stacks.filter((o) => !o.solid && !o.bh).length, cap = (G.sparse ? 10 : 7) + Math.round(gDiff() * 3);
+    const highest = Math.min(Infinity, ...G.stacks.map((o) => o.y - o.R));
+    // Phill (Dec 7): no waiting between patterns. The next one queues up right behind the last (still out of sight above the screen),
+    // so the cascade is one continuous stream.
+    if (live < cap && highest > (G.sparse ? -420 : -40) && t > G.spawnNext) { const Rf = Math.min(46, W * .115); gFormation(Math.min(-Rf - 20, highest - 70 - Rf)); G.spawnNext = t + .5; }
+  }
+  function gStart() {
+    G.custom = false; $('gExit').textContent = '✕ Toy';
+    G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.shieldUntil = 0; G.shieldNext = 0; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.clearLog = []; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; G.catchK = 1; dronesStopAll(); lzPadOff(now()); $('gChord').textContent = GPROG[0].name;
+    T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true; $('toast').classList.remove('show');
+    G.formNo = 0; G.lastForm = null; G.t0 = now();
+    gFormation();   // Phill (Dec 7): shapes only ever cascade in from the top, the first ones too
+    $('gRate').parentElement.hidden = LASER;   // laser version: no fire rate to show
+    $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in the shapes. +5 for each one you clear. Don’t let one reach the bottom!');
+  }
+  function gExit() { gSoundOpen(false); dronesStopAll(); lzPadOff(now()); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
+  function gOver(t, done) {
+    $('gameover').querySelector('h2').textContent = done ? 'Cascade cleared' : 'Game over';
+    dronesStopAll(); lzPadOff(now());
+    G.over = true; G.sweet = null; const secs = Math.round(t - G.t0), sc = Math.round(G.score), best = sc > G.best; if (best) { G.best = sc; try { localStorage.setItem(LASER ? 'bhd.toy.bestL' : 'bhd.toy.best2', G.best); } catch (e) {} }
+    $('goBody').textContent = `Score ${sc}. You cleared ${G.cleared} stack${G.cleared === 1 ? '' : 's'}${G.sweetsCleared ? ` and ${G.sweetsCleared} sweet spot${G.sweetsCleared === 1 ? '' : 's'}` : ''} in ${secs}s.`;
+    $('goSmall').textContent = best ? 'New best!' : `Best: ${G.best}`; $('gameover').hidden = false;
+    const c = cannon(); burst(c.x, c.y, '#F525C4', t, 30);
+  }
+  function gHud() {
+    const sc = Math.round(G.score); $('gScore').textContent = sc; $('gScore').classList.toggle('neg', sc < 0); $('gBest').textContent = G.best;
+    const left = G.boostUntil - now(); $('gRate').textContent = gFireRate().toFixed(1); $('gBoost').textContent = left > 0 ? `⚡${Math.ceil(left)}` : ''; }
+  // ball vs one wall segment (works from both sides; the segment ends act as round corners)
+  function bounceSeg(b, ax, ay, bx, by) {
+    const ex = bx - ax, ey = by - ay, L2 = ex * ex + ey * ey, tt = clamp(((b.x - ax) * ex + (b.y - ay) * ey) / L2, 0, 1), qx = ax + ex * tt, qy = ay + ey * tt;
+    let nx = b.x - qx, ny = b.y - qy; const d = Math.hypot(nx, ny); if (d >= BALL_R || d === 0) return; nx /= d; ny /= d;
+    const vn = b.vx * nx + b.vy * ny; b.x = qx + nx * BALL_R; b.y = qy + ny * BALL_R; if (vn < 0) { b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny; return true; } return false;
+  }
+  function inPoly(s, x, y) { let c = false; const v = s.verts; for (let i = 0, j = v.length - 1; i < v.length; j = i++) { const xi = v[i][0] + s.x, yi = v[i][1] + s.y, xj = v[j][0] + s.x, yj = v[j][1] + s.y;
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
+  // A ball gets in and is trapped for good. Every time a trapped ball hits a wall of its shape, it plays one sound:
+  // the next note of the shape's chord, in the order its mode gives (Up, Down, Up-Down...). Chaotic bounces = chaotic melody.
+  const HIT_GAP = .045, IN_LIFE = 7;   // at most one hit sound per shape every 45 ms, so 30 balls don't turn into a wall of noise
+  function gHit(s, b, t) {
+    if (t - (s.lastHit || 0) < HIT_GAP) return; s.lastHit = t;
+    const seq = sequence(s, s.notes.map((_, i) => i)), n = s.dir === 'random' ? seq[Math.floor(Math.random() * seq.length)] : seq[s.i % seq.length]; s.i++;
+    if (!T.muted) { if (b.banked) voiceDest = bankVerb(); gPlay(s, n.m - gBend(s), t + .005); voiceDest = null; }   // Phill: bank-shot balls ring with reverb
+    b.note = n.i; b.hitAt = t; s.fx.push({ at: t, i: n.i, o: n.o, len: .12 });
+  }
+  let bankVerbIn = null;
+  function bankVerb() {   // the player's own sound, sent into a 2.2 s reverb
+    if (bankVerbIn && bankVerbIn.context === ctx) return bankVerbIn;
+    const len = Math.floor(ctx.sampleRate * 2.2), buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * .4; d[i] = lp * Math.pow(1 - i / len, 2.5) * 1.5; } }
+    const cv = ctx.createConvolver(); cv.buffer = buf; bankVerbIn = ctx.createGain(); bankVerbIn.gain.value = .6; bankVerbIn.connect(cv); cv.connect(master); return bankVerbIn;
+  }
+  function gPlay(s, m, when) {
+    relMul = susRel(); voice(s.sound, m, when, susLen()); relMul = 1;
+    const prev = s.lastV; s.lastV = lastVoice;
+    if (prev) { const gn = prev.gn.gain, cut = Math.max(when, prev.at + susHold());   // choke the shape's previous note once its sustain is used up
+      if (gn.cancelAndHoldAtTime) gn.cancelAndHoldAtTime(cut); else gn.cancelScheduledValues(cut); gn.setTargetAtTime(0, cut, .012); }
+  }
+  // BLACK HOLE MELODY (Phill, Dec 6): each ball sucked in plays the next note of a little phrase. It leans on tensions over the
+  // current chord (9ths, 11ths, 13ths, all in C major) so it stands apart from the shapes' chord tones. Bell-ish voice, long reverb.
+  const BH_TENS = { Cmaj7: [2, 9, 14], Am7: [2, 5, 11], Fmaj7: [7, 11, 14], G6: [2, 5, 10] };   // semitones above the chord root
+  const BH_PHRASE = ['t0', 't1', 'c1', 't2', 't1', 't0', 'c0', 't1'];                          // tension / chord-tone steps
+  function bhMelody(t) {
+    if (T.muted) return; const ch = GPROG[Math.max(0, G.chord)], tens = BH_TENS[ch.name] || [2, 9, 14], step = BH_PHRASE[(G.melIdx = (G.melIdx || 0) + 1) % BH_PHRASE.length];
+    // Phill (9:26 PM): in key and inside the progression, so the melody now walks the current chord's own tones (no tensions)
+    const root = 72 + ch.root - (ch.root > 6 ? 12 : 0), ct = [ch.iv[1], ch.iv[2], 12, ch.iv[3]], m = root + (step[0] === 't' ? ct[+step[1] + 1] : ch.iv[+step[1] * 2]);
+    const out = ctx.createGain(), wet = ctx.createGain(); out.connect(master); out.connect(wet); wet.gain.value = .55; wet.connect(bhVerb()); bhVerb().connect(master);
+    out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.16, t + .006); out.gain.exponentialRampToValueAtTime(.0005, t + 1.4);
+    for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .35], [3.01, 'sine', .12]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(t); o.stop(t + 1.5); }
+  }
+  // RING CHORDS (Phill: not stabs; a slight, turned-down attack so it's a soft "frum frum"). Each crossing strums the current
+  // chord plus one of the black hole melody's tensions, outer ring lower, inner ring higher. Mellow detuned saws + triangle through a
+  // gentle low-pass, a little strum between notes, into the hole's reverb.
+  function ringCross(b, t) {   // any black hole with rings (one at a time in the game; several in a built cascade)
+    const m = b.rdm || (b.rdm = new Map());
+    for (const h of G.stacks) { if (!h.rings || h.cleared) continue; const d = Math.hypot(b.x - h.x, b.y - h.y), d0 = m.get(h);
+      if (d0 != null) for (const rg of h.rings) if ((d0 - rg.r) * (d - rg.r) < 0 && t - rg.flash > .09) { rg.flash = t; rg.hue = (rg.hue + 47) % 360; ringChord(rg.k, t); }
+      m.set(h, d); }
+  }
+  function ringChord(k, t) {
+    if (T.muted) return; const ch = GPROG[Math.max(0, G.chord)];
+    // Phill: the rings were dissonant; they now play ONLY the current chord's own tones (same family as everything else),
+    // each ring a higher inversion: outer = root position, middle = 1st inversion, inner = 2nd inversion
+    const w = ctx.currentTime + .005, base = 48 + ch.root + (ch.root < 5 ? 12 : 0), notes = ch.iv.map((iv) => base + iv);
+    for (let q = 0; q < k; q++) notes.push(notes.shift() + 12);
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain();
+    lp.type = 'lowpass'; lp.Q.value = 1.2; lp.frequency.setValueAtTime(700, w); lp.frequency.linearRampToValueAtTime(1500 + k * 300, w + .09); lp.frequency.exponentialRampToValueAtTime(600, w + .8);
+    lp.connect(out); out.connect(master); out.connect(wet); wet.gain.value = .5; wet.connect(bhVerb()); bhVerb().connect(master);
+    out.gain.value = .055;
+    notes.forEach((m, i) => { const s0 = w + i * .018, ng = ctx.createGain(); ng.connect(lp);   // the strum
+      ng.gain.setValueAtTime(0, s0); ng.gain.linearRampToValueAtTime(1, s0 + .07); ng.gain.exponentialRampToValueAtTime(.001, s0 + .85);   // soft attack, then fades
+      for (const [type, det, g0] of [['sawtooth', -7, .35], ['sawtooth', 7, .35], ['triangle', 0, .6]]) {
+        const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; o.connect(og); og.connect(ng); o.start(s0); o.stop(s0 + .9); } });
+  }
+  function drawRings(s, t) {   // colourful neon rings, each a turning band of hues; a crossing flashes it bright and thick
+    if (!s.rings) return; g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+    for (const rg of s.rings) { const fl = Math.max(0, 1 - (t - rg.flash) / .3), n = 18, spin = t * (rg.k % 2 ? -.7 : .9) * (1 + rg.k * .3);
+      g.lineWidth = 2.5 + 3 * fl;
+      for (let q = 0; q < n; q++) { const a = spin + q * 2 * Math.PI / n, col = `hsl(${(rg.hue + q * 360 / n) % 360},100%,${62 + 18 * fl}%)`;
+        g.strokeStyle = col; g.globalAlpha = .55 + .45 * fl;
+        g.beginPath(); g.arc(s.x, s.y, rg.r + 3 * fl, a, a + 2 * Math.PI / n * .78); glow2(); } }
+    g.restore();
+  }
+  function bhResolve(t) {   // the melody's ending: lands on the home chord's root with its 3rd, ringing out in the reverb
+    const ch = GPROG[0], root = 72 + ch.root;
+    [[root + 4, 0], [root, .16], [root + 12, .32]].forEach(([m, d]) => {
+      const out = ctx.createGain(), wet = ctx.createGain(); out.connect(master); out.connect(wet); wet.gain.value = .6; wet.connect(bhVerb()); bhVerb().connect(master);
+      const w = t + d; out.gain.setValueAtTime(0, w); out.gain.linearRampToValueAtTime(.17, w + .006); out.gain.exponentialRampToValueAtTime(.0005, w + 2.2);
+      for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .35], [3.01, 'sine', .12]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(w); o.stop(w + 2.3); } });
+  }
+  let bhVerbNode = null;
+  function bhVerb() {   // a longer, softer reverb than the beams': 3.4 s tail
+    if (bhVerbNode && bhVerbNode.context === ctx) return bhVerbNode;
+    const len = Math.floor(ctx.sampleRate * 3.4), buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * .35; d[i] = lp * Math.pow(1 - i / len, 2.2) * 1.6; } }
+    bhVerbNode = ctx.createConvolver(); bhVerbNode.buffer = buf; return bhVerbNode;
+  }
+  function gEnter(s, b, t) {
+    if (s.bh) bhMelody(t);
+    s.got += b.fast ? 2 : 1; G.landed++;   // Phill: a rainbow ball counts as 2
+    b.inside = s; b.tin = t; b.note = -1;   // trapped inside (this line had slipped into the comment above, so one ball counted every frame it was inside)
+    s.flash = t; burst(b.x, b.y, s.col, t, 4); gHud();
+    if (s.got >= s.need) gClear(s, t);
+  }
+  // ---------- LASER VERSION ----------
+  const clearable = (o) => o && !o.solid && !o.bh && !o.prism && !o.bumper && o.lightT != null;
+  const segDist = (px, py, ax, ay, bx, by) => { const ex = bx - ax, ey = by - ay, L2 = ex * ex + ey * ey || 1, u = clamp(((px - ax) * ex + (py - ay) * ey) / L2, 0, 1); return Math.hypot(px - ax - ex * u, py - ay - ey * u); };
+  function laserStep(dt, t) {
+    if (G.over) return;
+    const sp = sightPath(), P = G.fast ? 2 : 1, goal = sp.goal && sp.goal.s;
+    // power-ups: the laser touching the rainbow orb or the shield icon (first 3 beams)
+    const near = (x, y, r) => { for (let i = 0; i < Math.min(3, sp.pts.length - 1); i++) { const [a, b] = [sp.pts[i], sp.pts[i + 1]]; if (segDist(x, y, a[0], a[1], b[0], b[1]) < r) return true; } return false; };
+    if (G.orb && near(G.orb.x, G.orb.y, ORB_R + 3)) { for (let q = 0; q < 6; q++) burst(G.orb.x, G.orb.y, RAINBOW[q], t, 6); G.orb = null; G.fast = true; }
+    if (G.shieldIcon && near(G.shieldIcon.x, G.shieldIcon.y, SHIELD_R + 3)) { burst(G.shieldIcon.x, G.shieldIcon.y, '#C792FF', t, 30); G.shieldIcon = null; G.shieldUntil = t + SHIELD_SEC; G.shieldNext = t + SHIELD_SEC + 15; }
+    // light inside a shape: its timer runs down and it plays its chord notes on the 8th notes
+    if (clearable(goal) && sp.entry) {
+      goal.lightAt = t; goal.entry = { x: sp.entry.x - goal.x, y: sp.entry.y - goal.y, dx: sp.entry.dx, dy: sp.entry.dy }; goal.lightLeft -= dt * P;
+      if (t >= (goal.noteAt || 0)) { goal.noteAt = t + 30 / T.bpm; gHit(goal, { banked: false }, t); goal.flash = t; }
+      if (goal.lightLeft <= 0) { goal.lightLeft = 0; gClear(goal, t); }
+    }
+    // the black hole drinks light: every .35 s of light counts as one ball (its melody note plays)
+    if (goal && goal.bh) { goal.feed = (goal.feed || 0) + dt * P; while (goal.feed >= .35 && G.stacks.includes(goal)) { goal.feed -= .35; gEnter(goal, { x: goal.x, y: goal.y, fast: false }, t); } }
+    // burning: the first strong beam that hits a shape's wall heats that spot; stay within BURN_SPAN for BURN_SEC and it burns through
+    const h = sp.hits.find((q) => q.k < 2 && clearable(q.o) && q.o !== goal);
+    if (h) { const o = h.o, lx = h.x - o.x, ly = h.y - o.y;
+      if (!o.burn || Math.hypot(lx - o.burn.x, ly - o.burn.y) > BURN_SPAN) o.burn = { x: lx, y: ly, p: 0 };
+      o.burn.at = t; o.burn.p += dt * P / BURN_SEC;
+      if (o.burn.p >= 1) { o.holes.push([o.burn.x, o.burn.y]); const bx = o.x + o.burn.x, by = o.y + o.burn.y; burst(bx, by, '#FFFFFF', t, 26); burst(bx, by, '#FFE14D', t, 18); o.holeFlash = t; o.burn = null;
+        if (!T.muted) gHit(o, { banked: true }, t); } }
+    for (const o of G.stacks) if (o.burn && o.burn.at < t - .2) o.burn = null;   // the laser moved off: it cools straight away
+  }
+  function innerBeams(s) {   // light bouncing around inside a shape, from where it got in
+    const walls = s.segs.concat([s.doorSeg]).map(([P, Q]) => [s.x + P[0], s.y + P[1], s.x + Q[0], s.y + Q[1]]), out = [];
+    let px = s.x + s.entry.x, py = s.y + s.entry.y, dx = s.entry.dx, dy = s.entry.dy; out.push([px, py]);
+    for (let k = 0; k < 12; k++) { let best = null; for (const w of walls) { const r = raySeg(px, py, dx, dy, w); if (r && r.t > 1 && (!best || r.t < best.t)) best = r; }
+      if (!best) break; px += dx * best.t; py += dy * best.t; out.push([px, py]); const L = Math.hypot(best.ex, best.ey), nx = -best.ey / L, ny = best.ex / L, dn = dx * nx + dy * ny; dx -= 2 * dn * nx; dy -= 2 * dn * ny; }
+    return out;
+  }
+  function drawLaserFx(t) {
+    for (const s of G.stacks) { if (!clearable(s)) continue;
+      // burned holes: a glowing ring in the wall
+      for (const [hx, hy] of s.holes) { const x = s.x + hx, y = s.y + hy, fl = Math.max(0, 1 - (t - (s.holeFlash || -9)) / .6);
+        g.fillStyle = '#0B0118'; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); glowDot(x, y, 7 + 10 * fl, '#FFB347', .5 + .5 * fl);
+        g.strokeStyle = rgba('#FFE14D', .85); g.lineWidth = 2; g.beginPath(); g.arc(x, y, 6, 0, 7); g.stroke(); }
+      // light inside: beams bouncing off the inner walls, and a soft glow
+      if (s.entry && t - (s.lightAt || -9) < .12) { const pts = innerBeams(s);
+        g.save(); g.beginPath(); s.verts.forEach(([vx, vy], i) => i ? g.lineTo(s.x + vx, s.y + vy) : g.moveTo(s.x + vx, s.y + vy)); g.closePath(); g.clip();
+        g.fillStyle = rgba(s.col, .16 + .06 * Math.sin(t * 20)); g.fillRect(s.x - s.R - 4, s.y - s.R - 4, 2 * s.R + 8, 2 * s.R + 8);
+        g.lineCap = 'round';
+        for (let i = 0; i < pts.length - 1; i++) { const a = .9 * Math.pow(.84, i);
+          g.strokeStyle = rgba(s.col, a * .55); g.lineWidth = 6; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke();
+          g.strokeStyle = rgba('#FFFFFF', a); g.lineWidth = 1.6; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke(); }
+        g.restore(); }
+      // burning a hole: 3 phases of sparks (embers, hot sparks, white-hot shower)
+      if (s.burn) { const b = s.burn, x = s.x + b.x, y = s.y + b.y, ph = b.p < 1 / 3 ? 1 : b.p < 2 / 3 ? 2 : 3, fl = .75 + .25 * Math.sin(t * (ph === 3 ? 60 : 30));
+        const sp = (n, sp0, cols) => { for (let j = 0; j < n; j++) { const a = Math.random() * 7, v = sp0 * (.4 + Math.random()); T.sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - sp0 * .3, t0: t, c: cols[j % cols.length] }); } };
+        if (ph === 1) { glowDot(x, y, 6 * fl, '#FF9F1C', .7); if (Math.random() < .35) sp(1, 40, ['#FF9F1C']); }
+        else if (ph === 2) { glowDot(x, y, 10 * fl, '#FF5A1F', .85); glowDot(x, y, 4, '#FFE14D', .9); sp(Math.random() < .5 ? 2 : 1, 110, ['#FF5A1F', '#FFE14D']); }
+        else { glowDot(x, y, 15 * fl, '#FFE14D', .9); glowDot(x, y, 6, '#FFFFFF', 1); sp(3, 190, ['#FFFFFF', '#FFE14D', '#FFB347']);
+          g.strokeStyle = rgba('#FFFFFF', .8); g.lineWidth = 2; g.beginPath(); g.arc(x, y, 22 * (1 - (b.p - 2 / 3) * 3) + 6, 0, 7); g.stroke(); }   // a ring closes in as it's about to break through
+      } }
+  }
+  function gClear(s, t) {
+    G.cleared++; G.score += 5; G.clearLog.push(Math.max(0, G.chord)); G.zone = Math.max(ZONE_MIN, G.zone - ZONE_CLEAR);
+    // flourish: the whole chord, quickly, upward
+    if (!T.muted && t - (G.flourishAt || -9) > .25) { G.flourishAt = t; relMul = susRel(); s.notes.forEach((m, i) => voice(s.sound, m + 12 - gBend(s), t + .02 + i * .05, susLen())); relMul = 1; }   // one flourish at a time (several clearing together made a loud stab)
+    burst(s.x, s.y, s.col, t, 40); for (const b of T.balls) if (b.inside === s) { b.inside = null; b.note = -1; b.t0 = t - BALL_LIFE + .4; }
+    G.stacks = G.stacks.filter((x) => x !== s); s.cleared = true;
+    if (s.bh) holeCleared(s, t);
+    if (s.group) sweetCheck(s.group, t);
+    if (G.cleared % 5 === 0) gBoost(G_BOOST);   // Phill: fast fire every 5 clears
+    gHud();
+  }
+
+  // ======================================================================
+  // SWEET SPOTS v2 (Phill's answers, Dec 6): a purple zone shows on the rail first. Once you're in it (or after ZONE_FORCE s
+  // anyway) a group of 2-5 shapes slides in from the top. Their openings can face any way. While you hold the zone, circles show
+  // every bank shot that works right now from where the cannon is: off a side wall, or off the outside of another group shape,
+  // into an opening. Everything falls together, so the shots are re-solved live and the circles ride along with the cascade.
+  // Some shots chain: clear the first shape and the same line runs on into another one. Clear the group = 10 s of turbo fire.
+  // ======================================================================
+  const SW_TOL = 16, SPOT_DELAY = 2.5, ZONE_LEAD = 4, ZONE_FORCE = 6;
+  function absSegs(o, inflate) {   // a shape's walls in screen space, pushed outward by `inflate` (the ball's radius) so rays match real bounces
+    return o.segs.map(([P, Q]) => { const ex = Q[0] - P[0], ey = Q[1] - P[1], L = Math.hypot(ex, ey); let nx = ey / L, ny = -ex / L;
+      const mx = (P[0] + Q[0]) / 2, my = (P[1] + Q[1]) / 2;
+      if (o.wind) { nx *= o.wind; ny *= o.wind; } else if (nx * mx + ny * my < 0) { nx = -nx; ny = -ny; }   // concave shapes (L, U...) use their winding
+      const ux = ex / L * inflate * 2.5, uy = ey / L * inflate * 2.5;   // also stretched past the corners, so no ray slips through a corner gap
+      return [o.x + P[0] + nx * inflate - ux, o.y + P[1] + ny * inflate - uy, o.x + Q[0] + nx * inflate + ux, o.y + Q[1] + ny * inflate + uy, nx, ny, o]; });
+  }
+  function rayHit(px, py, dx, dy, segs, maxT) { let best = null; for (const s of segs) { const h = raySeg(px, py, dx, dy, s); if (h && h.t < (best ? best.t : maxT)) { best = h; best.seg = s; } } return best; }
+  // the shots that work right now. c = cannon, targets = shapes to land in, surf = shapes whose outsides can be banked off,
+  // all = everything that can block. Works on any list of shape-like objects (real stacks or a layout being designed).
+  function bankShots(c, targets, surf, all) {
+    const shots = [], top = 24, floor = H - stripH() - 10;
+    const block = all.flatMap((o) => absSegs(o, BALL_R + 1));
+    const surfaces = [{ a: [4, top], b: [4, floor], n: [1, 0], o: null }, { a: [W - 4, top], b: [W - 4, floor], n: [-1, 0], o: null }, { a: [4, CEIL()], b: [W - 4, CEIL()], n: [0, 1], o: null }];
+    for (const o of surf) for (const sg of absSegs(o, BALL_R)) { const L = Math.hypot(sg[2] - sg[0], sg[3] - sg[1]); if (L < 26) continue;
+      const k = 8 / L; surfaces.push({ a: [sg[0] + (sg[2] - sg[0]) * k, sg[1] + (sg[3] - sg[1]) * k], b: [sg[2] - (sg[2] - sg[0]) * k, sg[3] - (sg[3] - sg[1]) * k], n: [sg[4], sg[5]], o }); }
+    for (const T of targets) {
+      const D = T.bh ? [T.x, T.y] : [T.x + T.dc[0], T.y + T.dc[1]], nOut = T.doorN; if (D[1] < top + 10) continue;
+      for (const sf of surfaces) {
+        if (sf.o === T) continue;
+        const sideC = (c.x - sf.a[0]) * sf.n[0] + (c.y - sf.a[1]) * sf.n[1], sideD = (D[0] - sf.a[0]) * sf.n[0] + (D[1] - sf.a[1]) * sf.n[1];
+        if (sideC <= 2 || sideD <= 2) continue;                                    // both must be on the bouncing side
+        const Dm = [D[0] - 2 * sideD * sf.n[0], D[1] - 2 * sideD * sf.n[1]];      // the opening's mirror image
+        let ux = Dm[0] - c.x, uy = Dm[1] - c.y; const ul = Math.hypot(ux, uy); ux /= ul; uy /= ul; if (uy > -.12) continue;
+        const h = raySeg(c.x, c.y, ux, uy, [sf.a[0], sf.a[1], sf.b[0], sf.b[1]]); if (!h) continue;
+        const S = [c.x + ux * h.t, c.y + uy * h.t]; let rx = D[0] - S[0], ry = D[1] - S[1]; const rl = Math.hypot(rx, ry); rx /= rl; ry /= rl;
+        if (!T.bh && rx * nOut[0] + ry * nOut[1] > -.4) continue;                          // must come in through the opening, not along it
+        const nearS = (sg) => sf.o && sg[6] === sf.o && Math.abs((sg[0] - sf.a[0]) * sf.n[0] + (sg[1] - sf.a[1]) * sf.n[1]) < 3;
+        if (rayHit(c.x, c.y, ux, uy, block.filter((sg) => !(sf.o && sg[6] === sf.o)), h.t - 1)) continue;   // leg 1 clear
+        if (sf.o && rayHit(c.x, c.y, ux, uy, absSegs(sf.o, BALL_R).filter((sg) => !nearS(sg)), h.t - 1)) continue;
+        if (rayHit(S[0], S[1], rx, ry, block.filter((sg) => !nearS(sg)), T.bh ? rl - T.R * .8 : rl - 2)) continue;                 // leg 2 clear (through the opening)
+        shots.push({ T, S, u: [ux, uy], r: [rx, ry], D, wall: !sf.o, surf: sf.o });
+      }
+      // two bounces off the screen edges (side wall then ceiling, or ceiling then side wall): the tricky ones
+      const edges = surfaces.filter((sf) => !sf.o), mir = (P, sf) => { const d = (P[0] - sf.a[0]) * sf.n[0] + (P[1] - sf.a[1]) * sf.n[1]; return [P[0] - 2 * d * sf.n[0], P[1] - 2 * d * sf.n[1]]; };
+      for (const A of edges) for (const B of edges) { if (A === B || (A.n[1] === 0 && B.n[1] === 0)) continue;
+        const D1 = mir(D, B), D2 = mir(D1, A); let ux = D2[0] - c.x, uy = D2[1] - c.y; const ul = Math.hypot(ux, uy); ux /= ul; uy /= ul; if (uy > -.12) continue;
+        const h1 = raySeg(c.x, c.y, ux, uy, [A.a[0], A.a[1], A.b[0], A.b[1]]); if (!h1) continue; const S = [c.x + ux * h1.t, c.y + uy * h1.t];
+        let vx = D1[0] - S[0], vy = D1[1] - S[1]; const vl = Math.hypot(vx, vy); vx /= vl; vy /= vl;
+        const h2 = raySeg(S[0], S[1], vx, vy, [B.a[0], B.a[1], B.b[0], B.b[1]]); if (!h2) continue; const S2 = [S[0] + vx * h2.t, S[1] + vy * h2.t];
+        let rx = D[0] - S2[0], ry = D[1] - S2[1]; const rl = Math.hypot(rx, ry); rx /= rl; ry /= rl;
+        if (!T.bh && rx * nOut[0] + ry * nOut[1] > -.4) continue;
+        if (rayHit(c.x, c.y, ux, uy, block, h1.t - 1) || rayHit(S[0], S[1], vx, vy, block, h2.t - 1) || rayHit(S2[0], S2[1], rx, ry, block, T.bh ? rl - T.R * .8 : rl - 2)) continue;
+        shots.push({ T, S, S2, u: [ux, uy], r: [rx, ry], D, wall: true, surf: null, two: true });
+      }
+    }
+    // keep it readable: at most 2 per target, and no two circles on top of each other
+    // how many shapes each shot can clear: after its shape goes, the same line runs on (banking off side walls) into the next opening?
+    for (const s of shots) { let n = 1, px = s.D[0], py = s.D[1], dx = s.r[0], dy = s.r[1]; const gone = [s.T];
+      for (let k = 0; k < 4; k++) {
+        const segs = all.filter((o) => !gone.includes(o)).flatMap((o) => absSegs(o, BALL_R + 1)).concat([[4, 0, 4, H], [W - 4, 0, W - 4, H]]);
+        const hs = rayHit(px, py, dx, dy, segs, 2000), doors = targets.filter((o) => !gone.includes(o)).map((o) => ({ o, h: raySeg(px, py, dx, dy, [o.x + o.doorSeg[0][0], o.y + o.doorSeg[0][1], o.x + o.doorSeg[1][0], o.y + o.doorSeg[1][1]]) })).filter((d) => d.h && (!hs || d.h.t < hs.t) && dx * d.o.doorN[0] + dy * d.o.doorN[1] < -.3).sort((a, b) => a.h.t - b.h.t);
+        if (doors.length) { const d = doors[0]; n++; gone.push(d.o); px += dx * d.h.t; py += dy * d.h.t; continue; }
+        if (hs && hs.seg.length === 4) { px += dx * hs.t; py += dy * hs.t; dx = -dx; continue; }   // a side wall: bank and carry on
+        break; }
+      s.clears = n; }
+    const out = []; for (const s of shots.sort((a, b) => b.clears - a.clears || a.S[1] - b.S[1])) {
+      if (out.length >= 4) break; if (out.filter((o) => o.T === s.T).length >= 2) continue; if (out.some((o) => Math.hypot(o.S[0] - s.S[0], o.S[1] - s.S[1]) < 26)) continue; out.push(s); }
+    return out;
+  }
+  // real aim for a shot: seen from the falling shapes a ball moves at v·aim − (0, fall), so the barrel leads a little
+  // HELPER TARGETS THAT GUARANTEE A HIT (Phill, Dec 6): trace the real flight. The shapes (and the hole) keep falling while the ball
+  // flies, the screen edges don't, so work in the shapes' falling frame: side walls are unchanged, the ceiling and floor move, and
+  // a bounce off anything flips the ball's real velocity. Returns the first bounce point (where it really happens) or null for a miss.
+  const LASER_BOUNCES = 30;
+  function prismFan(rec, world, blueIn) {   // the rainbow: PRISM_RAYS rays spread round the light's direction, leaving from the far side of the crystal
+    const o = blueIn ? blueIn.o : rec.prism.o, [dx, dy] = blueIn ? blueIn.dir : rec.prism.dir, base = Math.atan2(dy, dx), entry = blueIn ? blueIn.entry : rec.pts[rec.pts.length - 1];
+    const nR = blueIn ? BLUE_RAYS : rec.prism.rays, fan = blueIn ? BLUE_FAN : PRISM_FAN * (nR === PRISM_RAYS ? 1 : .55), mid = (nR - 1) / 2;
+    let blueHit = null;
+    for (let i = 0; i < nR; i++) {
+      const a = base + (i / (nR - 1) - .5) * fan, ux = Math.cos(a), uy = Math.sin(a), sx = o.x + ux * o.R * .75, sy = o.y + uy * o.R * .75;
+      let best = 2000, hit = null;
+      for (const sg of world.segs) { if (sg[6] === o) continue; const h = raySeg(sx, sy, ux, uy, sg); if (h && h.t < best) { best = h.t; hit = sg[6]; } }
+      if (ux < 0) { const tw = (0 - sx) / ux; if (tw < best) { best = tw; hit = null; } } else if (ux > 0) { const tw = (W - sx) / ux; if (tw < best) { best = tw; hit = null; } }
+      if (uy < 0) { const tw = (0 - sy) / uy; if (tw < best) { best = tw; hit = null; } } else if (uy > 0) { const tw = (H - sy) / uy; if (tw < best) { best = tw; hit = null; } }
+      rec.fan.push({ entry, x1: sx, y1: sy, x2: sx + ux * best, y2: sy + uy * best, col: RAINBOW[Math.round(i * (RAINBOW.length - 1) / Math.max(1, nR - 1))], hit, blue: !!blueIn });
+      // a clear prism's ray landing on a blue diamond: remember the ray nearest the middle of the fan
+      if (!blueIn && hit && hit.blue && (!blueHit || Math.abs(i - mid) < blueHit.d)) blueHit = { o: hit, dir: [ux, uy], entry: [sx + ux * best, sy + uy * best], d: Math.abs(i - mid) };
+    }
+    if (blueHit) { rec.blue = blueHit.o; prismFan(rec, world, blueHit); }
+  }
+  function prismStep(dt, t) {   // shapes held in the rainbow light clear after PRISM_SEC seconds of sustained touching
+    const sp = G.on && !G.over ? sightPath() : null, lit = new Set(sp ? sp.fan.map((f) => f.hit).filter((o) => o && !o.solid && !o.bh) : []);
+    for (const s of [...G.stacks]) { if (s.solid || s.bh) continue;
+      s.litOn = lit.has(s); if (s.litOn) { s.lit = (s.lit || 0) + dt; if (s.lit >= PRISM_SEC) { s.lit = 0; gClear(s, t); } } else s.lit = Math.max(0, (s.lit || 0) - dt * 3); }
+    // diamond timers: count down only while activated; at zero the diamond shatters
+    const act = []; if (sp && sp.prism && sp.fan.length) act.push(sp.prism.o); if (sp && sp.blue) act.push(sp.blue);
+    for (const o of act) { if (o.life == null) continue; o.life -= dt; if (o.life <= 0) { burst(o.x, o.y, o.blue ? '#3D9BFF' : '#BFF3FF', t, 22); G.stacks = G.stacks.filter((x) => x !== o); o.cleared = true; G.sightCache = null; } }
+    // a little hold so a beam flickering on an edge doesn't restart the chord (that was the harsh stab)
+    if (sp && sp.fan.length > 0 && G.stacks.includes(sp.prism && sp.prism.o)) G.prOnAt = t; if (sp && sp.blue && G.stacks.includes(sp.blue)) G.blueOnAt = t;
+    const prOn = t - (G.prOnAt || -9) < .35, blueOn = t - (G.blueOnAt || -9) < .35;
+    prismPadStep(prOn, t); if (prPad) prPad.out.gain.setTargetAtTime(blueOn ? PR_GAIN * .4 : PR_GAIN, t, .3);   // the clear prism steps back while the blue one sings bluePadStep(blueOn, t);
+  }
+  // the prism's chord: big detuned saws, wide voicing of the current chord, lots of reverb; glides when the chord changes
+  const hold = (prm, t) => { if (prm.cancelAndHoldAtTime) prm.cancelAndHoldAtTime(t); else { const v = prm.value; prm.cancelScheduledValues(t); prm.setValueAtTime(v, t); } };   // no jump when a chord lets go
+  let prPad = null; const PR_GAIN = .018, BLUE_GAIN = .04;
+  function prismNotes() { const ch = GPROG[Math.max(0, G.chord)], r = 48 + ch.root - (ch.root > 6 ? 12 : 0); return [r, r + 7, r + 12, r + 12 + ch.iv[1], r + 12 + ch.iv[3], r + 24 + ch.iv[2]]; }
+  function prismPadStep(on, t) {
+    if (!ctx || T.muted || G.paused) on = false;
+    if (!on) { if (prPad) { const p = prPad; prPad = null; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, .35); for (const o of p.oscs) o.stop(t + 3); } return; }
+    const notes = prismNotes();
+    if (!prPad) {
+      const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); lp.type = 'lowpass'; lp.frequency.value = 1900; lp.Q.value = .5; lp.connect(out); out.connect(master);   // Phill: it was a harsh loud stab (24 saws summed); now much quieter and softer
+      wet.gain.value = .75; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
+      out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(PR_GAIN, t, .4);
+      const oscs = notes.flatMap((m) => [-14, -5, 5, 14].map((dt) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); return o; }));
+      prPad = { out, oscs, key: notes.join() }; return; }
+    if (prPad.key !== notes.join()) { prPad.key = notes.join(); notes.forEach((m, i) => { for (let k = 0; k < 4; k++) prPad.oscs[i * 4 + k].frequency.setTargetAtTime(hz(m), t, .25); }); }   // slide into the new chord
+  }
+  // the blue diamond's chord: extended voicings that fit the progression, additive harmonics (saw + sine partials) for a more
+  // pronounced, singing tone, a brighter filter with a slow shimmer, lots of reverb. Glides when the chord changes.
+  const BLUE_EXT = { Cmaj7: [0, 7, 11, 14, 16, 21], Am7: [0, 7, 10, 14, 15, 17], Fmaj7: [0, 7, 11, 14, 16, 18], G6: [0, 7, 10, 14, 16, 21] };
+  let bluePad = null;
+  function blueNotes() { const ch = GPROG[Math.max(0, G.chord)], r = 48 + ch.root - (ch.root > 6 ? 12 : 0); return (BLUE_EXT[ch.name] || [0, 7, 11, 14, 16, 21]).map((iv, i) => r + iv + (i ? 12 : 0)); }
+  function bluePadStep(on, t) {
+    if (!ctx || T.muted || G.paused || !G.on) on = false;
+    if (!on) { if (bluePad) { const p = bluePad; bluePad = null; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, .4); for (const o of p.oscs) o.o.stop(t + 3); p.lfo.stop(t + 3); if (p.lfo.vib) p.lfo.vib.stop(t + 3); } return; }
+    const notes = blueNotes();
+    if (!bluePad) {
+      // Phill (9:37 PM): soothing but brighter than the clear prism, nuanced in-key chords, gentle vibrato, lots of reverb
+      const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain(), vib = ctx.createOscillator(), vg = ctx.createGain();
+      lp.type = 'lowpass'; lp.frequency.value = 4200; lp.Q.value = .4; lfo.frequency.value = .25; lg.gain.value = 900; lfo.connect(lg); lg.connect(lp.frequency); lfo.start(t);
+      vib.frequency.value = 5.2; vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(20, t + .8); vib.connect(vg); vib.start(t);   // vibrato eases in, +-12 cents
+      lp.connect(out); out.connect(master); wet.gain.value = 1.4; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
+      out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(BLUE_GAIN, t, .35);   // swells in
+      // Phill: tremolo you can hear: the level pulses at the vibrato's rate (about 35% deep)
+      const trem = ctx.createGain(), tg = ctx.createGain(); trem.gain.value = .75; tg.gain.value = .25; vib.connect(tg); tg.connect(trem.gain); lp.disconnect(); lp.connect(trem); trem.connect(out);
+      const oscs = []; notes.forEach((m, i) => { for (const [mul, type, det, g0] of [[1, 'sawtooth', -10, .45], [1, 'sawtooth', 10, .45], [1, 'triangle', 0, .6], [2, 'sine', 4, .25]]) {
+        const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.detune.value = det; vg.connect(o.detune); o.frequency.value = hz(m) * mul; og.gain.value = g0 / (1 + i * .15); o.connect(og); og.connect(lp); o.start(t); oscs.push({ o, i, mul }); } });
+      lfo.vib = vib;
+      bluePad = { out, oscs, lfo, key: notes.join() }; return; }
+    if (bluePad.key !== notes.join()) { bluePad.key = notes.join(); for (const p of bluePad.oscs) p.o.frequency.setTargetAtTime(hz(notes[p.i]) * p.mul, t, .25); }
+  }
+  const beamAlpha = (i) => i === 0 ? 1 : i === 1 ? .62 : Math.max(.025, .2 * Math.pow(.86, i - 2));   // 1st strongest, 2nd strong, then faint and fading
+  function traceWorld(stacks, hole) { const segs = [], doors = [];
+    for (const o of stacks) { if (o === hole) continue; segs.push(...absSegs(o, LASER ? 1.5 : BALL_R));
+      if (!o.solid && !o.bh && !o.bumper && o.doorSeg) doors.push([o.x + o.doorSeg[0][0], o.y + o.doorSeg[0][1], o.x + o.doorSeg[1][0], o.y + o.doorSeg[1][1], o]); }
+    return { segs, doors }; }
+  function traceShot(a, c, f, { segs, doors }, hole, rec, maxB) {   // maxB: bounces allowed before it's gone (rainbow balls: 2)
+    let px = c.x + Math.cos(a) * 40, py = c.y + Math.sin(a) * 40, wy = py, vx = Math.cos(a) * ballSpeed(), vy = Math.sin(a) * ballSpeed(), tt = 0, first = null;
+    const hr = hole ? (hole.gapA != null ? SUCK_IN : hole.R * .85) : 0;   // a hole in its cluster catches anything that gets inside the ring (suction)
+    if (rec) rec.pts.push([px, py]);
+    for (let k = 0; k < (rec ? (G.fast && !LASER ? 3 : LASER_BOUNCES + 1) : 9); k++) {   // Phill: up to 30 bounces, fading (rainbow balls: their 2)
+      const rx = vx, ry = vy - f, rs = Math.hypot(rx, ry), dx = rx / rs, dy = ry / rs;
+      let best = Infinity, kind = null, seg = null;
+      for (const sg of segs) { const h = raySeg(px, py, dx, dy, sg); if (h && h.t / rs < best) { best = h.t / rs; kind = 'seg'; seg = sg; } }
+      let door = null; for (const dr of doors) { const h = raySeg(px, py, dx, dy, dr); if (h && h.t / rs < best) { best = h.t / rs; kind = 'door'; door = dr[4]; } }
+      if (vx < 0 && (4 - px) / vx < best) { best = (4 - px) / vx; kind = 'side'; } else if (vx > 0 && (W - 4 - px) / vx < best) { best = (W - 4 - px) / vx; kind = 'side'; }
+      if (vy < 0 && (CEIL() - wy) / vy < best) { best = (CEIL() - wy) / vy; kind = 'top'; } else if (vy > 0 && (H - 4 - wy) / vy < best) { best = (H - 4 - wy) / vy; kind = 'top'; }
+      if (hole) { const ox = px - hole.x, oy = py - hole.y, B = ox * rx + oy * ry, C = ox * ox + oy * oy - hr * hr, disc = B * B - rs * rs * C;
+        if (disc >= 0) { const th = (-B - Math.sqrt(disc)) / (rs * rs); if (th > 0 && th < best) { best = th; kind = 'hole'; } } }
+      if (!kind || tt + best > BALL_LIFE - .3) { if (rec) { const tl = Math.max(0, BALL_LIFE - .3 - tt); rec.pts.push([px + rx * tl, py + ry * tl]); } return null; }
+      px += rx * best; py += ry * best; wy += vy * best; tt += best;
+      if (rec) { let qx = px, qy = py;   // draw the bounce ON the wall (the ball's centre turns BALL_R away from it)
+        if (kind === 'seg') { qx -= seg[4] * BALL_R; qy -= seg[5] * BALL_R; } else if (kind === 'side') qx += vx < 0 ? -BALL_R : BALL_R; else if (kind === 'top') qy = vy < 0 ? CEIL() : qy + BALL_R;   // Phill (Dec 7): the ceiling bounce is drawn exactly on the screen's top edge
+        rec.pts.push([qx, qy]); }
+      if (kind === 'hole') { if (rec) rec.goal = { s: hole }; return first || [px, wy]; }
+      if (kind === 'door') { if (rec) { rec.goal = { s: door }; rec.entry = { x: px, y: py, dx: rx / rs, dy: ry / rs }; } return null; }
+      if (rec && LASER && kind === 'seg' && seg[6] && seg[6].holes && seg[6].holes.length && seg[6].holes.some(([hx, hy]) => Math.hypot(seg[6].x + hx - px, seg[6].y + hy - py) < HOLE_W)) {
+        rec.goal = { s: seg[6], hole: true }; rec.entry = { x: px, y: py, dx: rx / rs, dy: ry / rs }; return null; }   // laser version: a burned hole lets the light in
+      if (rec && rec.hits && kind === 'seg' && seg[6] && seg[6].notes && !seg[6].solid && !seg[6].bh) rec.hits.push({ o: seg[6], x: px, y: py, k });
+      if (rec && kind === 'seg' && seg[6] && seg[6].prism && !seg[6].blue && k < 2) {   // Phill: only the main beam (7 rays) or the second beam (3 rays) refracts; later beams just bounce off
+        rec.pts[rec.pts.length - 1] = [px - seg[4] * BALL_R, py - seg[5] * BALL_R]; rec.prism = { o: seg[6], dir: [rx / rs, ry / rs], rays: k === 0 ? PRISM_RAYS : 3 }; return null; }
+      if (rec && kind === 'seg' && seg[6] && seg[6].notes && !seg[6].solid) { rec.touched.push(seg[6]); rec.tk.push(k); }
+      if (!first) first = [px, wy];
+      if (maxB != null && k + 1 > maxB) return null;
+      if (kind === 'side') vx = -vx; else if (kind === 'top') vy = -vy;
+      else { const nx = seg[4], ny = seg[5], vn = vx * nx + vy * ny; if (vn < 0) { vx -= 2 * vn * nx; vy -= 2 * vn * ny; } px += nx * .5; py += ny * .5; wy += ny * .5; }
+    }
+    return null;
+  }
+  // every aim that lands in the hole, grouped into runs; each run's middle is a target. The scan can run a slice per frame (phones).
+  const SCAN_STEP = .0025;
+  function scanStart(c, stacks, hole, f, maxB) { return { maxB, a: AIM_MIN, c: { x: c.x, y: c.y }, f, world: traceWorld(stacks, hole), hole: { x: hole.x, y: hole.y, R: hole.R }, runs: [], cur: null }; }
+  function scanStep(sc, n) {   // true when the whole range is done
+    for (let k = 0; k < n && sc.a <= AIM_MAX + 1e-9; k++, sc.a += SCAN_STEP) { const S = traceShot(sc.a, sc.c, sc.f, sc.world, sc.hole, null, sc.maxB);
+      if (S) { if (!sc.cur) { sc.cur = { a0: sc.a, list: [] }; sc.runs.push(sc.cur); } sc.cur.a1 = sc.a; sc.cur.list.push({ a: sc.a, S }); } else sc.cur = null; }
+    return sc.a > AIM_MAX + 1e-9;
+  }
+  function scanShots(sc, hole) {
+    const out = [];
+    const wide = sc.runs.filter((r) => r.a1 - r.a0 >= .004);   // skip hairline runs when there's anything sturdier
+    for (const r of (wide.length ? wide : sc.runs).sort((x, y) => (y.a1 - y.a0) - (x.a1 - x.a0))) { if (out.length >= 4) break;
+      const mid = r.list[Math.floor(r.list.length / 2)]; if (out.some((o) => Math.hypot(o.S[0] - mid.S[0], o.S[1] - mid.S[1]) < 26)) continue;
+      out.push({ aim: mid.a, S: mid.S, width: r.a1 - r.a0, T: hole }); }
+    return out;
+  }
+  function solveShots(c, stacks, hole, f, maxB) { const sc = scanStart(c, stacks, hole, f, maxB); scanStep(sc, 1e9); return scanShots(sc, hole); }
+  // RAINBOW ORB (Phill, Dec 6): a small neon rainbow ball appears with the purple zone, a few seconds before the black hole.
+  // Hit it with a cannon ball and every ball flies super fast (ORB_SPEED x) until the black hole is cleared (or lost).
+  const ORB_R = 13, ORB_SPEED = 1.9, RAINBOW = ['#FF3B5C', '#FF9F1C', '#FFE14D', '#3DFF8F', '#3D9BFF', '#B65CFF'];
+  // PURPLE SHIELD (Phill, Dec 6): only when there are a lot of shapes and the player is close to losing, a shield icon shows up.
+  // Hit it with a ball and shapes can't hurt the cannon for SHIELD_SEC seconds.
+  const SHIELD_R = 15, SHIELD_SEC = 20;
+  function shieldStep(t, fall) {
+    if (G.shieldIcon) { G.shieldIcon.y += fall; if (G.shieldIcon.y - SHIELD_R > H) G.shieldIcon = null; return; }
+    if (t < (G.shieldUntil || 0) || t < (G.shieldNext || 0)) return;
+    const live = G.stacks.filter((s) => !s.solid && !s.bh), low = Math.max(0, ...live.map((s) => s.y + s.R)), floor = H - stripH();
+    const danger = (live.length >= 5 && low > H * .66) || (live.length >= 3 && low > H - 130);   // a lot of shapes, and one close to the bottom
+    if (!danger) return;
+    for (let k = 0; k < 12; k++) { const x = 30 + Math.random() * (W - 60), y = 90 + Math.random() * H * .3;
+      if (G.stacks.every((o) => Math.hypot(o.x - x, o.y - y) > o.R + SHIELD_R + 12)) { G.shieldIcon = { x, y, t0: t }; return; } }
+  }
+  function shieldPath(x, y, r) { g.beginPath(); g.moveTo(x, y - r); g.quadraticCurveTo(x + r * .95, y - r * .85, x + r * .85, y - r * .2); g.quadraticCurveTo(x + r * .7, y + r * .6, x, y + r); g.quadraticCurveTo(x - r * .7, y + r * .6, x - r * .85, y - r * .2); g.quadraticCurveTo(x - r * .95, y - r * .85, x, y - r); g.closePath(); }
+  function drawShieldIcon(t) {
+    const o = G.shieldIcon; if (!o) return; const pop = Math.min(1, (t - o.t0) / .35), r = SHIELD_R * (.6 + .4 * pop) * (1 + .06 * Math.sin(t * 7));
+    g.save(); g.shadowColor = '#AC4FFB'; g.shadowBlur = 20; g.fillStyle = rgba('#6D3BF8', .45); g.strokeStyle = '#C792FF'; g.lineWidth = 2.5; shieldPath(o.x, o.y, r); g.fill(); g.stroke();
+    g.shadowBlur = 0; g.strokeStyle = rgba('#FFF4EA', .8); g.lineWidth = 1.5; shieldPath(o.x, o.y, r * .55); g.stroke(); g.restore();
+  }
+  function drawShield(t) {   // the bubble round the cannon while shielded; it flickers in the last 3 s
+    if (!G.on || G.over || !(t < (G.shieldUntil || 0))) return; const left = G.shieldUntil - t, c = cannon();
+    const a = left > 3 ? .8 : .8 * (.5 + .5 * Math.sin(t * 22)), r = 44 + 2 * Math.sin(t * 4);
+    g.save(); g.shadowColor = '#AC4FFB'; g.shadowBlur = 24; g.strokeStyle = rgba('#C792FF', a); g.lineWidth = 3; g.beginPath(); g.arc(c.x, c.y, r, 0, 7); g.stroke();
+    g.shadowBlur = 0; g.fillStyle = rgba('#6D3BF8', a * .14); g.fill(); g.restore();
+  }
+  function fastBounce(b, t) {   // Phill: a rainbow ball gets two bounces off walls or shapes; the third one ends it
+    if (!b.fast) return false; b.bounces = (b.bounces || 0) + 1; if (b.bounces <= 2) return false;
+    burst(b.x, b.y, RAINBOW[b.bounces % 6], t, 5); b.dead = true; return true; }
+  const ballSpeed = () => BALL_SPEED * (G.on && G.fast ? ORB_SPEED : 1);
+  const ORB_LEAD = 1.2;   // Phill: the orb came too early; it now shows up just this long before the black hole
+  function orbSpawn(d) {   // beside the cluster's footprint, so the hole doesn't land on it
+    const reach = BH_R + 2 * CL_R + 10 + ORB_R + 12, hx = d ? d.hole.x : W / 2, left = hx - reach > W - hx - reach;
+    const lo = left ? 24 : Math.min(W - 24, hx + reach), hi = left ? Math.max(24, hx - reach) : W - 24;
+    G.orb = { x: lo + Math.random() * Math.max(0, hi - lo), y: 80 + Math.random() * 60, t0: now() }; }
+  function drawOrb(t) {
+    const o = G.orb; if (!o) return; const pop = Math.min(1, (t - o.t0) / .35), r = ORB_R * (.6 + .4 * pop) * (1 + .06 * Math.sin(t * 9));
+    g.save(); g.globalCompositeOperation = 'lighter'; g.lineWidth = 3.5; g.lineCap = 'round';
+    for (let k = 0; k < 12; k++) { const a = t * 3 + k * Math.PI / 6, col = `hsl(${(k * 30 + t * 240) % 360},100%,62%)`;
+      g.strokeStyle = col; g.beginPath(); g.arc(o.x, o.y, r, a, a + Math.PI / 6 + .02); glow2(); }
+    g.shadowBlur = 0; const cg = g.createRadialGradient(o.x, o.y, 0, o.x, o.y, r * .8); cg.addColorStop(0, 'rgba(255,255,255,.95)'); cg.addColorStop(1, `hsla(${(t * 240) % 360},100%,65%,.15)`);
+    g.fillStyle = cg; g.beginPath(); g.arc(o.x, o.y, r * .8, 0, 7); g.fill(); g.restore();
+  }
+  function leadAng(u) { const f = gFall(), v = BALL_SPEED, lam = -f * u[1] + Math.sqrt(f * f * u[1] * u[1] - f * f + v * v); return Math.atan2(lam * u[1] + f, lam * u[0]); }
+  // SWEET SPOTS v3 (Phill's answers, Dec 6): each group = one round BLACK HOLE (no walls; balls that touch it are sucked in;
+  // needs about 2x a normal shape) plus ordinary shapes around it. In the purple rail zone a guide marker shows where to start
+  // aiming; aim near it and circles reveal every bank shot (off a side wall or a group shape) that lands in the black hole.
+  // Clear the black hole and every shape below it clears too, then turbo. The group falls at normal speed like everything else.
+  const BH_R = 28, HOLE_Y = 96;   // Phill: lock in = targets show, so the group arrives with the hole already in view
+  function makeHole(x, y, need) {
+    const st = makeStack({ col: '#AC4FFB', sound: G.sound, dir: 'updown' }), v = [];
+    for (let k = 0; k < 16; k++) { const a = 2 * Math.PI * k / 16; v.push([Math.cos(a) * BH_R, Math.sin(a) * BH_R]); }
+    Object.assign(st, { gx: true, bh: true, x, y, R: BH_R, n: 16, verts: v, segs: [], doorSeg: [[0, 0], [0, 0]], doorN: [0, 1], dc: [0, 0], need, got: 0, role: 1 }); gSetChord(st);
+    return st;
+  }
+  // THE CLUSTER (Phill, Dec 6): the black hole sits inside a ring of solid shapes with only ONE way through (the gap).
+  // The gap faces up or up-sideways (Phill: harder), so the only way in is a tricky bank off the ceiling.
+  const CL_R = 30, CL_GAP = 52, SUCK_IN = BH_R + CL_R + 8 - CL_R * .2, SUCK_MOUTH = BH_R + 2 * CL_R + 14;   // suction: anywhere inside the ring, or in the gap's mouth
+  function clusterRing(hx, hy) {
+    const d = gDiff(), rr = BH_R + CL_R + 8, ga = (CL_GAP + 22 * (1 - d)) / rr + .55, side = Math.random() < .5;   // early holes: a wider gap
+    const up = .45 + Math.random() * (Math.PI / 2 - .45) * (.35 + .65 * d), gapA = side ? -up : -Math.PI + up;   // gap on the top or upper sides; early ones lean sideways (easier)
+    const m = Math.ceil((2 * Math.PI - ga) * rr / 36) + 1, step = (2 * Math.PI - ga) / (m - 1), pieces = [];
+    for (let k = 0; k < m; k++) { const a = gapA + ga / 2 + k * step, nn = [4, 5, 6][Math.floor(Math.random() * 3)], rot = Math.random() * 2 * Math.PI, v = [];
+      for (let q = 0; q < nn; q++) { const b = rot + 2 * Math.PI * q / nn; v.push([Math.cos(b) * CL_R, Math.sin(b) * CL_R]); }
+      pieces.push({ x: hx + Math.cos(a) * rr, y: hy + Math.sin(a) * rr, R: CL_R, n: nn, verts: v, segs: v.map((P, q) => [P, v[(q + 1) % nn]]), doorSeg: [[0, 0], [0, 0]], doorN: [0, 1], dc: [0, 0], solid: true }); }
+    return { pieces, gapA, ga };
+  }
+  // THE RINGS (Phill, Dec 6 8:59 PM): the cluster of shapes stays; a few layers of colourful neon rings sit AROUND it.
+  // Balls aimed at the gap fly through the rings, and every crossing plays a soft chord ("frum frum") tuned to the black hole melody.
+  const BH_RINGS = true, CL_OUT = BH_R + 2 * CL_R + 8, RING_R = [CL_OUT + 36, CL_OUT + 22, CL_OUT + 8];   // outer -> inner
+  function sweetDesign() {
+    const cy = H - 46, t0 = performance.now(), reach = BH_R + 2 * CL_R + 10;
+    for (let attempt = 0; attempt < 4000 && performance.now() - t0 < 120; attempt++) {
+      const hole = { x: reach + 4 + Math.random() * (W - 2 * reach - 8), y: HOLE_Y + reach - BH_R + 40, R: BH_R, bh: true, segs: [], dc: [0, 0], doorN: [0, 1] };
+      const ring = clusterRing(hole.x, hole.y), shapes = ring.pieces;
+      const cx = W * (.12 + Math.random() * .76), c = { x: cx, y: cy };
+      // one way through: from the hole outward, only directions inside the gap get out
+      const segs = shapes.flatMap((o) => absSegs(o, BALL_R + 1)); let out = 0, leak = false;
+      for (let k = 0; k < 240; k++) { const a = 2 * Math.PI * k / 240; if (rayHit(hole.x, hole.y, Math.cos(a), Math.sin(a), segs, reach + 20)) continue;
+        const da = Math.abs(Math.atan2(Math.sin(a - ring.gapA), Math.cos(a - ring.gapA))); if (da > ring.ga / 2 + .2) { leak = true; break; } out++; }
+      if (leak || out < 3) continue;
+      // it has to play: bank shots through the gap now and as the cluster falls
+      // (the old analytic bank-shot check is gone: helper targets were removed, and the exact flight tracer below decides)
+      // no straight shot from (almost) anywhere on the rail
+      const open = (dy) => { const sg = shapes.flatMap((o) => absSegs(Object.assign({}, o, { y: o.y + dy }), BALL_R + 1)); let n0 = 0, n1 = 0;
+        for (let x = RAIL_PAD; x <= W - RAIL_PAD; x += 12) { n0++; const dx = hole.x - x, dyy = hole.y + dy - cy, L = Math.hypot(dx, dyy); if (!rayHit(x, cy, dx / L, dyy / L, sg, L - BH_R * .5)) n1++; } return n1 / n0; };
+      if (open(0) > .12 || open(130) > .12 || open(260) > .12) continue;
+      if (!solveShots(c, shapes, hole, gFall() / ORB_SPEED * 1.0, 2).length) continue;
+      { const L = shapes.map((o) => Object.assign({}, o, { y: o.y + 130 })); if (!solveShots(c, L, Object.assign({}, hole, { y: hole.y + 130 }), gFall() / ORB_SPEED, 2).length) continue; }   // and still once it has fallen a bit   // a real line in with at most 2 bounces (rainbow balls get 2)
+      return { cx, hole, shapes, gapA: ring.gapA, ga: ring.ga };
+    }
+    return null;
+  }
+  function sweetStart(t) {   // phase 1: the zone appears on the rail
+    const d = sweetDesign(); if (!d) { G.sweetNext = t + 3; return; }
+    G.sweet = { phase: 'zone', t0: t, rx: d.cx, design: d, members: [], hole: null, held: 0, shots: [], onRail: false, lock: false, reveal: false, guide: null };
+  }
+  // the group's spot at the top has to be empty first (ordinary spawns already wait during the zone)
+  function sweetRoom(sw) { const d = sw.design, rr = BH_RINGS ? RING_R[0] : BH_R + 2 * CL_R + 8, bot = Math.max(d.hole.y + rr, ...d.shapes.map((o) => o.y + o.R));
+    return !G.stacks.some((s) => s.y - s.R < 30 && Math.abs(s.x - d.hole.x) < rr + s.R + 10); }   // it slides in from above, so only the top of its own column has to be clear
+  function sweetSpawn(sw, t) {   // phase 2: the group arrives at the top, hole in view, then falls at normal speed
+    const d = sw.design; let o0 = -(d.hole.y + (BH_RINGS ? RING_R[0] : BH_R + 2 * CL_R + 8) + 10);   // Phill (9:28 PM): black holes cascade in from above like everything else
+    // Phill (Dec 7): no empty stretch while a hole is coming. It lines up right behind the shapes already queued above the screen.
+    const rr = BH_RINGS ? RING_R[0] : BH_R + 2 * CL_R + 8, lowRel = Math.max(d.hole.y + rr, ...d.shapes.map((o) => o.y + o.R)), hiTop = Math.min(0, ...G.stacks.map((s) => s.y - s.R));
+    o0 = Math.min(o0, hiTop - 40 - lowRel);
+    for (const o of d.shapes) { const st = makeStack({ col: '#6D3BF8', sound: G.sound, dir: 'up' }); Object.assign(st, o, { gx: true, y: o.y + o0, need: 0, got: 0, role: 0 }); gSetChord(st); st.group = sw; G.stacks.push(st); sw.members.push(st); }
+    const h = makeHole(d.hole.x, d.hole.y + o0, Math.round(5 + 9 * gDiff() + Math.random() * 2)); h.group = sw; h.gapA = d.gapA; h.ga = d.ga; if (BH_RINGS) h.rings = RING_R.map((r, k) => ({ r, k, flash: -9, hue: Math.random() * 360 })); G.stacks.push(h); sw.members.push(h); sw.hole = h;
+    sw.phase = 'group'; G.groupsDone++; G.melIdx = -1;   // each black hole starts its melody from the top
+  }
+  function sweetStep(fall, t) {
+    const sw = G.sweet;
+    if (!sw) { if (t > G.sweetNext && G.cleared >= 2) sweetStart(t); return; }
+    sw.onRail = Math.abs(cannon().x - sw.rx) < SW_TOL;
+    sw.held = sw.onRail ? sw.held + fall / Math.max(1e-6, gFall()) : 0;
+    if (sw.phase === 'zone') {   // Phill: the hole must come soon after the rainbow orb, so the orb waits until the hole's spot is clear
+      // the hole lands on a chord change (that chord becomes the progression's last); the orb pops in ORB_LEAD before it
+      if (sw.holeAt == null) {   // Phill (Dec 7): no waiting for room any more; the group joins the back of the cascade queue (sweetSpawn)
+        const dur = gChordDur(); let tc = G.ct0 + (Math.floor(Math.max(0, t - G.ct0) / dur) + 1) * dur; while (tc - t < ORB_LEAD) tc += dur; sw.holeAt = tc; }
+      if (sw.holeAt != null && sw.orbAt == null && t >= sw.holeAt - ORB_LEAD) { sw.orbAt = t; orbSpawn(sw.design); }
+      if (sw.holeAt != null && t >= sw.holeAt) sweetSpawn(sw, t);
+      return; }
+    if (!sw.hole.cleared && !G.stacks.includes(sw.hole)) return sweetEnd(false, t);   // the black hole fell off: the chance is gone
+    if (sw.onRail && G.stacks.includes(sw.hole)) {
+      sw.shots = [];   // Phill: helper targets removed (the layout is still checked to have a real way in)
+      sw.reveal = sw.shots.length > 0; sw.guide = null;   // Phill: locked in = the targets show
+    } else { sw.shots = []; sw.scan = null; sw.guide = null; sw.reveal = false; sw.lock = false; }
+  }
+  function sweetCheck(grp, t) { if (grp === G.sweet && grp.hole && grp.hole.cleared) sweetEnd(true, t); }
+  function sweetEnd(won, t) {
+    const sw = G.sweet; if (!sw) return; G.sweet = null; G.sweetNext = t + 9 + Math.random() * 6; G.fast = false; G.orb = null;   // super fast lasts until the black hole is done
+    if (won) { G.sweetsCleared++; gBoost(G_SWEET_BOOST); }
+    for (const m of sw.members) m.group = null;   // leftovers carry on as ordinary shapes
+  }
+  // clearing the black hole clears every shape below it
+  function holeCleared(h, t) {
+    G.ct0 = t; G.chord = -1;   // the progression resolves: back to the first chord, right now
+    if (!T.muted) bhResolve(t + .05);
+    for (const s of G.stacks.filter((s) => s !== h && (s.y > h.y || (h.group && s.group === h.group)))) {
+      if (s.solid) { burst(s.x, s.y, s.col, t, 14); G.stacks = G.stacks.filter((x) => x !== s); s.cleared = true; } else gClear(s, t); }
+  }
+  // the black hole's pad: detuned saws through a soft low-pass, slow swell, long release. Same voice for the sucked-in blips.
+  function padChord(notes, when, dur, peak) {
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(700, when); lp.frequency.linearRampToValueAtTime(1600, when + Math.min(dur, 1)); lp.Q.value = .6; lp.connect(out); out.connect(master);
+    const att = Math.min(.35, dur * .4), rel = Math.min(1.2, .25 + dur * .5), pk = peak / Math.sqrt(notes.length);
+    out.gain.setValueAtTime(0, when); out.gain.linearRampToValueAtTime(pk, when + att); out.gain.setValueAtTime(pk, when + dur); out.gain.linearRampToValueAtTime(0, when + dur + rel);
+    for (const m of notes) for (const dt of [-9, 0, 9]) { const o = ctx.createOscillator(); o.type = dt ? 'sawtooth' : 'triangle'; o.frequency.value = hz(m); o.detune.value = dt; o.connect(lp); o.start(when); o.stop(when + dur + rel + .05); }
+  }
+  function sweetControls() {
+    const sw = G.on && !G.over && G.sweet ? G.sweet : null; if (!sw) return;
+    const sp = [...pads.values()].find((p) => p.y >= H - stripH());
+    // Phill: the purple block is gone, so no rail magnet
+    sw.lock = false;   // Phill: never lock the aim on a target, the player aims by hand
+  }
+  function drawSweetRail(t) {
+    const sw = G.on && !G.over && G.sweet; if (!sw) return;
+    const y = H - stripH(), on = sw.onRail, pulse = .5 + .5 * Math.sin(t * 5), w = 46;
+    const gr = g.createLinearGradient(0, y, 0, H); gr.addColorStop(0, rgba('#AC4FFB', on ? .55 : .25 + .2 * pulse)); gr.addColorStop(1, rgba('#AC4FFB', .05));
+    g.fillStyle = gr; g.fillRect(sw.rx - w / 2, y, w, H - y);
+    g.strokeStyle = rgba(on ? '#FDC626' : '#AC4FFB', .9); g.lineWidth = 2; g.strokeRect(sw.rx - w / 2, y + 1, w, H - y - 2);
+  }
+  function drawSweetSpot(t) {
+    const sw = G.on && !G.over && G.sweet; if (!sw || !sw.reveal || !sw.shots.length) return;
+    sw.shots.forEach((s, i) => { const locked = Math.abs(s.aim - aimAng) < .006, col = locked ? '#FDC626' : '#AC4FFB', r = 13 + 3 * Math.sin(t * 8 + i), sy = Math.max(s.S[1], 52);   // ceiling hits sit under the score bar
+      g.shadowColor = col; g.shadowBlur = 16; g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); g.arc(s.S[0], sy, r, 0, 7); g.stroke();
+      g.lineWidth = 1.5; g.beginPath(); g.arc(s.S[0], sy, r + 7, 0, 7); g.stroke(); g.shadowBlur = 0; });
+  }
+  function drawHole(s, t) {
+    drawRings(s, t);
+    const fl = Math.max(0, 1 - (t - s.flash) / .25), left = s.need - s.got;
+    const gr = g.createRadialGradient(s.x, s.y, 2, s.x, s.y, s.R * 1.5); gr.addColorStop(0, '#000'); gr.addColorStop(.6, '#05000c'); gr.addColorStop(.75, rgba('#6D3BF8', .55 + .3 * fl)); gr.addColorStop(1, rgba('#6D3BF8', 0));
+    g.fillStyle = gr; g.beginPath(); g.arc(s.x, s.y, s.R * 1.5, 0, 7); g.fill();
+    g.lineWidth = 2; g.shadowColor = '#AC4FFB'; g.shadowBlur = 14 + 14 * fl;
+    for (let k = 0; k < 3; k++) { const a0 = t * (2.2 + k * .6) + k * 2.1; g.strokeStyle = rgba(k ? '#F525C4' : '#AC4FFB', .8); g.beginPath(); g.arc(s.x, s.y, s.R * (.92 + k * .12), a0, a0 + 1.6); g.stroke(); }
+    g.shadowBlur = 0; g.fillStyle = '#FFF4EA'; g.font = '800 15px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(left, s.x, s.y); g.textAlign = 'left';
+  }
+  // floating "+5" etc.
+  function pop(x, y, txt, col, t) { (T.pops = T.pops || []).push({ x, y, txt, col, t0: t }); }
+  function drawPops(t) {
+    if (!T.pops) return; T.pops = T.pops.filter((p) => t - p.t0 < 1);
+    for (const p of T.pops) { const k = (t - p.t0); g.fillStyle = rgba(p.col, 1 - k); g.font = '900 18px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText(p.txt, p.x, p.y - k * 40); }
+    g.textAlign = 'left';
+  }
+  function drawPrismTimer(s, t) {   // the diamond's light left: a draining ring and the whole seconds in the middle
+    if (s.life == null) return; const k = Math.max(0, s.life / s.lifeMax), r = s.R + 7, low = s.life < 3;
+    g.save(); g.lineWidth = 3; g.lineCap = 'round'; g.strokeStyle = rgba(low ? '#FF5A7A' : s.blue ? '#9FD0FF' : '#E8FBFF', low ? .6 + .4 * Math.sin(t * 14) : .8);
+    g.shadowColor = g.strokeStyle; g.shadowBlur = 10; g.beginPath(); g.arc(s.x, s.y, r, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * k); g.stroke(); g.shadowBlur = 0;
+    g.fillStyle = '#FFF4EA'; g.font = '800 14px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(Math.ceil(s.life), s.x, s.y); g.textAlign = 'left'; g.restore();
+  }
+  function drawPrism(s, t) {
+    const lit = G.sightCache && (s.blue ? G.sightCache.blue === s : G.sightCache.prism && G.sightCache.prism.o === s), v = s.verts;
+    g.save(); g.beginPath(); v.forEach(([x, y], i) => (i ? g.lineTo : g.moveTo).call(g, s.x + x, s.y + y)); g.closePath();
+    if (s.blue) {   // the blue diamond: deep blue glass, bright blue edge, white-hot when it fans
+      const bg = g.createLinearGradient(s.x, s.y - s.R, s.x, s.y + s.R); bg.addColorStop(0, rgba('#9FD0FF', lit ? .5 : .22)); bg.addColorStop(1, rgba('#1C5BFF', lit ? .45 : .2));
+      g.fillStyle = bg; g.fill(); g.shadowColor = lit ? '#BFE0FF' : '#3D9BFF'; g.shadowBlur = lit ? 30 : 16; g.strokeStyle = lit ? '#E8F4FF' : '#3D9BFF'; g.lineWidth = 3; g.stroke(); g.shadowBlur = 0;
+      g.strokeStyle = rgba('#BFE0FF', .45); g.lineWidth = 1; g.beginPath(); g.moveTo(s.x + v[0][0], s.y + v[0][1]); g.lineTo(s.x + v[2][0], s.y + v[2][1]); g.moveTo(s.x + v[1][0], s.y + v[1][1]); g.lineTo(s.x + v[3][0], s.y + v[3][1]); g.stroke();
+      g.restore(); return; }
+    const gr = g.createLinearGradient(s.x - s.R, s.y - s.R, s.x + s.R, s.y + s.R); RAINBOW.forEach((c, i) => gr.addColorStop(i / 5, rgba(c, lit ? .32 : .14)));
+    g.fillStyle = gr; g.fill(); g.shadowColor = lit ? '#FFFFFF' : '#BFF3FF'; g.shadowBlur = lit ? 26 : 14; g.strokeStyle = rgba('#E8FBFF', .9); g.lineWidth = 2.5; g.stroke(); g.shadowBlur = 0;
+    g.strokeStyle = rgba('#E8FBFF', .35); g.lineWidth = 1; g.beginPath(); g.moveTo(s.x + v[0][0], s.y + v[0][1]); g.lineTo(s.x + v[2][0], s.y + v[2][1]); g.moveTo(s.x + v[1][0], s.y + v[1][1]); g.lineTo(s.x + v[3][0], s.y + v[3][1]); g.stroke();
+    g.restore();
+  }
+  function drawLit(s, t) {   // a rainbow ring fills up while a shape is held in the prism's light
+    if (!(s.lit > 0)) return; const k = Math.min(1, s.lit / PRISM_SEC), r = s.R + 9;
+    // Phill (Dec 6): a shape hit by the prism's beams glows neon rainbow: its walls cycle through flowing hues
+    const on = s.litOn ? 1 : Math.min(1, s.lit), a0 = meltAmt(s); g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round'; g.lineWidth = 3.5 + 2 * k;
+    let q = 0; for (const [P, Q] of s.segs) for (let j = 0; j < 4; j++, q++) {
+      const u0 = j / 4, u1 = (j + 1) / 4, col = `hsl(${(q * 30 - t * 260) % 360 + 360},100%,${60 + 12 * k}%)`;
+      const A = [P[0] + (Q[0] - P[0]) * u0, P[1] + (Q[1] - P[1]) * u0], B = [P[0] + (Q[0] - P[0]) * u1, P[1] + (Q[1] - P[1]) * u1];
+      g.strokeStyle = col; g.globalAlpha = on * (.75 + .25 * Math.sin(t * 10 + q));
+      g.beginPath(); meltLine(s, A, B, t, a0, true); glow2(); }
+    g.restore();
+    g.save(); g.lineWidth = 4; g.lineCap = 'round';
+    for (let i = 0; i < 24 * k; i++) { const a0 = -Math.PI / 2 + i * Math.PI / 12, col = RAINBOW[i % 6]; g.strokeStyle = col; g.beginPath(); g.arc(s.x, s.y, r, a0, a0 + Math.PI / 12 + .01); glow2(); }
+    g.restore();
+  }
+  function drawBumper(s, t) {
+    const a = meltAmt(s), fl = Math.max(0, 1 - (t - (s.lastHit || -9)) / .2);
+    g.beginPath(); const v = s.verts; for (let i = 0; i < v.length; i++) meltLine(s, v[i], v[(i + 1) % v.length], t, a, i === 0); g.closePath();
+    g.fillStyle = rgba('#FDE8B9', .08 + .2 * fl); g.fill();
+    g.lineWidth = 3 + 2 * a; g.lineJoin = 'round'; g.strokeStyle = rgba('#FDE8B9', .75 + .25 * fl); g.shadowColor = '#FDE8B9'; g.shadowBlur = 12 + 20 * fl + 30 * a; g.stroke(); g.shadowBlur = 0; g.lineJoin = 'miter';
+    g.fillStyle = rgba('#FDE8B9', .9); g.font = '800 14px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; const c = meltPt(s, 0, 0, t, a); g.fillText('◆', c[0], c[1]); g.textAlign = 'left';
+  }
+  // ---------- the pitch-fall zone (Phill) ----------
+  // A band at the bottom of the screen. Its top edge creeps UP while you aren't clearing stacks and drops back down with every clear.
+  // A shape inside the band bends every sound it makes downward: the deeper it falls, the lower (up to an octave at the very bottom).
+  // A shape with no balls in it plays its chord as a sustained pad while it's in the band, bending down as it falls.
+  const ZONE_MIN = .24, ZONE_MAX = .62, ZONE_CREEP = .011, ZONE_CLEAR = .09, FALL_ST = 12;   // fractions of screen height; semitones at the bottom
+  const zoneTop = () => H * (1 - G.zone);
+  function gDepth(s) { const zt = zoneTop(), bot = s.y + s.R * .8; return clamp((bot - zt) / Math.max(40, H - zt), 0, 1); }
+  const gBend = (s) => FALL_ST * (s.d || 0);
+  function droneStart(s, t) {
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1200; lp.Q.value = .7; lp.connect(out); out.connect(master);
+    out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.1 / Math.sqrt(s.notes.length), t + .6);
+    s.drone = { out, lp, oscs: s.notes.map((m) => [-8, 8].map((dt) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m - gBend(s)); o.connect(lp); o.start(t); return o; })) };
+  }
+  function droneStop(s, t) {
+    const d = s.drone; if (!d) return; s.drone = null; t = t || now();
+    d.out.gain.cancelScheduledValues(t); d.out.gain.setValueAtTime(d.out.gain.value, t); d.out.gain.linearRampToValueAtTime(0, t + .35);
+    for (const pair of d.oscs) for (const o of pair) o.stop(t + .4);
+  }
+  // ---------- laser crossings (Phill, Dec 6) ----------
+  // When the laser's bounces cross over each other: a quick, short pad chord. Notes come from the last shape the laser touched (the current
+  // chord if none), one per beam in view, climbing; past the chord's top it starts again from the root an octave up. Always the pad synth.
+  // While it crosses AND touches two shapes: a pad of both shapes' chord tones together, gated by a fast triangle tremolo + low-pass
+  // (8th notes on the BPM clock) so it goes woof-woof. It's only on while the beams cross: a flick through gives a blip, holding gives the pulse.
+  let lzCross = 0, lzBlipAt = 0, lzPad = null, lzAt = null, lzAim = 0, lzX = 0, lzT = 0, lzBow = 0;
+  function laserCrossings(pts) { let n = 0; lzAt = null;
+    for (let i = 0; i < pts.length - 1; i++) for (let j = i + 2; j < pts.length - 1; j++) { const [ax, ay] = pts[i], [bx, by] = pts[i + 1], [cx, cy] = pts[j], [dx, dy] = pts[j + 1];
+      const d = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx); if (Math.abs(d) < 1e-9) continue;
+      const u = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / d, v = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / d; if (u > 0 && u < 1 && v > 0 && v < 1) { n++; if (!lzAt) lzAt = [ax + (bx - ax) * u, ay + (by - ay) * u]; } }
+    return n; }
+  // The beam voice. Saws -> low-pass -> a dry path plus a resonant band-pass (the "bow") -> tremolo gate -> out, plus a little reverb.
+  // lzPadMod moves the band-pass to where the beams cross and leans on it the faster the player moves (like bow speed on a string).
+  function lzPadOn(notes, t, level) {
+    const lv = (level == null ? 1 : level) * .12 / Math.sqrt(notes.length);
+    if (lzPad && lzPad.n === notes.length) { hold(lzPad.out.gain, t); lzPad.out.gain.setTargetAtTime(lv, t, .08);
+      if (lzPad.key !== notes.join()) { lzPad.key = notes.join(); notes.forEach((m, i) => { for (let k = 0; k < 3; k++) lzPad.oscs[i * 3 + k].frequency.setTargetAtTime(hz(m), t, .03); }); }
+      return; }
+    lzPadOff(t);
+    const out = ctx.createGain(), trem = ctx.createGain(), lp = ctx.createBiquadFilter(), lfo = ctx.createOscillator(), lfoG = ctx.createGain(), lfoF = ctx.createGain();
+    const dry = ctx.createGain(), bp = ctx.createBiquadFilter(), bpG = ctx.createGain();
+    lp.type = 'lowpass'; lp.frequency.value = 3200; lp.Q.value = .8; trem.gain.value = .5;
+    bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 5; dry.gain.value = .55; bpG.gain.value = .9;
+    lp.connect(dry); lp.connect(bp); bp.connect(bpG); dry.connect(trem); bpG.connect(trem); trem.connect(out); out.connect(master);
+    const verb = lzVerb(), wet = ctx.createGain(); wet.gain.value = .22; out.connect(wet); wet.connect(verb); verb.connect(master);   // Phill: saw synth with a little reverb
+    lfo.type = 'triangle'; lfo.frequency.value = T.bpm / 30; lfoG.gain.value = .5; lfoF.gain.value = 1800;
+    lfo.connect(lfoG); lfoG.connect(trem.gain); lfo.connect(lfoF); lfoF.connect(lp.frequency); lfo.start(t);
+    out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(lv, t, .12);   // smooth swell in, no attack click
+    const oscs = notes.flatMap((m) => [-12, 0, 12].map((dt) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); return o; }));
+    lzPad = { key: notes.join(), n: notes.length, out, oscs: [...oscs, lfo], bp, bpG, dry, trem, lfoG };
+  }
+  function lzPadMod(bow, freq, t) {   // bow 0..1 = how fast the beams are sliding over each other; freq = where they cross
+    const p = lzPad; if (!p) return;
+    p.bp.frequency.setTargetAtTime(freq, t, .04); p.bp.Q.setTargetAtTime(4 + 8 * bow, t, .05);
+    p.bpG.gain.setTargetAtTime(.9 + 2.2 * bow, t, .04); p.dry.gain.setTargetAtTime(.55 - .4 * bow, t, .05);
+    p.trem.gain.setTargetAtTime(.5 + .4 * bow, t, .06); p.lfoG.gain.setTargetAtTime(.5 - .42 * bow, t, .06);   // bowing smooths the gate into a legato swell
+  }
+  let lzVerbNode = null;
+  function lzVerb() {   // one small shared reverb (1.6 s decaying noise impulse)
+    if (lzVerbNode && lzVerbNode.context === ctx) return lzVerbNode;
+    const len = Math.floor(ctx.sampleRate * 1.6), buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+    lzVerbNode = ctx.createConvolver(); lzVerbNode.buffer = buf; return lzVerbNode;
+  }
+  const inView = (a, b) => !((a[0] < 0 && b[0] < 0) || (a[0] > W && b[0] > W) || (a[1] < 0 && b[1] < 0) || (a[1] > H && b[1] > H));
+  // Phill (Dec 7): the crossing sound is no longer a stab: a subtle synth chord that swells in smoothly (slow attack),
+  // soft detuned saws + triangle under a mellow low-pass, a little reverb, and a gentle fade
+  function lzBlip(notes, t) {
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); lp.type = 'lowpass'; lp.Q.value = .5;
+    lp.frequency.setValueAtTime(900, t); lp.frequency.linearRampToValueAtTime(1700, t + .18); lp.frequency.exponentialRampToValueAtTime(800, t + 1.1);
+    lp.connect(out); out.connect(master); wet.gain.value = .3; out.connect(wet); wet.connect(lzVerb()); lzVerb().connect(master);
+    const pk = .075 / Math.sqrt(notes.length); out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(pk, t + .16); out.gain.setTargetAtTime(0, t + .3, .3);
+    for (const m of notes) for (const [type, dt, g0] of [['sawtooth', -7, .5], ['sawtooth', 7, .5], ['triangle', 0, .8]]) {
+      const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.detune.value = dt; o.frequency.value = hz(m); og.gain.value = g0; o.connect(og); og.connect(lp); o.start(t); o.stop(t + 1.6); }
+  }
+  function lzPadOff(t, tc) { const p = lzPad; if (!p) return; lzPad = null; tc = tc || .03; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, tc); for (const o of p.oscs) o.stop(t + tc * 8 + .05); }
+  const LZ_BEAMS = 6;   // the beam sounds listen to the first 6 beams (the bright ones and a few faint)
+  function laserMusic(t) {
+    if (!ctx || T.muted || G.over || G.paused) { lzPadOff(t); lzCross = 0; return; }
+    const sp0 = sightPath(), pts = sp0.pts.slice(0, LZ_BEAMS + 1), touched = sp0.tk ? sp0.touched.filter((_, i) => sp0.tk[i] < LZ_BEAMS) : sp0.touched, n = laserCrossings(pts);
+    const shapes = []; for (let i = touched.length - 1; i >= 0 && shapes.length < 2; i--) if (!shapes.includes(touched[i])) shapes.push(touched[i]);
+    // Phill: one note per beam in view, climbing the chord; past its top, start again from the root an octave up
+    const beams = pts.filter((p, i) => i < pts.length - 1 && inView(p, pts[i + 1])).length || 1;
+    // Phill's stab rules: nothing unless the laser bounces off a shape; a stab only with more than two beams
+    if (!shapes.length) { lzCross = n; lzPadOff(t); return; }
+    // Phill: an abrupt stab sometimes fired at the diamonds. When the beam flickers on a diamond's edge the laser jumps between
+    // ending there and bouncing on, so the crossing count jumps and a stab fires. No beam stabs/pads near a lit diamond.
+    if (t - (G.prOnAt || -9) < .8) { lzCross = n; lzPadOff(t); return; }
+    const base = shapes.length >= 2 ? [...new Set([...shapes[0].notes, ...shapes[1].notes])].sort((a, b) => a - b) : [...shapes[0].notes].sort((a, b) => a - b);
+    const notes = []; for (let i = 0; i < beams; i++) notes.push(base[i % base.length] + 12 * Math.floor(i / base.length));
+    // Phill (Dec 7): a very fast sweep across a diamond made an abrupt stab. The laser's shape changes wildly between frames then
+    // (ending on the diamond, then bouncing everywhere), so crossings jump and the beam pad restarts. While the aim whips fast:
+    // no crossing stabs and no new beam pad (one already sounding carries on). The diamond's own chord is untouched.
+    const aimV = Math.abs(aimAng - lzAim) / Math.max(1e-3, t - lzT), whip = aimV > 2.2;
+    if (whip) G.whipAt = t; const calm = t - (G.whipAt || -9) > .15;
+    if (n > lzCross && beams > 2 && t - lzBlipAt > .3 && calm) { lzBlipAt = t; lzBlip(notes, t); }   // a new crossing: quick short pad chord
+    lzCross = n;
+    // the bow: how fast the aim is moving while the beams cross, smoothed; the crossing point picks the band-pass (higher on screen = brighter)
+    const cx = cannon().x, dt = Math.max(1e-3, t - lzT), speed = (Math.abs(aimAng - lzAim) + Math.abs(cx - lzX) / 300) / dt; lzAim = aimAng; lzX = cx; lzT = t;   // aiming or sliding the cannon both bow
+    const multi = shapes.length >= 2; lzBow += (clamp(speed / 1.2, 0, 1) - lzBow) * Math.min(1, dt * 10); if (!n && !multi) lzBow = 0;
+    // band-pass: where the beams cross (higher = brighter); with no crossing, the aim angle sweeps it
+    const freq = lzAt ? 260 * Math.pow(2, 3.6 * clamp(1 - lzAt[1] / H, 0, 1)) : 260 * Math.pow(2, 3.6 * clamp((aimAng - AIM_MIN) / (AIM_MAX - AIM_MIN), 0, 1));
+    if (!calm && (!lzPad || lzPad.n !== notes.length)) { /* whipping: don't start or rebuild the beam pad */ }
+    else if (multi) { lzPadOn(notes, t, .7 + .5 * lzBow); lzPadMod(lzBow, freq, t); }      // Phill: shining on more than one shape = the chord sustains, moving the aim sweeps it
+    else if (n > 0 && lzBow > .06) { lzPadOn(notes, t, 1.1 * lzBow); lzPadMod(lzBow, freq, t); }            // one shape: it only sings while you bow across
+    else lzPadOff(t, n > 0 ? .12 : .05);   // the bow lifting lets the note ring off a touch
+  }
+  const droned = new Set();
+  function dronesStopAllPrism() { prismPadStep(false, now()); bluePadStep(false, now()); }
+  function dronesStopAll() { dronesStopAllPrism(); for (const s of droned) droneStop(s); droned.clear(); }
+  function gZone(dt, t) {
+    G.zone = clamp(G.zone + ZONE_CREEP * dt, ZONE_MIN, ZONE_MAX); G.zoneShow += (G.zone - G.zoneShow) * Math.min(1, dt * 4);
+    let inZone = 0;
+    for (const s of G.stacks) {
+      s.d = s.bumper || s.solid ? 0 : gDepth(s); if (s.d > 0) inZone++;
+      const want = s.d > 0 && s.got === 0 && !T.muted && !s.bh;
+      if (want && !s.drone) { droneStart(s, t); droned.add(s); }
+      if (!want && s.drone) { droneStop(s, t); droned.delete(s); }
+      if (s.drone) s.drone.oscs.forEach((pair, i) => { const f = hz(s.notes[i % s.notes.length] - gBend(s)); for (const o of pair) o.frequency.setTargetAtTime(f, t, .06); });
+    }
+    for (const s of droned) if (!G.stacks.includes(s)) { droneStop(s, t); droned.delete(s); }
+    if (inZone) { G.score -= inZone * dt; G.drainAt = t; }   // Phill: -1 point per second for every shape in the pitch-fall zone (can go negative)
+    G.inZone = inZone;
+  }
+  function drawZone(t) {
+    const zt = H * (1 - G.zoneShow), gr = g.createLinearGradient(0, zt, 0, H);
+    gr.addColorStop(0, 'rgba(109,59,248,0)'); gr.addColorStop(1, 'rgba(109,59,248,.22)'); g.fillStyle = gr; g.fillRect(0, zt, W, H - zt);
+    g.setLineDash([6, 8]); g.lineWidth = 1.5; g.strokeStyle = rgba('#AC4FFB', .55 + .2 * Math.sin(t * 3)); g.beginPath(); g.moveTo(0, zt); g.lineTo(W, zt); g.stroke(); g.setLineDash([]);
+  }
+  function gUpdate(dt, t) {
+    schedule(); if (G.over) { sparksStep(dt, t); return; }
+    G.frameNo = (G.frameNo || 0) + 1;
+    gHarmony(t); gZone(dt, t); gMelt(dt); laserMusic(t); prismStep(dt, t); if (LASER) laserStep(dt, t);
+    // Phill (Dec 7): no empty stretches, and shapes only ever cascade. While there's little to clear in view and nothing is near the
+    // pitch-down zone, the whole cascade glides a little faster (eased, up to 2.2x) until the screen has enough again.
+    if (!G.custom) {
+      const fieldBot = H - stripH() - 90, clr = G.stacks.filter((o) => !o.solid && !o.bh), nView = clr.filter((o) => o.y > 60 && o.y < fieldBot).length;
+      const low = Math.max(-1e9, ...clr.map((o) => o.y + o.R)); G.sparse = nView < 4 + Math.round(2 * gDiff()); const want = G.sparse && t - G.t0 > 20 && low < Math.min(zoneTop() - 150, 70 + (fieldBot - 70) * .55) ? 2.2 : 1;   // never in the easy opening, never pushing shapes toward the zone   // sparse also lets a deeper queue build up out of sight
+      G.catchK = (G.catchK || 1) + (want - (G.catchK || 1)) * Math.min(1, dt * (want > 1 ? 1.2 : 3));
+    } else G.catchK = 1;
+    const c = cannon(), fall = gFall() * dt * G.catchK;
+    // the cannon fires by itself
+    if (!LASER) fireAcc += dt * gFireRate();   // laser version: no cannon balls
+    while (fireAcc >= 1) { fireAcc--; const sp = G.fast ? 0 : (Math.random() - .5) * .03, ax = aim.x * Math.cos(sp) - aim.y * Math.sin(sp), ay = aim.x * Math.sin(sp) + aim.y * Math.cos(sp);
+      if (T.balls.length < 600) T.balls.push({ x: c.x + ax * 40, y: c.y + ay * 40, vx: ax * ballSpeed(), vy: ay * ballSpeed(), t0: t, fast: !!G.fast }); }
+    // shapes cascade down; off the bottom = gone; touching the cannon = game over
+    for (const st of G.stacks) st.y += fall;
+    // Phill (Dec 7): shapes only cascade in from the top, never pop in, but empty stretches are boring. So while there's little to
+    // clear in view, the shapes still waiting ABOVE the screen (out of sight) catch up quickly; they enter at the normal speed.
+    if (!G.custom) {
+      const fieldBot = H - stripH() - 90, inView = G.stacks.filter((o) => !o.solid && !o.bh && o.y > 0 && o.y < fieldBot);
+      const sparse = inView.length < 3 || !inView.some((o) => o.y < 70 + (fieldBot - 70) * .4);
+      const hidden = G.stacks.filter((o) => !o.group && o.y + o.R < 0);
+      const shown = G.stacks.filter((o) => !o.group ? o.y + o.R >= 0 : false), cluster = G.stacks.some((o) => o.group && o.y - o.R < 0);
+      if (sparse && hidden.length && !cluster) {   // the hidden queue moves as one block and stops 70 px behind whatever is entering
+        const lo = Math.max(...hidden.map((o) => o.y + o.R)), roof = Math.min(0, ...shown.map((o) => o.y - o.R - 70)), add = Math.min(fall * 7, roof - lo);
+        if (add > 0) for (const o of hidden) o.y += add;
+      }
+    }
+    for (const b of T.balls) if (b.inside) b.y += fall;
+    if (G.orb) { G.orb.y += fall; if (G.orb.y - ORB_R > H) G.orb = null; }
+    shieldStep(t, fall);
+    G.stacks = G.stacks.filter((st) => { if (st.y - st.R > H + 10) { for (const b of T.balls) if (b.inside === st) { b.inside = null; b.t0 = -1e9; } return false; } return true; });
+    // Phill: losing = a shape (one you can clear) touching the bottom of the screen. Touching the cannon is fine now.
+    // Bumpers, prisms, cluster pieces and the black hole never end the game; the purple shield stops the loss while it lasts.
+    for (const st of G.stacks) { if (st.solid || st.bh) continue;
+      if (st.y + Math.max(...st.verts.map((q) => q[1])) >= H - 1) { if (t < G.shieldUntil) continue; return gOver(t); } }
+    // sweet spots: one group at a time, endless (each one designed on the fly)
+    sweetStep(fall, t);
+    // keep new shapes coming from the top (held back while a sweet-spot group is still sliding in, so nothing lands in its paths)
+    // Phill: black holes shouldn't arrive alone. Shapes keep coming while the hole is on its way; they only pause for the last
+    // stretch before it lands (or if its spot stays busy too long), and start again right behind it.
+    if (!G.custom) gDirector(t);   // never paused now: black holes join the queue instead of waiting for room
+    if (G.custom && !G.over && !G.stacks.some((s) => !s.solid || s.bh)) return gOver(t, true);   // the cascade is done
+    if (Math.floor(t * 4) !== G.hudTick) { G.hudTick = Math.floor(t * 4); gHud(); }
+    // balls: small sub-steps so they can't skip through thin walls (more when they're super fast)
+    const suckHole = G.stacks.find((o) => o.bh && o.gapA != null) || null;
+    for (let i = T.balls.length - 1; i >= 0; i--) {
+      const b = T.balls[i], sub = b.fast ? 6 : 3;
+      for (let k = 0; k < sub; k++) {
+        if (b.dead) break;
+        b.x += b.vx * dt / sub; b.y += b.vy * dt / sub;
+        if (G.orb && !b.inside && Math.hypot(b.x - G.orb.x, b.y - G.orb.y) < ORB_R + BALL_R) {   // hit the rainbow orb: super fast balls
+          for (let q = 0; q < 6; q++) burst(G.orb.x, G.orb.y, RAINBOW[q], t, 6); G.orb = null; G.fast = true; b.dead = true; break; }
+        if (G.shieldIcon && !b.inside && Math.hypot(b.x - G.shieldIcon.x, b.y - G.shieldIcon.y) < SHIELD_R + BALL_R) {   // the shield power-up
+          burst(G.shieldIcon.x, G.shieldIcon.y, '#C792FF', t, 30); G.shieldIcon = null; G.shieldUntil = t + SHIELD_SEC; G.shieldNext = t + SHIELD_SEC + 15; b.dead = true; break; }
+        const ceil = CEIL(), wb = (b.x < 4 && b.vx < 0) || (b.x > W - 4 && b.vx > 0) || (b.y < ceil && b.vy < 0) || (b.y > H - 4 && b.vy > 0);
+        if (b.x < 4) { b.x = 4; b.vx = Math.abs(b.vx); b.banked = true; } else if (b.x > W - 4) { b.x = W - 4; b.vx = -Math.abs(b.vx); b.banked = true; }
+        if (b.y < ceil) { b.y = ceil; b.vy = Math.abs(b.vy); b.banked = true; } else if (b.y > H - 4) { b.y = H - 4; b.vy = -Math.abs(b.vy); b.banked = true; }
+        if (wb && fastBounce(b, t)) break;
+        if (b.inside) {   // inside a shape: every wall hit plays a note. It can fall back out through the opening (Phill: more chances)
+          const st = b.inside; let hit = false; for (const [P, Q] of st.segs) hit = bounceSeg(b, st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]) || hit;
+          if (hit) gHit(st, b, t);
+          if (!inPoly(st, b.x, b.y)) { b.inside = null; b.out = st; b.tout = t; b.t0 = t; b.note = -1; }   // escaped: it flies on and can land somewhere else
+          continue; }
+        ringCross(b, t);
+        // Phill (Dec 7): a ball that gets into the cluster's gap is sucked into the black hole (it homes straight in)
+        if (suckHole && !b.inside) { const dx = suckHole.x - b.x, dy = suckHole.y - b.y, dist = Math.hypot(dx, dy);
+          if (!b.sucked && dist < SUCK_MOUTH) { const da = Math.abs(Math.atan2(Math.sin(Math.atan2(-dy, -dx) - suckHole.gapA), Math.cos(Math.atan2(-dy, -dx) - suckHole.gapA)));
+            if (dist < SUCK_IN || da < suckHole.ga / 2 + .08) b.sucked = suckHole; }
+          if (b.sucked === suckHole && dist > 1) { const sp = Math.max(Math.hypot(b.vx, b.vy), ballSpeed()); b.vx = dx / dist * sp; b.vy = dy / dist * sp; } }
+        for (const st of G.stacks) { if (Math.abs(b.x - st.x) > st.R + 8 || Math.abs(b.y - st.y) > st.R + 8) continue;
+          let hit = false; for (const [P, Q] of st.segs) hit = bounceSeg(b, st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]) || hit;
+          if (hit) { b.banked = true; if (fastBounce(b, t)) break; }
+          if (st.bh) { if (Math.hypot(b.x - st.x, b.y - st.y) < st.R * .85) { st.flash = t; gEnter(st, b, t); b.dead = true; break; } continue; }
+          if (st.bumper) { if (hit) gHit(st, b, t); continue; }
+          if (st.solid) continue;   // cluster pieces: plain silent walls
+          if (inPoly(st, b.x, b.y)) {                                                      // got in through the opening
+            if (b.out === st && t - b.tout < .6) { b.inside = st; b.tin = t; } else gEnter(st, b, t);   // bobbing back in right away doesn't count twice
+            break; } }
+      }
+      if (b.dead) { T.balls.splice(i, 1); continue; }
+      if (b.inside && t - b.tin > IN_LIFE) { burst(b.x, b.y, b.inside.col, t, 3); T.balls.splice(i, 1); continue; }   // a ball that never gets out fizzles after a while
+      if (!b.inside && t - b.t0 > BALL_LIFE) T.balls.splice(i, 1);
+    }
+    sparksStep(dt, t);
+    for (const st of G.stacks) st.fx = st.fx.filter((f) => t - f.at < .6);
+  }
+  function sparksStep(dt, t) { for (let i = T.sparks.length - 1; i >= 0; i--) { const p = T.sparks[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .92; p.vy *= .92; if (t - p.t0 > .5) T.sparks.splice(i, 1); } }
+  // ---------- melt (Phill): once any shape is in the pitch-fall zone, EVERY shape starts to glow and melt ----------
+  // G.melt grows with how deep the lowest shape is and how many shapes are in the zone. It's computed from the same depths
+  // that bend the pitch, every frame, so the visuals decay in step with the sound. A shape in the zone melts a bit more on top.
+  function gMelt(dt) {
+    let maxD = 0, sum = 0, n = 0; for (const s of G.stacks) if (s.d > 0 && !s.bumper && !s.solid) { maxD = Math.max(maxD, s.d); sum += s.d; n++; }
+    const target = n ? clamp(maxD * .7 + (sum - maxD) * .35 + (n - 1) * .08, 0, 1) : 0;
+    G.melt += (target - G.melt) * Math.min(1, dt * 5);
+  }
+  const meltAmt = (s) => G.on ? clamp((G.melt || 0) + (s.d || 0) * .35, 0, 1) : 0;
+  // a point of the shape (centre-relative) pushed by the melt: lower parts sag and wobble, the whole outline breathes
+  function meltPt(s, x, y, t, a) {
+    if (a <= 0) return [s.x + x, s.y + y];
+    const k = clamp((y + s.R) / (2 * s.R), 0, 1), ph = s.id * 1.7;
+    const dx = a * (5 + 4 * k) * Math.sin(y * .09 + t * 2.6 + ph);
+    const dy = a * s.R * .32 * k * k * (.65 + .35 * Math.sin(x * .07 + t * 1.4 + ph)) + a * 3 * Math.sin(x * .05 + t * 3.1 + ph);
+    return [s.x + x + dx, s.y + y + dy];
+  }
+  function meltLine(s, P, Q, t, a, first) {
+    const N = a > 0 ? 8 : 1;
+    for (let i = 0; i <= N; i++) { if (i === 0 && !first) continue; const u = i / N, p = meltPt(s, P[0] + (Q[0] - P[0]) * u, P[1] + (Q[1] - P[1]) * u, t, a); (i === 0 ? g.moveTo : g.lineTo).call(g, p[0], p[1]); }
+  }
+  function drawShape(s, t) {
+    const fl = Math.max(0, 1 - (t - s.flash) / .25), left = LASER ? Math.ceil(s.lightLeft) : s.need - s.got, k = LASER ? 1 - s.lightLeft / s.lightT : s.got / s.need, a = meltAmt(s);
+    const outline = () => { g.beginPath(); const v = s.verts; for (let i = 0; i < v.length; i++) meltLine(s, v[i], v[(i + 1) % v.length], t, a, i === 0); g.closePath(); };
+    outline(); g.fillStyle = rgba('#12022A', .82 - .25 * a); g.fill();
+    // fill level rises from the bottom as balls land
+    g.save(); outline(); g.clip(); g.fillStyle = rgba(s.col, .18 + .1 * fl + .25 * a); g.fillRect(s.x - s.R - 20, s.y + s.R - 2 * s.R * k, 2 * s.R + 40, 2 * s.R * k + s.R); g.restore();
+    // walls: glow harder and run hot (toward white) as they melt
+    g.lineWidth = 3 + 2 * a; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = rgba(s.col, .7 + .3 * fl); g.shadowColor = s.col; g.shadowBlur = 14 + 16 * fl + 34 * a;
+    g.beginPath(); for (const [P, Q] of s.segs) meltLine(s, P, Q, t, a, true); g.stroke();
+    if (a > .05) { g.lineWidth = 1.5; g.strokeStyle = rgba('#FFF4EA', .55 * a); g.shadowColor = '#FFF4EA'; g.shadowBlur = 10 * a; g.beginPath(); for (const [P, Q] of s.segs) meltLine(s, P, Q, t, a, true); g.stroke(); }
+    g.shadowBlur = 0; g.lineCap = 'butt'; g.lineJoin = 'miter';
+    if (s.solid) return;   // cluster pieces / bumpers: no count, no opening, no label
+    drawLit(s, t);
+    // drips run off the lower corners, longer as the melt deepens
+    if (a > .08) { const bots = s.verts.filter((p) => p[1] > s.R * .2);
+      g.lineCap = 'round'; g.shadowColor = s.col; g.shadowBlur = 12;
+      bots.forEach((p, i) => { const base = meltPt(s, p[0], p[1], t, a), cyc = ((t * .35 + i * .37 + s.id * .13) % 1), len = a * s.R * (.25 + .9 * cyc);
+        g.strokeStyle = rgba(s.col, .85 * a * (1 - cyc * .6)); g.lineWidth = 3 + 3 * a * (1 - cyc); g.beginPath(); g.moveTo(base[0], base[1]); g.lineTo(base[0], base[1] + len); g.stroke();
+        g.fillStyle = rgba(s.col, .9 * a); g.beginPath(); g.ellipse(base[0], base[1] + len + 3, 2.5 + 2 * a, 3.5 + 3 * a, 0, 0, 7); g.fill(); });
+      g.shadowBlur = 0; g.lineCap = 'butt'; }
+    // the opening: a soft dotted line
+    const ds = s.doorSeg, o1 = meltPt(s, ds[0][0], ds[0][1] * (s.n > 12 ? .995 : 1), t, a), o2 = meltPt(s, ds[1][0], ds[1][1] * (s.n > 12 ? .995 : 1), t, a);
+    g.setLineDash([1, 7]); g.lineWidth = 2; g.strokeStyle = rgba('#FDE8B9', .55 + .3 * Math.sin(t * 6)); g.beginPath(); g.moveTo(o1[0], o1[1]); g.lineTo(o2[0], o2[1]); g.stroke(); g.setLineDash([]);
+    // text sags and stretches with the shape
+    const tc = s.lp ? meltPt(s, s.lp[0], s.lp[1], t, a) : meltPt(s, 0, s.n === 3 ? s.R * .18 : 0, t, a);
+    g.save(); g.translate(tc[0], tc[1]); g.scale(1 + .08 * a * Math.sin(t * 2 + s.id), 1 + .35 * a); g.rotate(.08 * a * Math.sin(t * 1.3 + s.id));
+    g.fillStyle = '#FFF4EA'; g.font = `800 ${Math.round(s.R * .5)}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(left, 0, 0); g.restore();
+    const lc = s.lp ? meltPt(s, s.lp[0], s.lp[1] - s.R * .32, t, a) : meltPt(s, 0, -s.R * (s.n === 3 ? .1 : .5), t, a);
+    g.fillStyle = rgba(s.col, .95); g.font = '800 10px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText((s.group ? '✦ ' : '') + s.chordName + ' · ' + GROLES[s.role].name + ' ' + DIR_ICON[s.dir] + (s.d > 0 ? '  ↓' + Math.round(gBend(s)) : ''), lc[0], lc[1]); g.textAlign = 'left';
+  }
+
+  // ---------- update ----------
+  let last = performance.now() / 1000;
+  function update(dt, t) {
+    schedule();
+    const c = cannon();
+    if (firing) { fireAcc += dt * FIRE_RATE; while (fireAcc >= 1) { fireAcc--; const sp = (Math.random() - .5) * .12, ax = aim.x * Math.cos(sp) - aim.y * Math.sin(sp), ay = aim.x * Math.sin(sp) + aim.y * Math.cos(sp);
+      if (T.balls.length < 400) T.balls.push({ x: c.x + ax * 40, y: c.y + ay * 40, vx: ax * BALL_SPEED, vy: ay * BALL_SPEED, t0: t }); } }
+    else fireAcc = 0;
+    for (let i = T.balls.length - 1; i >= 0; i--) {
+      const b = T.balls[i], x0 = b.x, y0 = b.y; b.x += b.vx * dt; b.y += b.vy * dt;
+      if (b.x < 4) { b.x = 4; b.vx = Math.abs(b.vx); } else if (b.x > W - 4) { b.x = W - 4; b.vx = -Math.abs(b.vx); }
+      if (b.y < 4) { b.y = 4; b.vy = Math.abs(b.vy); } else if (b.y > H - 4) { b.y = H - 4; b.vy = -Math.abs(b.vy); }
+      if (b.inside && !T.stacks.includes(b.inside)) leave(b);
+      if (b.inside) collide(b, b.inside, x0, y0, t); else for (const st of T.stacks) { collide(b, st, x0, y0, t); if (b.inside) break; }
+      if (b.inside && t - b.tin > b.inside.hold) { burst(b.x, b.y, b.inside.col, t, 8); leave(b); T.balls.splice(i, 1); continue; }   // its hold is up: pop
+      if (!b.inside && t - b.t0 > BALL_LIFE) T.balls.splice(i, 1);
+    }
+    for (let i = T.sparks.length - 1; i >= 0; i--) { const p = T.sparks[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .92; p.vy *= .92; if (t - p.t0 > .5) T.sparks.splice(i, 1); }
+    for (const s of T.stacks) s.fx = s.fx.filter((f) => t - f.at < .6);
+  }
+
+  // ---------- draw ----------
+  // PERFORMANCE (Phill: lag with lots of balls): glows are pre-drawn once per colour/size and stamped, instead of building a
+  // radial gradient for every ball every frame; neon strokes use a cheap two-pass glow instead of shadowBlur.
+  const glowCache = new Map();
+  function glowSprite(col, r) {
+    const key = col + r + DPR; let c = glowCache.get(key); if (c) return c;
+    const R = Math.ceil(r * 3), sz = R * 2; c = document.createElement('canvas'); c.width = c.height = Math.ceil(sz * DPR); const q = c.getContext('2d'); q.scale(DPR, DPR);
+    const gr = q.createRadialGradient(R, R, 0, R, R, r * 3); gr.addColorStop(0, rgba(col, 1)); gr.addColorStop(.35, rgba(col, .35)); gr.addColorStop(1, rgba(col, 0));
+    q.fillStyle = gr; q.beginPath(); q.arc(R, R, r * 3, 0, 7); q.fill(); q.fillStyle = '#FFF4EA'; q.beginPath(); q.arc(R, R, r * .55, 0, 7); q.fill();
+    c.R = R; if (glowCache.size > 300) glowCache.clear(); glowCache.set(key, c); return c;
+  }
+  function glowDot(x, y, r, col, a) {
+    if (!(a > 0)) return; const c = glowSprite(col, Math.round(r * 2) / 2), ga = g.globalAlpha; g.globalAlpha = Math.min(1, a);
+    g.drawImage(c, x - c.R, y - c.R, c.R * 2, c.R * 2); g.globalAlpha = ga;
+  }
+  function glow2() { const lw = g.lineWidth, a = g.globalAlpha; g.lineWidth = lw * 3.2; g.globalAlpha = a * .22; g.stroke(); g.lineWidth = lw; g.globalAlpha = a; g.stroke(); }
+  function rrect(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+  function draw(t) {
+    g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'source-over';
+    g.fillStyle = '#100122'; g.fillRect(0, 0, W, H);
+    const vg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, 'rgba(74,14,109,.35)'); vg.addColorStop(1, 'rgba(16,1,34,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
+    if (B.on) { bDraw(t); return; }
+    if (G.on) { if (!G.over) drawZone(t); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); if (LASER) drawLaserFx(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
+    g.globalCompositeOperation = 'lighter';
+    for (const b of T.balls) {
+      if (b.inside) { const s = b.inside, act = G.on ? (t - (b.hitAt || -9) < .12 ? {} : null) : s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = G.on ? 9 : s.hold - (t - b.tin);
+        const ma = meltAmt(s), mp = ma > 0 ? meltPt(s, b.x - s.x, b.y - s.y, t, ma) : [b.x, b.y];
+        glowDot(mp[0], mp[1], act ? 6.5 : 4.5, act ? '#FFF4EA' : s.col, Math.min(1, left / .6) * (act ? 1 : .85)); }
+      else glowDot(b.x, b.y, 4, b.fast ? RAINBOW[Math.floor(t * 8 + b.t0 * 13) % 6] : '#FDE8B9', Math.min(1, (BALL_LIFE - (t - b.t0)) / 1)); }
+    for (const p of T.sparks) glowDot(p.x, p.y, 2.5, p.c, 1 - (t - p.t0) / .5);
+    g.globalCompositeOperation = 'source-over';
+    drawCannon(t);
+  }
+  const soundName = (s) => { const v = s.sound || 'pluck'; if (v.startsWith('sample:')) return '♪ ' + v.slice(7).replace(/\.[^.]+$/, '').slice(0, 10); const x = SOUNDS.find((q) => q[0] === v); return x ? x[1].toLowerCase() : v; };
+  function drawStack(s, t) {
+    const r = stackRect(s), sel = T.sel === s, fl = Math.max(0, 1 - (t - s.flash) / .25);
+    g.fillStyle = rgba('#12022A', .82); g.fillRect(r.x, r.y, r.w, r.h);
+    // walls, with a gap for the door. A full stack shows its door closed (dashed).
+    const side = doorSide(s), [d0, d1] = doorSpan(s, r), shut = full(s);
+    g.lineWidth = sel ? 3.5 : 2.5; g.strokeStyle = rgba(s.col, .65 + .35 * fl); g.shadowColor = s.col; g.shadowBlur = 14 + 16 * fl; g.lineCap = 'round';
+    const wall = (x1, y1, x2, y2, w) => { g.beginPath();
+      if (w === side) { if (y1 === y2) { g.moveTo(x1, y1); g.lineTo(d0, y1); g.moveTo(d1, y1); g.lineTo(x2, y2); } else { g.moveTo(x1, y1); g.lineTo(x1, d0); g.moveTo(x1, d1); g.lineTo(x2, y2); } }
+      else { g.moveTo(x1, y1); g.lineTo(x2, y2); } g.stroke(); };
+    wall(r.x, r.y, r.x + r.w, r.y, 'top'); wall(r.x + r.w, r.y, r.x + r.w, r.y + r.h, 'right'); wall(r.x, r.y + r.h, r.x + r.w, r.y + r.h, 'bottom'); wall(r.x, r.y, r.x, r.y + r.h, 'left');
+    g.shadowBlur = 0;
+    { const horiz = side === 'top' || side === 'bottom', p = side === 'top' ? r.y : side === 'bottom' ? r.y + r.h : side === 'left' ? r.x : r.x + r.w;
+      g.lineWidth = 2; g.strokeStyle = shut ? rgba(s.col, .5) : rgba('#FDE8B9', .55 + .3 * Math.sin(t * 6)); g.setLineDash(shut ? [3, 4] : [1, 7]); g.beginPath();
+      if (horiz) { g.moveTo(d0, p); g.lineTo(d1, p); } else { g.moveTo(p, d0); g.lineTo(p, d1); } g.stroke(); g.setLineDash([]); g.lineCap = 'butt'; }
+    if (sel) { g.setLineDash([4, 5]); g.strokeStyle = rgba('#FDE8B9', .8); rrect(r.x - 6, r.y - 6, r.w + 12, r.h + 12, 16); g.stroke(); g.setLineDash([]); }
+    // the arpeggiator's current note, from the scheduled steps that have already sounded
+    let act = null; for (const f of s.fx) if (f.at <= t && t - f.at < Math.max(.08, f.len)) act = f;
+    s.notes.forEach((m, i) => {
+      const y = barY(s, r, i), h = s.held[i], on = h && h.exp > t, life = on ? clamp((h.exp - t) / .8, 0, 1) : 0, hit = act && act.i === i;
+      g.fillStyle = hit ? rgba('#FFF4EA', .95) : on ? rgba(s.col, .25 + .45 * life) : 'rgba(255,255,255,.06)';
+      rrect(r.x + 6, y + 3, r.w - 12, BAR_H - 6, 5); g.fill();
+      g.fillStyle = hit ? '#210d32' : on ? '#FFF4EA' : 'rgba(255,244,234,.45)'; g.font = '700 10px system-ui, sans-serif'; g.textBaseline = 'middle'; g.fillText(nn(m), r.x + 11, y + BAR_H / 2);
+    });
+    g.fillStyle = rgba(s.col, .95); g.font = '800 11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'bottom';
+    const label = (s.qual === 'custom' ? 'custom' : NAMES[s.root] + ' ' + s.qual) + '  ' + DIR_ICON[s.dir] + ' ' + RATES.find((x) => x[0] === s.rate)[1] + (s.range > 1 ? ' ×' + s.range : '') + '  ' + soundName(s);
+    g.fillText(label, r.x + r.w / 2, r.y - 6); g.textAlign = 'left';
+  }
+  // ---------- laser sight: where a ball would go, with its bounces ----------
+  // Walls = screen edges, stack walls (toy boxes) or shape walls (game). Openings/doors are goals: the laser stops there and lights up.
+  function sightSegments() {
+    const walls = [[0, 4, W, 4], [4, 0, 4, H], [W - 4, 0, W - 4, H]], goals = [];   // where a ball's centre actually turns (radius 4)
+    if (G.on) for (const st of G.stacks) {
+      for (const [P, Q] of st.segs) walls.push([st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1], st]);
+      if (st.bh) { const r = st.R * .8; goals.push({ seg: [st.x - r, st.y, st.x + r, st.y], s: st }, { seg: [st.x, st.y - r, st.x, st.y + r], s: st }); continue; }
+      if (st.bumper || st.solid) continue; const ds = st.doorSeg; goals.push({ seg: [st.x + ds[0][0], st.y + ds[0][1], st.x + ds[1][0], st.y + ds[1][1]], s: st });
+    } else for (const st of T.stacks) {
+      const r = stackRect(st), side = doorSide(st), [d0, d1] = doorSpan(st, r), shut = full(st);
+      const edges = { top: [r.x, r.y, r.x + r.w, r.y], bottom: [r.x, r.y + r.h, r.x + r.w, r.y + r.h], left: [r.x, r.y, r.x, r.y + r.h], right: [r.x + r.w, r.y, r.x + r.w, r.y + r.h] };
+      for (const [w, e] of Object.entries(edges)) {
+        if (w !== side || shut) { walls.push(e); continue; }
+        if (e[1] === e[3]) { walls.push([e[0], e[1], d0, e[1]], [d1, e[1], e[2], e[3]]); goals.push({ seg: [d0, e[1], d1, e[1]], s: st }); }
+        else { walls.push([e[0], e[1], e[0], d0], [e[0], d1, e[2], e[3]]); goals.push({ seg: [e[0], d0, e[0], d1], s: st }); }
+      }
+    }
+    return { walls, goals };
+  }
+  function raySeg(px, py, dx, dy, [ax, ay, bx, by]) {
+    const ex = bx - ax, ey = by - ay, den = dx * ey - dy * ex; if (Math.abs(den) < 1e-9) return null;
+    const t = ((ax - px) * ey - (ay - py) * ex) / den, u = ((ax - px) * dy - (ay - py) * dx) / den;
+    return t > .5 && u >= 0 && u <= 1 ? { t, ex, ey } : null;
+  }
+  function sightPath() {
+    if (G.on) { if (G.sightCache && G.sightCache.at === G.frameNo) return G.sightCache;
+      const c = cannon(), hole = G.stacks.find((s) => s.bh) || null, rec = { pts: [], touched: [], tk: [], goal: null, fan: [], hits: [] }, world = traceWorld(G.stacks, hole);
+      traceShot(aimAng, c, LASER ? 0 : gFall(), world, hole, rec);   // light is instant: no falling-frame lead
+      if (rec.prism) prismFan(rec, world);
+      rec.at = G.frameNo; G.sightCache = rec; return rec; }
+    const c = cannon(), { walls, goals } = sightSegments(); let px = c.x + aim.x * 40, py = c.y + aim.y * 40, dx = aim.x, dy = aim.y, left = Math.hypot(W, H) * 14;
+    if (G.on) { dy -= gFall() / BALL_SPEED; const l = Math.hypot(dx, dy); dx /= l; dy /= l; }   // in the game the laser shows the path relative to the falling shapes, which is where balls really land
+    const pts = [[px, py]], touched = []; let goal = null;
+    for (let k = 0; k < LASER_BOUNCES + 1 && left > 0; k++) {
+      let best = null, isGoal = null;
+      for (const w of walls) { const h = raySeg(px, py, dx, dy, w); if (h && (!best || h.t < best.t)) { best = h; best.owner = w[4]; isGoal = null; } }
+      for (const gl of goals) { const h = raySeg(px, py, dx, dy, gl.seg); if (h && (!best || h.t < best.t)) { best = h; isGoal = gl; } }
+      if (!best || best.t > left) { pts.push([px + dx * left, py + dy * left]); break; }
+      px += dx * best.t; py += dy * best.t; left -= best.t; pts.push([px, py]);
+      if (isGoal) { goal = isGoal; break; }
+      if (best.owner && best.owner.notes) touched.push(best.owner);
+      const L = Math.hypot(best.ex, best.ey), nx = -best.ey / L, ny = best.ex / L, dn = dx * nx + dy * ny; dx -= 2 * dn * nx; dy -= 2 * dn * ny;   // bounce
+    }
+    return { pts, goal, touched };
+  }
+  function drawSight(t) {
+    if (G.over) return; const { pts, goal } = sightPath(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+    for (let i = pts.length - 2; i >= 0; i--) {   // faint ones first so the main beam sits on top
+      const a = beamAlpha(i), main = i === 0, [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+      g.strokeStyle = rgba(goal && goal.s.bh ? '#FDC626' : '#F525C4', a * (main ? .5 : .35)); g.lineWidth = main ? 9 : i === 1 ? 6 : 4; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+      g.strokeStyle = rgba('#FFF4EA', a); g.lineWidth = main ? 2.4 : i === 1 ? 1.5 : 1; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+      if (i > 0 && i < 3) { g.fillStyle = rgba('#FDE8B9', a); g.beginPath(); g.arc(x1, y1, 3, 0, 7); g.fill(); }
+    }
+    for (const f of (G.on && sightPath().fan) || []) {   // the prism's rainbow: fans out inside the crystal, then leaves in many directions
+      g.strokeStyle = rgba(f.col, .75); g.lineWidth = 1.5; g.beginPath(); g.moveTo(f.entry[0], f.entry[1]); g.lineTo(f.x1, f.y1); g.stroke();
+      g.strokeStyle = rgba(f.col, .3); g.lineWidth = f.blue ? 8 : 6; g.beginPath(); g.moveTo(f.x1, f.y1); g.lineTo(f.x2, f.y2); g.stroke();
+      if (f.blue) { g.strokeStyle = rgba('#FFFFFF', .5); g.lineWidth = .8; g.beginPath(); g.moveTo(f.x1, f.y1); g.lineTo(f.x2, f.y2); g.stroke(); }
+      g.strokeStyle = rgba(f.col, .85); g.lineWidth = 1.6; g.beginPath(); g.moveTo(f.x1, f.y1); g.lineTo(f.x2, f.y2); g.stroke(); }
+    if (goal) { const [x, y] = pts[pts.length - 1], pr = 10 + 3 * Math.sin(t * 10); g.strokeStyle = rgba(goal.s.col, .95); g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, pr, 0, 7); g.stroke(); }
+    g.lineCap = 'butt'; g.globalCompositeOperation = 'source-over';
+  }
+  // FOLDABLE SLIDERS (Phill, Dec 7): unfolded, the screen is too wide to slide the cannon comfortably, so two see-through sliders
+  // sit just above the rail strip: LEFT moves the cannon along the rail, RIGHT aims it. Each is no longer than half of a split
+  // keyboard (Gboard style). Drag the handle (or touch the track) and it follows the thumb; the handles also follow the cannon
+  // and aim when they change some other way. Shown only on a near-square, wide screen (an unfolded foldable).
+  const foldMode = () => W >= 600 && W / H > .72 && W / H < 1.45;
+  function foldSliders() {
+    const len = Math.min(W * .27, 280), y = H - stripH() - 62;
+    return [{ id: 'move', x0: W * .18 - len / 2, x1: W * .18 + len / 2, y }, { id: 'aim', x0: W * .8 - len / 2, x1: W * .8 + len / 2, y }];
+  }
+  const foldVal = (sl) => sl.id === 'move' ? clamp((railX * W - RAIL_PAD) / (W - 2 * RAIL_PAD), 0, 1) : clamp((aimAng - AIM_MIN) / (AIM_MAX - AIM_MIN), 0, 1);
+  const foldHeld = new Map();   // pointer id -> slider
+  function foldSet(sl, x) {
+    const u = clamp((x - sl.x0) / (sl.x1 - sl.x0), 0, 1);
+    if (sl.id === 'move') railTarget = (RAIL_PAD + u * (W - 2 * RAIL_PAD)) / W; else setAimAng(AIM_MIN + u * (AIM_MAX - AIM_MIN));
+  }
+  cv.addEventListener('pointerdown', (e) => {
+    if (!ctx || !foldMode() || (typeof B !== 'undefined' && B.on)) return;
+    const sl = foldSliders().find((q) => e.clientX > q.x0 - 30 && e.clientX < q.x1 + 30 && Math.abs(e.clientY - q.y) < 34); if (!sl) return;
+    e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); foldHeld.set(e.pointerId, sl); foldSet(sl, e.clientX);
+    if (sl.id === 'aim' && !G.on) firing = { key: true };   // in the toy, holding the aim handle fires (like holding the aim thumb)
+  }, true);
+  cv.addEventListener('pointermove', (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldSet(sl, e.clientX); }, true);
+  const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId);
+    if (sl.id === 'aim' && firing && firing.key) firing = null; try { localStorage.setItem('bhd.toy.aim', aimAng); localStorage.setItem('bhd.toy.rail', railTarget); } catch (err) {} };
+  cv.addEventListener('pointerup', foldUp, true); cv.addEventListener('pointercancel', foldUp, true);
+  function drawFoldSliders() {
+    if (!foldMode()) return; const held = new Set(foldHeld.values());
+    for (const sl of foldSliders()) { const on = [...held].some((q) => q.id === sl.id), u = foldVal(sl), hx = sl.x0 + u * (sl.x1 - sl.x0);
+      g.save(); g.lineCap = 'round';
+      g.strokeStyle = rgba('#FDE8B9', on ? .22 : .12); g.lineWidth = 14; g.beginPath(); g.moveTo(sl.x0, sl.y); g.lineTo(sl.x1, sl.y); g.stroke();   // see-through track
+      g.strokeStyle = rgba('#FDE8B9', on ? .45 : .25); g.lineWidth = 1.5; g.beginPath(); g.moveTo(sl.x0, sl.y); g.lineTo(sl.x1, sl.y); g.stroke();
+      g.fillStyle = rgba('#2a0f48', on ? .55 : .35); g.strokeStyle = rgba('#FDE8B9', on ? .95 : .6); g.lineWidth = 2;                             // the handle
+      g.beginPath(); g.arc(hx, sl.y, on ? 21 : 18, 0, 7); g.fill(); g.stroke();
+      g.fillStyle = rgba('#FDE8B9', on ? .9 : .55);
+      if (sl.id === 'move') { g.beginPath(); g.moveTo(hx - 9, sl.y); g.lineTo(hx - 4, sl.y - 5); g.lineTo(hx - 4, sl.y + 5); g.fill(); g.beginPath(); g.moveTo(hx + 9, sl.y); g.lineTo(hx + 4, sl.y - 5); g.lineTo(hx + 4, sl.y + 5); g.fill(); }
+      else { const a = aimAng; g.strokeStyle = g.fillStyle; g.lineWidth = 2.5; g.beginPath(); g.moveTo(hx, sl.y + 4); g.lineTo(hx + Math.cos(a) * 11, sl.y + 4 + Math.sin(a) * 11); g.stroke(); }
+      g.restore(); }
+  }
+  function drawStrip(t) {
+    const y = H - stripH(), moving = [...pads.values()].some((p) => p.y >= y);
+    const gr = g.createLinearGradient(0, y, 0, H); gr.addColorStop(0, rgba('#AC4FFB', moving ? .16 : .07)); gr.addColorStop(1, rgba('#AC4FFB', 0)); g.fillStyle = gr; g.fillRect(0, y, W, H - y);
+    g.strokeStyle = rgba('#AC4FFB', moving ? .55 : .25); g.lineWidth = 1; g.setLineDash([2, 8]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
+    g.fillStyle = rgba('#FDE8B9', moving ? .5 : .28); g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('◀ slide to move ▶', 12, y + 8);
+    if (firing && !firing.key) { g.strokeStyle = rgba('#FDE8B9', .45); g.lineWidth = 1.5; g.beginPath(); g.arc(firing.x, firing.y, 18, 0, 7); g.stroke(); }
+    drawShield(t); drawSight(t); drawFoldSliders();
+  }
+  function drawCannon(t) {
+    drawStrip(t);
+    const c = cannon(), on = !!firing || (G.on && !G.over), ang = Math.atan2(aim.y, aim.x);
+    g.save(); g.translate(c.x, c.y); g.rotate(ang);
+    g.fillStyle = '#2a0f48'; g.strokeStyle = on ? '#FDE8B9' : '#AC4FFB'; g.lineWidth = 2.5; g.shadowColor = on ? '#FDE8B9' : '#AC4FFB'; g.shadowBlur = on ? 22 : 12;
+    rrect(4, -10, 40, 20, 6); g.fill(); g.stroke();
+    g.beginPath(); g.arc(0, 0, 24, 0, 7); g.fill(); g.stroke(); g.shadowBlur = 0;
+    g.fillStyle = on ? '#FDE8B9' : '#FD80C3'; g.beginPath(); g.arc(0, 0, 7 + (on ? Math.sin(t * 40) * 1.5 : 0), 0, 7); g.fill();
+    g.restore();
+  }
+  function frame() {
+    const tt = performance.now() / 1000, dt = Math.min(.05, tt - last); last = tt;
+    if (ctx && !B.on) { controlsStep(dt); if (G.on) { if (!G.paused) gUpdate(dt, now()); } else update(dt, now()); }
+    draw(now());
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  // ---------- CASCADE BUILDER (Phill, Dec 6) ----------
+  // A blank project: place any game shape anywhere, set balls needed / diamond timers, scroll up to keep building,
+  // then ▶ Play. What sits between the start line and the top at scroll 0 is on screen when the game starts; everything
+  // higher cascades in, lowest first. Saved on the device (bhd.toy.build); ⧉ Copy puts it on the clipboard as text.
+  const BKINDS = [['tri', '△', 'Triangle'], ['sq', '▢', 'Square'], ['pent', '⬠', 'Pentagon'], ['hex', '⬡', 'Hexagon'], ['circ', '◯', 'Circle'],
+    ['L', 'L', 'L'], ['T', 'T', 'T'], ['U', 'U', 'U'], ['chev', '‹', 'Chevron'], ['para', '▱', 'Slant'],
+    ['prism', '◇', 'Diamond'], ['blue', '◆', 'Blue'], ['bump', '⬣', 'Bumper'], ['hole', '●', 'Black hole']];
+  const BFACES = ['down', 'right', 'up', 'left'];
+  const B = { on: false, pieces: [], scroll: 0, sel: null, tool: null, cache: new Map(), drag: null, nextId: 1 };
+  try { const d = JSON.parse(localStorage.getItem('bhd.toy.build') || 'null'); if (d && Array.isArray(d.pieces)) { B.pieces = d.pieces; B.nextId = 1 + Math.max(0, ...B.pieces.map((p) => p.id || 0)); } } catch (e) {}
+  const bSave = () => { try { localStorage.setItem('bhd.toy.build', JSON.stringify({ v: 1, pieces: B.pieces })); } catch (e) {} };
+  const bBase = () => H - stripH() - 50;                       // the start line on screen (scroll 0)
+  const bR = () => Math.min(46, W * .115);
+  const isDia = (k) => k === 'prism' || k === 'blue', hasNeed = (k) => !isDia(k) && k !== 'bump';
+  function seeded(seed, fn) { const r0 = Math.random; let a = seed >>> 0 || 1; Math.random = () => { a ^= a << 13; a ^= a >>> 17; a ^= a << 5; return ((a >>> 0) % 1e6) / 1e6; }; try { return fn(); } finally { Math.random = r0; } }
+  // real game pieces for one spec, at screen position x, y (shapes, diamonds, bumpers, or a black hole with its cluster and rings)
+  function bMake(p, x, y) {
+    const R = bR();
+    if (p.k === 'prism' || p.k === 'blue') { const st = makePrism(x, y, p.k === 'blue'); st.life = st.lifeMax = p.timer || 10; return [st]; }
+    if (p.k === 'bump') return [gPiece(x, y, 'bump' + (p.sides || 4), 'down', 0, R)];
+    if (p.k === 'hole') {
+      const grp = { custom: true }, h = makeHole(x, y, p.need || 8); h.group = grp; if (BH_RINGS) h.rings = RING_R.map((r, k) => ({ r, k, flash: -9, hue: (k * 120 + p.id * 37) % 360 }));
+      const ring = seeded(p.seed || p.id * 7919, () => clusterRing(x, y));
+      const pcs = ring.pieces.map((o) => { const st = makeStack({ col: '#6D3BF8', sound: G.sound, dir: 'up' }); Object.assign(st, o, { gx: true, need: 0, got: 0, role: 0 }); gSetChord(st); st.group = grp; return st; });
+      return [...pcs, h]; }
+    return [gPiece(x, y, p.k, p.f || 'down', p.need || 4, R)];
+  }
+  function bStacks(p) {   // cached for drawing in the builder (rebuilt when the spec changes)
+    const key = [p.k, p.f, p.need, p.timer, p.sides, p.seed, W, H].join();
+    let c = B.cache.get(p.id); if (!c || c.key !== key) { const sx = p.x * W, sy = bBase() - p.h; c = { key, list: bMake(p, sx, sy), ox: sx, oy: sy }; B.cache.set(p.id, c); }
+    return c;
+  }
+  function bScreen(p) { return [p.x * W, bBase() - p.h + B.scroll]; }
+  function bDraw(t) {
+    const base = bBase() + B.scroll, sec = 100 / gFall();   // seconds per 100 px at the start speed
+    g.save(); g.font = '700 11px system-ui, sans-serif'; g.textBaseline = 'bottom';
+    for (let h = 100; ; h += 100) { const y = base - h; if (y < -20) break; if (y > H) continue;
+      g.strokeStyle = rgba('#AC4FFB', .12); g.lineWidth = 1; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
+      if (h > bBase()) { g.fillStyle = rgba('#FDE8B9', .35); g.fillText(`+${Math.round((h - bBase()) / 100 * sec)}s`, 8, y - 2); } }
+    const topY = base - bBase();   // the top of the screen when Play starts
+    g.strokeStyle = rgba('#FDC626', .45); g.setLineDash([6, 6]); g.beginPath(); g.moveTo(0, topY); g.lineTo(W, topY); g.stroke(); g.setLineDash([]);
+    g.fillStyle = rgba('#FDC626', .7); g.fillText('top of the screen at Play · higher cascades in', 8, topY - 3);
+    g.strokeStyle = rgba('#3DFF8F', .5); g.beginPath(); g.moveTo(0, base); g.lineTo(W, base); g.stroke();
+    g.fillStyle = rgba('#3DFF8F', .8); g.fillText('start line', 8, base - 3);
+    g.restore();
+    for (const p of B.pieces) { const c = bStacks(p), [sx, sy] = bScreen(p), dx = sx - c.ox, dy = sy - c.oy;
+      if (sy < -200 || sy > H + 200) continue;
+      for (const s of c.list) { const x0 = s.x, y0 = s.y; s.x += dx; s.y += dy; (s.bh ? drawHole : s.prism ? drawPrism : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); s.x = x0; s.y = y0; }
+      if (B.sel === p) { g.save(); g.strokeStyle = '#FDC626'; g.lineWidth = 2; g.setLineDash([5, 5]); g.beginPath(); g.arc(sx, sy, bHitR(p) + 6, 0, 7); g.stroke(); g.restore(); } }
+  }
+  const bHitR = (p) => p.k === 'hole' ? BH_R + 2 * CL_R + 8 : isDia(p.k) ? PRISM_R * 1.2 : bR();
+  function bPick(x, y) { let best = null, bd = 1e9; for (const p of B.pieces) { const [sx, sy] = bScreen(p), d = Math.hypot(sx - x, sy - y); if (d < (p.k === 'hole' ? BH_R + 10 : bHitR(p) + 4) && d < bd) { bd = d; best = p; } } return best; }
+  function bAdd(k, x, y) {
+    const p = { id: B.nextId++, k, x: clamp(x / W, .05, .95), h: Math.round(bBase() - (y - B.scroll)), f: 'down' };
+    if (hasNeed(k)) p.need = k === 'hole' ? 8 : 4; if (isDia(k)) p.timer = 10; if (k === 'bump') p.sides = 4; if (k === 'hole') p.seed = Math.floor(Math.random() * 1e9);
+    B.pieces.push(p); bSelect(p); bSave();
+  }
+  function bSelect(p) {
+    B.sel = p; const el = $('bsel'); el.hidden = !p; if (!p) return;
+    el.style.bottom = $('bpal').offsetHeight + 'px';
+    $('bNeedRow').hidden = !hasNeed(p.k); $('bTimeRow').hidden = !isDia(p.k); $('bTurn').hidden = isDia(p.k);
+    $('bTurn').textContent = p.k === 'hole' ? '↻ New gap' : p.k === 'bump' ? '↻ Sides' : '↻ Opening';
+    $('bNeed').textContent = p.need; $('bTime').textContent = (p.timer || 10) + 's';
+  }
+  function bPalette() {
+    const el = $('bpal'); el.innerHTML = '';
+    for (const [k, ic, name] of BKINDS) { const b = document.createElement('button'); b.innerHTML = `${ic}<small>${name}</small>`; b.className = B.tool === k ? 'on' : '';
+      b.onclick = () => { B.tool = B.tool === k ? null : k; bPalette(); }; el.appendChild(b); }
+  }
+  function bOpen(on) {
+    B.on = on; $('bbar').hidden = !on; $('bpal').hidden = !on; $('bar').hidden = on; $('gbar').hidden = true;
+    if (on) { select(null); showPresets(false); T.balls = []; bPalette(); bSelect(null); B.cache.clear(); } else { bSelect(null); $('bsel').hidden = true; }
+  }
+  // touch: tap empty space with a shape picked = place it there; tap a piece = select it, drag it to move; drag empty space = scroll
+  cv.addEventListener('pointerdown', (e) => { if (!B.on) return; e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId);
+    const p = bPick(e.clientX, e.clientY); B.drag = { id: e.pointerId, p, sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false }; if (p) bSelect(p); }, true);
+  cv.addEventListener('pointermove', (e) => { if (!B.on) return; e.stopImmediatePropagation(); const d = B.drag; if (!d || d.id !== e.pointerId) return;
+    if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 8) d.moved = true;
+    if (d.moved) { const dx = e.clientX - d.lx, dy = e.clientY - d.ly;
+      if (d.p) { d.p.x = clamp(d.p.x + dx / W, .03, .97); d.p.h = Math.round(d.p.h - dy); } else B.scroll = Math.max(0, B.scroll + dy); }
+    d.lx = e.clientX; d.ly = e.clientY; }, true);
+  const bUp = (e) => { if (!B.on) return; e.stopImmediatePropagation(); const d = B.drag; B.drag = null; if (!d || d.id !== e.pointerId) return;
+    if (d.p) { if (d.moved) bSave(); return; }
+    if (!d.moved) { if (B.tool) bAdd(B.tool, e.clientX, e.clientY); else bSelect(null); } };
+  cv.addEventListener('pointerup', bUp, true); cv.addEventListener('pointercancel', bUp, true);
+  cv.addEventListener('wheel', (e) => { if (!B.on) return; B.scroll = Math.max(0, B.scroll - e.deltaY); e.preventDefault(); }, { passive: false });
+  document.querySelectorAll('#bsel [data-k]').forEach((b) => b.onclick = () => { const p = B.sel; if (!p) return; const k = b.dataset.k, d = +b.dataset.d;
+    if (k === 'need') p.need = clamp((p.need || 4) + d, 1, 60); else p.timer = clamp((p.timer || 10) + d, 1, 60); bSelect(p); bSave(); });
+  $('bTurn').onclick = () => { const p = B.sel; if (!p) return;
+    if (p.k === 'hole') p.seed = Math.floor(Math.random() * 1e9); else if (p.k === 'bump') p.sides = (p.sides || 4) % 6 + 1 < 3 ? 3 : (p.sides || 4) % 6 + 1; else p.f = BFACES[(BFACES.indexOf(p.f || 'down') + 1) % 4];
+    bSave(); };
+  $('bDup').onclick = () => { const p = B.sel; if (!p) return; const q = Object.assign({}, p, { id: B.nextId++, h: p.h + bHitR(p) * 2 + 20 }); if (q.k === 'hole') q.seed = Math.floor(Math.random() * 1e9); B.pieces.push(q); bSelect(q); bSave(); };
+  $('bDel').onclick = () => { const p = B.sel; if (!p) return; B.pieces = B.pieces.filter((x) => x !== p); B.cache.delete(p.id); bSelect(null); bSave(); };
+  $('buildBtn').onclick = () => bOpen(true);
+  $('bBack').onclick = () => bOpen(false);
+  $('bTop').onclick = () => { B.scroll = 0; };
+  $('bClear').onclick = () => {   // a second tap within 6 s brings it back
+    if (!B.pieces.length && B.undo && performance.now() - B.undoT < 6000) { B.pieces = B.undo; B.undo = null; B.cache.clear(); bSave(); return toast('Brought it back'); }
+    if (!B.pieces.length) return; B.undo = B.pieces; B.undoT = performance.now(); B.pieces = []; B.cache.clear(); bSelect(null); bSave(); toast('Cleared. Tap Clear again to bring it back.'); };
+  $('bCopy').onclick = () => { const txt = JSON.stringify({ cascade: 'stackfall-v1', screen: [W, H], startLine: bBase(), pieces: B.pieces });
+    const done = () => toast('Copied. Paste it to Claude to use it in the game.');
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, () => bCopyFallback(txt, done)); else bCopyFallback(txt, done); };
+  function bCopyFallback(txt, done) { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (e) { toast('Couldn’t copy here'); } ta.remove(); }
+  // ▶ Play: the game with exactly this cascade (no random patterns, no surprise black holes)
+  function bPlay() {
+    if (!B.pieces.length) return toast('Add a few shapes first');
+    bOpen(false); gStart(); G.custom = true; G.stacks = []; G.sweetNext = 1e9; G.sweet = null; G.orb = null; gCount = 0;
+    for (const p of [...B.pieces].sort((a, b) => a.h - b.h)) G.stacks.push(...bMake(p, p.x * W, bBase() - p.h));
+    $('gExit').textContent = '✕ Build';
+  }
+  $('bPlay').onclick = () => bPlay();
+  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece };
+})();

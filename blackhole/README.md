@@ -201,7 +201,7 @@ Phill asked for a blank project to build his own Stack Fall cascades. Pick a pie
 - Ball-count bug fixed: a ball inside a shape was counted every frame (one ball could clear a whole shape). Each ball now counts once. The +30% (NEED_X) is off while Phill decides.
 
 ## Stack Fall laser version (test page, Dec 7)
-`laser.html` loads the same `toy.js` with `window.STACK_LASER = true`. The ball version (`toy.html`) is unchanged.
+Now its own game in `stackfall/` (live: https://marquisphill.github.io/MusicSee/stackfall/), with its own copy of toy.js. The ball version stays in the toy (`toy.html`).
 - No cannon balls in the game. The laser clears shapes.
 - Laser through an opening (or a burned hole): light bounces inside and the shape's timer (the number, in seconds) runs down while the light stays in. It plays the shape's chord notes on 8th notes. Each shape's time = 0.5 s per ball it would have needed (min 1.5 s), so shapes differ.
 - Laser on a wall (first 2 beams): stay within 40 px for 3 s and it burns a hole. Three spark phases: embers, hot sparks, white-hot shower with a closing ring. Moving off cools it at once.
