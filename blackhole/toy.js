@@ -98,9 +98,9 @@
   const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
   function env(gn, when, peak, a, len, rel) { rel *= relMul; gn.gain.setValueAtTime(0, when); gn.gain.linearRampToValueAtTime(peak, when + a); gn.gain.setValueAtTime(peak, when + Math.max(a, len)); gn.gain.linearRampToValueAtTime(0, when + Math.max(a, len) + rel); return when + Math.max(a, len) + rel + .02; }
   function osc(type, f, when, end, out, detune = 0) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = detune; o.connect(out); o.start(when); o.stop(end); return o; }
-  let relMul = 1, lastVoice = null;   // relMul stretches/shrinks every release (the game's Sustain); lastVoice = the newest voice's gain, for choking
+  let relMul = 1, lastVoice = null, voiceDest = null;   // voiceDest: send the next voices somewhere other than master (reverb)   // relMul stretches/shrinks every release (the game's Sustain); lastVoice = the newest voice's gain, for choking
   function voice(sound, m, when, len) {
-    const gn = ctx.createGain(); gn.connect(master); const f = hz(m); lastVoice = { gn, at: when };
+    const gn = ctx.createGain(); gn.connect(master); if (voiceDest) gn.connect(voiceDest); const f = hz(m); lastVoice = { gn, at: when };
     const buf = sound === 'pluck' ? pluckBuf : sound.startsWith('sample:') ? samples[sound.slice(7)] : null;
     if (buf || sound === 'pluck' || sound.startsWith('sample:')) {
       if (!buf) return voice('keys', m, when, len);                      // file not loaded: stand in with a synth
@@ -484,8 +484,15 @@
   function gHit(s, b, t) {
     if (t - (s.lastHit || 0) < HIT_GAP) return; s.lastHit = t;
     const seq = sequence(s, s.notes.map((_, i) => i)), n = s.dir === 'random' ? seq[Math.floor(Math.random() * seq.length)] : seq[s.i % seq.length]; s.i++;
-    if (!T.muted) gPlay(s, n.m - gBend(s), t + .005);
+    if (!T.muted) { if (b.banked) voiceDest = bankVerb(); gPlay(s, n.m - gBend(s), t + .005); voiceDest = null; }   // Phill: bank-shot balls ring with reverb
     b.note = n.i; b.hitAt = t; s.fx.push({ at: t, i: n.i, o: n.o, len: .12 });
+  }
+  let bankVerbIn = null;
+  function bankVerb() {   // the player's own sound, sent into a 2.2 s reverb
+    if (bankVerbIn && bankVerbIn.context === ctx) return bankVerbIn;
+    const len = Math.floor(ctx.sampleRate * 2.2), buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * .4; d[i] = lp * Math.pow(1 - i / len, 2.5) * 1.5; } }
+    const cv = ctx.createConvolver(); cv.buffer = buf; bankVerbIn = ctx.createGain(); bankVerbIn.gain.value = .6; bankVerbIn.connect(cv); cv.connect(master); return bankVerbIn;
   }
   function gPlay(s, m, when) {
     relMul = susRel(); voice(s.sound, m, when, susLen()); relMul = 1;
@@ -606,7 +613,7 @@
   function traceShot(a, c, f, { segs, doors }, hole, rec) {
     let px = c.x + Math.cos(a) * 40, py = c.y + Math.sin(a) * 40, wy = py, vx = Math.cos(a) * BALL_SPEED, vy = Math.sin(a) * BALL_SPEED, tt = 0, first = null;
     const hr = hole ? hole.R * .85 : 0; if (rec) rec.pts.push([px, py]);
-    for (let k = 0; k < (rec ? 6 : 9); k++) {
+    for (let k = 0; k < (rec ? 4 : 9); k++) {   // the laser shows 3 bounces (Phill: fewer)
       const rx = vx, ry = vy - f, rs = Math.hypot(rx, ry), dx = rx / rs, dy = ry / rs;
       let best = Infinity, kind = null, seg = null;
       for (const sg of segs) { const h = raySeg(px, py, dx, dy, sg); if (h && h.t / rs < best) { best = h.t / rs; kind = 'seg'; seg = sg; } }
@@ -917,8 +924,8 @@
       const b = T.balls[i];
       for (let k = 0; k < 3; k++) {
         b.x += b.vx * dt / 3; b.y += b.vy * dt / 3;
-        if (b.x < 4) { b.x = 4; b.vx = Math.abs(b.vx); } else if (b.x > W - 4) { b.x = W - 4; b.vx = -Math.abs(b.vx); }
-        if (b.y < 4) { b.y = 4; b.vy = Math.abs(b.vy); } else if (b.y > H - 4) { b.y = H - 4; b.vy = -Math.abs(b.vy); }
+        if (b.x < 4) { b.x = 4; b.vx = Math.abs(b.vx); b.banked = true; } else if (b.x > W - 4) { b.x = W - 4; b.vx = -Math.abs(b.vx); b.banked = true; }
+        if (b.y < 4) { b.y = 4; b.vy = Math.abs(b.vy); b.banked = true; } else if (b.y > H - 4) { b.y = H - 4; b.vy = -Math.abs(b.vy); b.banked = true; }
         if (b.inside) {   // inside a shape: every wall hit plays a note. It can fall back out through the opening (Phill: more chances)
           const st = b.inside; let hit = false; for (const [P, Q] of st.segs) hit = bounceSeg(b, st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]) || hit;
           if (hit) gHit(st, b, t);
@@ -926,6 +933,7 @@
           continue; }
         for (const st of G.stacks) { if (Math.abs(b.x - st.x) > st.R + 8 || Math.abs(b.y - st.y) > st.R + 8) continue;
           let hit = false; for (const [P, Q] of st.segs) hit = bounceSeg(b, st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]) || hit;
+          if (hit) b.banked = true;
           if (st.bh) { if (Math.hypot(b.x - st.x, b.y - st.y) < st.R * .85) { st.flash = t; gEnter(st, b, t); b.dead = true; break; } continue; }
           if (st.bumper) { if (hit) gHit(st, b, t); continue; }
           if (st.solid) continue;   // cluster pieces: plain silent walls
@@ -1093,7 +1101,7 @@
     const c = cannon(), { walls, goals } = sightSegments(); let px = c.x + aim.x * 40, py = c.y + aim.y * 40, dx = aim.x, dy = aim.y, left = Math.hypot(W, H) * 2.2;
     if (G.on) { dy -= gFall() / BALL_SPEED; const l = Math.hypot(dx, dy); dx /= l; dy /= l; }   // in the game the laser shows the path relative to the falling shapes, which is where balls really land
     const pts = [[px, py]], touched = []; let goal = null;
-    for (let k = 0; k < 5 && left > 0; k++) {
+    for (let k = 0; k < 4 && left > 0; k++) {
       let best = null, isGoal = null;
       for (const w of walls) { const h = raySeg(px, py, dx, dy, w); if (h && (!best || h.t < best.t)) { best = h; best.owner = w[4]; isGoal = null; } }
       for (const gl of goals) { const h = raySeg(px, py, dx, dy, gl.seg); if (h && (!best || h.t < best.t)) { best = h; isGoal = gl; } }
