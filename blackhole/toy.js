@@ -444,7 +444,7 @@
   const GROLES = [{ name: 'low', base: 48, pick: [0, 2] }, { name: 'mid', base: 60, pick: [0, 1, 2, 3] }, { name: 'high', base: 72, pick: [0, 1, 2, 3] }];
   const gChordDur = () => 8 * 60 / T.bpm;
   const holeUp = () => !!(G.sweet && G.sweet.hole && !G.sweet.hole.cleared && G.stacks.includes(G.sweet.hole));
-  const gChordIdx = (t) => holeUp() ? GPROG.length - 1 : Math.floor(Math.max(0, t - G.ct0) / gChordDur()) % GPROG.length;   // Phill: a black hole = the last chord
+  const gChordIdx = (t) => Math.floor(Math.max(0, t - G.ct0) / gChordDur()) % GPROG.length;   // Phill (9:26 PM): the progression keeps moving while a black hole is up, so it stays part of the same song
   function gVoice(ch, role) {   // the chord's tones (by role) placed upward from the role's base octave
     const r = GROLES[role], lo = r.base + ((ch.root - r.base % 12 + 12) % 12) - (ch.root >= 7 ? 12 : 0);
     return r.pick.map((k) => lo + ch.iv[k]).sort((a, b) => a - b);
@@ -635,7 +635,8 @@
   const BH_PHRASE = ['t0', 't1', 'c1', 't2', 't1', 't0', 'c0', 't1'];                          // tension / chord-tone steps
   function bhMelody(t) {
     if (T.muted) return; const ch = GPROG[Math.max(0, G.chord)], tens = BH_TENS[ch.name] || [2, 9, 14], step = BH_PHRASE[(G.melIdx = (G.melIdx || 0) + 1) % BH_PHRASE.length];
-    const root = 72 + ch.root - (ch.root > 6 ? 12 : 0), m = root + (step[0] === 't' ? tens[+step[1]] : ch.iv[+step[1] * 2]);
+    // Phill (9:26 PM): in key and inside the progression, so the melody now walks the current chord's own tones (no tensions)
+    const root = 72 + ch.root - (ch.root > 6 ? 12 : 0), ct = [ch.iv[1], ch.iv[2], 12, ch.iv[3]], m = root + (step[0] === 't' ? ct[+step[1] + 1] : ch.iv[+step[1] * 2]);
     const out = ctx.createGain(), wet = ctx.createGain(); out.connect(master); out.connect(wet); wet.gain.value = .55; wet.connect(bhVerb()); bhVerb().connect(master);
     out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.16, t + .006); out.gain.exponentialRampToValueAtTime(.0005, t + 1.4);
     for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .35], [3.01, 'sine', .12]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(t); o.stop(t + 1.5); }
@@ -801,7 +802,7 @@
     // diamond timers: count down only while activated; at zero the diamond shatters
     const act = []; if (sp && sp.prism && sp.fan.length) act.push(sp.prism.o); if (sp && sp.blue) act.push(sp.blue);
     for (const o of act) { if (o.life == null) continue; o.life -= dt; if (o.life <= 0) { burst(o.x, o.y, o.blue ? '#3D9BFF' : '#BFF3FF', t, 22); G.stacks = G.stacks.filter((x) => x !== o); o.cleared = true; G.sightCache = null; } }
-    prismPadStep(sp && sp.fan.length > 0 && G.stacks.includes(sp.prism && sp.prism.o), t); bluePadStep(!!(sp && sp.blue && G.stacks.includes(sp.blue)), t);
+    prismPadStep(sp && sp.fan.length > 0 && G.stacks.includes(sp.prism && sp.prism.o), t); if (prPad) prPad.out.gain.setTargetAtTime(sp && sp.blue ? .03 : .075, t, .2);   // the clear prism steps back while the blue one sings bluePadStep(!!(sp && sp.blue && G.stacks.includes(sp.blue)), t);
   }
   // the prism's chord: big detuned saws, wide voicing of the current chord, lots of reverb; glides when the chord changes
   let prPad = null;
@@ -825,15 +826,18 @@
   function blueNotes() { const ch = GPROG[Math.max(0, G.chord)], r = 48 + ch.root - (ch.root > 6 ? 12 : 0); return (BLUE_EXT[ch.name] || [0, 7, 11, 14, 16, 21]).map((iv, i) => r + iv + (i ? 12 : 0)); }
   function bluePadStep(on, t) {
     if (!ctx || T.muted || G.paused || !G.on) on = false;
-    if (!on) { if (bluePad) { const p = bluePad; bluePad = null; p.out.gain.cancelScheduledValues(t); p.out.gain.setTargetAtTime(0, t, .4); for (const o of p.oscs) o.o.stop(t + 3); p.lfo.stop(t + 3); } return; }
+    if (!on) { if (bluePad) { const p = bluePad; bluePad = null; p.out.gain.cancelScheduledValues(t); p.out.gain.setTargetAtTime(0, t, .4); for (const o of p.oscs) o.o.stop(t + 3); p.lfo.stop(t + 3); if (p.lfo.vib) p.lfo.vib.stop(t + 3); } return; }
     const notes = blueNotes();
     if (!bluePad) {
-      const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain();
-      lp.type = 'lowpass'; lp.frequency.value = 3800; lp.Q.value = 2.5; lfo.frequency.value = .35; lg.gain.value = 1400; lfo.connect(lg); lg.connect(lp.frequency); lfo.start(t);
-      lp.connect(out); out.connect(master); wet.gain.value = .8; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
-      out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(.06, t, .3);
-      const oscs = []; notes.forEach((m, i) => { for (const [mul, type, det, g0] of [[1, 'sawtooth', -8, .4], [1, 'sawtooth', 8, .4], [2, 'sine', 3, .3], [3, 'sine', -3, .16], [5, 'sine', 0, .06]]) {
-        const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.detune.value = det; o.frequency.value = hz(m) * mul; og.gain.value = g0 / (1 + i * .15); o.connect(og); og.connect(lp); o.start(t); oscs.push({ o, i, mul }); } });
+      // Phill (9:26 PM): more distinct: bright detuned saws, vibrato, lots more reverb
+      const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain(), vib = ctx.createOscillator(), vg = ctx.createGain();
+      lp.type = 'lowpass'; lp.frequency.value = 7000; lp.Q.value = .8; lfo.frequency.value = .3; lg.gain.value = 1800; lfo.connect(lg); lg.connect(lp.frequency); lfo.start(t);
+      vib.frequency.value = 5.6; vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(22, t + .6); vib.connect(vg); vib.start(t);   // vibrato eases in, +-22 cents
+      lp.connect(out); out.connect(master); wet.gain.value = 1.3; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
+      out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(.07, t, .2);
+      const oscs = []; notes.forEach((m, i) => { for (const [mul, type, det, g0] of [[1, 'sawtooth', -12, .4], [1, 'sawtooth', 0, .4], [1, 'sawtooth', 12, .4], [2, 'sawtooth', 5, .14]]) {
+        const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.detune.value = det; vg.connect(o.detune); o.frequency.value = hz(m) * mul; og.gain.value = g0 / (1 + i * .12); o.connect(og); og.connect(lp); o.start(t); oscs.push({ o, i, mul }); } });
+      lfo.vib = vib;
       bluePad = { out, oscs, lfo, key: notes.join() }; return; }
     if (bluePad.key !== notes.join()) { bluePad.key = notes.join(); for (const p of bluePad.oscs) p.o.frequency.setTargetAtTime(hz(notes[p.i]) * p.mul, t, .25); }
   }

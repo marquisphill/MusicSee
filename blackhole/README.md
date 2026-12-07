@@ -169,3 +169,4 @@ Shapes cascade down from the top without end. A shape you can clear that reaches
 - **Early shapes and busy holes (Phill, Dec 6):** formations need +3 balls at the start, fading out by difficulty 0.4. Shapes keep coming while a black hole is on its way (only its own footprint has to be clear) and right behind it, so holes don't arrive alone.
 
 - **Edges, rainbow balls, fire boosts (Phill, Dec 6):** shapes stay at least 30 px in from the screen edges (`EDGE_GAP`). A rainbow (super fast) ball counts as 2 balls when it gets into a shape. The fast fire boost (10 s at 6/s) now comes every 5 clears.
+- **In the progression (Phill, 9:26 PM):** the chord progression keeps moving while a black hole is up (no more holding the last chord), and the black hole melody walks the current chord's own tones. The blue diamond's chord is now bright detuned saws with an easing-in vibrato and much more reverb, and the clear prism's chord steps back while it sings.
