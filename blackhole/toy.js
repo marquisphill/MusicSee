@@ -583,6 +583,7 @@
       if (hit) ok++; }
     st.y = y0; return ok / heights.length;
   }
+  const NEED_X = 1;   // ball counts multiplier (Phill asked for +30% before the counting bug was found; set to 1.3 to bring it back)
   function gFormation(baseY) {
     const d = gDiff(), pool = FORM_TABLE.filter(([n, a, b]) => d >= a && d <= b && n !== G.lastForm);
     let pick = null; if (G.formNo < 3) pick = ['wallBanks', 'prismGarden', 'staircase'][G.formNo];   // the opening run: one bank, a prism, a staircase
@@ -594,8 +595,8 @@
     for (const q of pcs) {
       const x = clamp((mirror ? 1 - q.x : q.x) * W, Rf + EDGE_GAP, W - Rf - EDGE_GAP), f = mirror ? (typeof q.f === 'number' ? Math.PI - q.f : flip[q.f] || q.f) : q.f;
       // Phill: early shapes cleared before they were even fully in view, so the first minutes need a few more balls (+3, fading out by d = .4)
-      // Phill (Dec 7): shapes were clearing too fast, so every count is 30% higher
-      const need = Math.round(((q.need || Math.max(2, Math.round(2 + d * 7 + (Math.random() - .5) * 2))) + Math.round(3 * Math.max(0, 1 - d / .4))) * 1.3);
+      // Phill (Dec 7): shapes were clearing too fast. The real cause was a bug (one ball counted many times); NEED_X is the extra on top
+      const need = Math.round(((q.need || Math.max(2, Math.round(2 + d * 7 + (Math.random() - .5) * 2))) + Math.round(3 * Math.max(0, 1 - d / .4))) * NEED_X);
       const py = base + q.y; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - py) < o.R + Rf + 12)) continue;   // never on top of something already there
       let st = gPiece(x, py, q.k, f || 'down', need, Rf);
       if (!st.solid && !st.prism && !st.bumper && st.doorSeg) {   // make sure the opening can be hit; otherwise turn it until it can
@@ -729,7 +730,8 @@
   }
   function gEnter(s, b, t) {
     if (s.bh) bhMelody(t);
-    s.got += b.fast ? 2 : 1; G.landed++;   // Phill: a rainbow ball counts as 2 b.inside = s; b.tin = t; b.note = -1;
+    s.got += b.fast ? 2 : 1; G.landed++;   // Phill: a rainbow ball counts as 2
+    b.inside = s; b.tin = t; b.note = -1;   // trapped inside (this line had slipped into the comment above, so one ball counted every frame it was inside)
     s.flash = t; burst(b.x, b.y, s.col, t, 4); gHud();
     if (s.got >= s.need) gClear(s, t);
   }

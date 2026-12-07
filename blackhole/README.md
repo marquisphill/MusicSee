@@ -198,4 +198,4 @@ Phill asked for a blank project to build his own Stack Fall cascades. Pick a pie
 ### Every opening can be hit (Dec 7)
 - Analysis: about half of all generated shapes (65 of 137 on a phone, 77 of 141 on a foldable) had an opening that could not be hit at some point on the way down, almost always once they sank to the bottom strip (openings facing down or toward a nearby wall).
 - `canHit` traces real ball paths (the laser's tracer, falling frame, up to 3 bounces) from 5 rail spots at 5 heights, from near the top to just above the bottom. Every new shape is checked; if its opening fails anywhere, it is turned to another direction, and as a last resort swapped for a simpler shape, until it passes. After the fix: 0 failures in 283 test shapes. Solid pieces (bumpers, prisms, clusters) count as obstacles; other clearable shapes don't (they can be cleared).
-- Shapes need 30% more balls.
+- Ball-count bug fixed: a ball inside a shape was counted every frame (one ball could clear a whole shape). Each ball now counts once. The +30% (NEED_X) is off while Phill decides.
