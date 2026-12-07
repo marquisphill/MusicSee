@@ -569,7 +569,8 @@
     const pcs = FORM[pick](d), top = Math.min(...pcs.map((q) => q.y)), base = baseY != null ? baseY : -Rf - 20;
     for (const q of pcs) {
       const x = clamp((mirror ? 1 - q.x : q.x) * W, Rf + 6, W - Rf - 6), f = mirror ? (typeof q.f === 'number' ? Math.PI - q.f : flip[q.f] || q.f) : q.f;
-      const need = q.need || Math.max(2, Math.round(2 + d * 7 + (Math.random() - .5) * 2));
+      // Phill: early shapes cleared before they were even fully in view, so the first minutes need a few more balls (+3, fading out by d = .4)
+      const need = (q.need || Math.max(2, Math.round(2 + d * 7 + (Math.random() - .5) * 2))) + Math.round(3 * Math.max(0, 1 - d / .4));
       G.stacks.push(gPiece(x, base + q.y, q.k, f || 'down', need, Rf));
     }
     return base + top - Rf;   // the formation's top edge
@@ -648,9 +649,11 @@
     b.rh = h; b.rd = d;
   }
   function ringChord(k, t) {
-    if (T.muted) return; const ch = GPROG[Math.max(0, G.chord)], tens = BH_TENS[ch.name] || [2, 9, 14];
-    const root = 55 + ch.root - (ch.root > 6 ? 12 : 0) + k * 5, w = ctx.currentTime + .005;
-    const notes = [root, root + ch.iv[1], root + ch.iv[2], root + 12 + tens[k % 3] - (tens[k % 3] > 12 ? 12 : 0)];
+    if (T.muted) return; const ch = GPROG[Math.max(0, G.chord)];
+    // Phill: the rings were dissonant; they now play ONLY the current chord's own tones (same family as everything else),
+    // each ring a higher inversion: outer = root position, middle = 1st inversion, inner = 2nd inversion
+    const w = ctx.currentTime + .005, base = 48 + ch.root + (ch.root < 5 ? 12 : 0), notes = ch.iv.map((iv) => base + iv);
+    for (let q = 0; q < k; q++) notes.push(notes.shift() + 12);
     const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain();
     lp.type = 'lowpass'; lp.Q.value = 1.2; lp.frequency.setValueAtTime(700, w); lp.frequency.linearRampToValueAtTime(1500 + k * 300, w + .09); lp.frequency.exponentialRampToValueAtTime(600, w + .8);
     lp.connect(out); out.connect(master); out.connect(wet); wet.gain.value = .5; wet.connect(bhVerb()); bhVerb().connect(master);
@@ -983,8 +986,8 @@
     G.sweet = { phase: 'zone', t0: t, rx: d.cx, design: d, members: [], hole: null, held: 0, shots: [], onRail: false, lock: false, reveal: false, guide: null };
   }
   // the group's spot at the top has to be empty first (ordinary spawns already wait during the zone)
-  function sweetRoom(sw) { const d = sw.design, bot = Math.max(d.hole.y + (BH_RINGS ? RING_R[0] : BH_R), ...d.shapes.map((o) => o.y + o.R));
-    return !G.stacks.some((s) => s.y - s.R < bot + 30); }
+  function sweetRoom(sw) { const d = sw.design, rr = BH_RINGS ? RING_R[0] : BH_R + 2 * CL_R + 8, bot = Math.max(d.hole.y + rr, ...d.shapes.map((o) => o.y + o.R));
+    return !G.stacks.some((s) => s.y - s.R < bot + 20 && Math.abs(s.x - d.hole.x) < rr + s.R + 10); }   // only the hole's own footprint has to be clear
   function sweetSpawn(sw, t) {   // phase 2: the group arrives at the top, hole in view, then falls at normal speed
     const d = sw.design, o0 = 0;
     for (const o of d.shapes) { const st = makeStack({ col: '#6D3BF8', sound: G.sound, dir: 'up' }); Object.assign(st, o, { gx: true, y: o.y + o0, need: 0, got: 0, role: 0 }); gSetChord(st); st.group = sw; G.stacks.push(st); sw.members.push(st); }
@@ -1238,7 +1241,9 @@
     // sweet spots: one group at a time, endless (each one designed on the fly)
     sweetStep(fall, t);
     // keep new shapes coming from the top (held back while a sweet-spot group is still sliding in, so nothing lands in its paths)
-    const holdBack = G.sweet && (G.sweet.phase === 'zone' || G.sweet.members.some((m) => G.stacks.includes(m) && m.y - m.R < 150));
+    // Phill: black holes shouldn't arrive alone. Shapes keep coming while the hole is on its way; they only pause for the last
+    // stretch before it lands (or if its spot stays busy too long), and start again right behind it.
+    const holdBack = G.sweet && G.sweet.phase === 'zone' && (G.sweet.holeAt != null || t - G.sweet.t0 > 4);
     if (!holdBack) gDirector(t);
     if (Math.floor(t * 4) !== G.hudTick) { G.hudTick = Math.floor(t * 4); gHud(); }
     // balls: small sub-steps so they can't skip through thin walls (more when they're super fast)
