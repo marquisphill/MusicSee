@@ -472,7 +472,8 @@
     for (let tries = 0; tries < 14 && !ok; tries++) { x = R + 10 + Math.random() * Math.max(1, W - 2 * R - 20); ok = G.stacks.every((o) => Math.hypot(o.x - x, o.y - y) > o.R + R + 70); }
     if (!ok) return false;
     const [shape, n] = SHAPES[gCount % SHAPES.length], roll = Math.random(), count = (f) => G.stacks.filter(f).length;
-    if (G.cleared >= 2 && roll < .13 && !count((o) => o.prism)) { G.stacks.push(makePrism(x, y)); return true; }                // a little rare, not super rare
+    if (G.cleared >= 2 && roll < .13 && !count((o) => o.prism && !o.blue)) { G.stacks.push(makePrism(x, y)); return true; }                // a little rare, not super rare
+    if (roll >= .3 && roll < .62 && count((o) => o.prism && !o.blue) && !count((o) => o.blue)) { G.stacks.push(makePrism(x, y, true)); return true; }   // the blue diamond only comes while a clear one is up
     if (G.cleared >= 1 && roll >= .13 && roll < .3 && count((o) => o.bumper2) < 2) { G.stacks.push(makeBumper(x, y, n, R * .8)); return true; }
     const edge = Math.random() < .45 ? null : Math.floor(Math.random() * n);   // Phill: openings on any side (about half still at the bottom)
     G.stacks.push(gMake(x, y, n, shape, need, R, edge)); return true;
@@ -487,9 +488,14 @@
   // PRISM (Phill): a crystal. Balls bounce off it, but laser light goes in, fans out like a rainbow and leaves in many directions.
   // A shape held in that rainbow light for PRISM_SEC seconds clears. While the light fans out, a big reverb saw chord plays.
   const PRISM_R = 30, PRISM_SEC = 3, PRISM_RAYS = 7, PRISM_FAN = 1.9;
-  function makePrism(x, y) {
+  // BLUE DIAMOND (Phill, Dec 6): only light coming OUT of a clear prism makes it refract (the cannon's own beam just bounces off).
+  // It splits that light into even more beams (BLUE_RAYS), and while it fans, a richer chord plays: extended voicings
+  // (9ths, 13ths, #11 on F) with bright harmonics and a slow shimmer.
+  const BLUE_RAYS = 11, BLUE_FAN = 2.6;
+  function makePrism(x, y, blue) {
     const v = [[0, -PRISM_R * 1.15], [PRISM_R * .8, 0], [0, PRISM_R * 1.15], [-PRISM_R * .8, 0]];
-    const st = makeStack({ col: '#BFF3FF', sound: G.sound, dir: 'up' });
+    const st = makeStack({ col: blue ? '#3D9BFF' : '#BFF3FF', sound: G.sound, dir: 'up' }); if (blue) st.blue = true;
+    st.life = st.lifeMax = Math.max(4, 10 - 6 * gDiff());   // Phill: each diamond has 10 s of light in it (down to 4 s as the game gets harder); it only counts while it's fanning
     Object.assign(st, { gx: true, x, y, R: PRISM_R * 1.15, n: 4, shape: 'prism', verts: v, segs: v.map((P, q) => [P, v[(q + 1) % 4]]), doorSeg: [[0, 0], [0, 0]], doorN: [0, 1], dc: [0, 0], need: 0, got: 0, role: 0, solid: true, prism: true });
     gSetChord(st); return st;
   }
@@ -523,7 +529,7 @@
   }
   const REG = { tri: ['triangle', 3], sq: ['square', 4], pent: ['pentagon', 5], hex: ['hexagon', 6], circ: ['circle', 22] };
   function gPiece(x, y, kind, face, need, R) {   // one shape of a formation
-    if (kind === 'prism') return makePrism(x, y);
+    if (kind === 'prism') return makePrism(x, y); if (kind === 'blue') return makePrism(x, y, true);
     if (kind.startsWith('bump')) { const n = +kind.slice(4) || 4; return makeBumper(x, y, n, R * .8); }
     const role = gCount % GROLES.length, st = makeStack({ root: 0, qual: 'maj', dir: GDIRS[gCount % GDIRS.length], rate: 4, hold: G_HOLD, gate: .55, col: COLS[gCount % COLS.length], sound: G.sound });
     let geo, shape, n;
@@ -548,7 +554,7 @@
     diagonals: (d) => [{ x: .18, y: 0, k: 'sq', f: Math.PI * .75 }, { x: .82, y: -70, k: 'sq', f: Math.PI * .25 }, { x: .5, y: -190, k: 'para', f: 'down' }],
     zigzag: (d) => [{ x: .25, y: 0, k: 'pent', f: 'right' }, { x: .75, y: -95, k: 'pent', f: 'left' }, { x: .25, y: -190, k: 'hex', f: 'right' }, { x: .75, y: -285, k: 'hex', f: 'left' }],
     fortress: (d) => [{ x: .38, y: 0, k: 'bump3' }, { x: .62, y: 0, k: 'bump3' }, { x: .5, y: -120, k: RND(['U', 'T', 'hex']), f: 'up' }, { x: .12, y: -200, k: 'chev', f: 'left' }, { x: .88, y: -200, k: 'chev', f: 'right' }],
-    prismCross: (d) => [{ x: .25, y: 0, k: 'prism' }, { x: .7, y: -110, k: RND(['L', 'T']), f: 'left', need: 3 + Math.round(d * 3) }, { x: .55, y: -260, k: 'hex', f: 'down', need: 3 + Math.round(d * 3) }, { x: .9, y: -250, k: 'bump4' }],
+    prismCross: (d) => [{ x: .25, y: 0, k: 'prism' }, { x: .7, y: -110, k: RND(['L', 'T']), f: 'left', need: 3 + Math.round(d * 3) }, { x: .55, y: -260, k: 'hex', f: 'down', need: 3 + Math.round(d * 3) }, { x: .9, y: -250, k: 'bump4' }, { x: .78, y: -60, k: 'blue' }],
   };
   // [name, from difficulty, to difficulty, weight]
   const FORM_TABLE = [['wallBanks', 0, .7, 3], ['staircase', 0, .6, 2], ['prismGarden', 0, 1, 2.2], ['cornerPockets', .05, .9, 2], ['cupRow', .12, 1, 1.6],
@@ -632,26 +638,27 @@
     out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.16, t + .006); out.gain.exponentialRampToValueAtTime(.0005, t + 1.4);
     for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .35], [3.01, 'sine', .12]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(t); o.stop(t + 1.5); }
   }
-  // RING STABS (Phill: modulated synth stabs, satisfying, in tune with the black hole melody). Each crossing plays two of the
-  // current chord's tension notes (the same ones the melody uses): outer ring low, inner ring high, so flying in climbs toward the hole.
-  // Voice: detuned saws + a square through a resonant low-pass that snaps shut, wobbled by a fast LFO, into the hole's reverb.
+  // RING CHORDS (Phill: not stabs; a slight, turned-down attack so it's a soft "frum frum"). Each crossing strums the current
+  // chord plus one of the black hole melody's tensions, outer ring lower, inner ring higher. Mellow detuned saws + triangle through a
+  // gentle low-pass, a little strum between notes, into the hole's reverb.
   function ringCross(b, t) {
     const h = G.sweet && G.sweet.hole; if (!h || !h.rings || h.cleared) { b.rh = null; return; }
     const d = Math.hypot(b.x - h.x, b.y - h.y);
-    if (b.rh === h) for (const rg of h.rings) if ((b.rd - rg.r) * (d - rg.r) < 0 && t - rg.flash > .05) { rg.flash = t; rg.hue = (rg.hue + 47) % 360; ringStab(rg.k, t); }
+    if (b.rh === h) for (const rg of h.rings) if ((b.rd - rg.r) * (d - rg.r) < 0 && t - rg.flash > .09) { rg.flash = t; rg.hue = (rg.hue + 47) % 360; ringChord(rg.k, t); }
     b.rh = h; b.rd = d;
   }
-  function ringStab(k, t) {
+  function ringChord(k, t) {
     if (T.muted) return; const ch = GPROG[Math.max(0, G.chord)], tens = BH_TENS[ch.name] || [2, 9, 14];
-    const root = 60 + ch.root - (ch.root > 6 ? 12 : 0) + k * 7, w = ctx.currentTime + .005;
-    const notes = [root + tens[k % 3], root + tens[(k + 1) % 3] + (k === 2 ? 12 : 0)];
-    const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain();
-    lp.type = 'lowpass'; lp.Q.value = 9; lp.frequency.setValueAtTime(4200 + k * 900, w); lp.frequency.exponentialRampToValueAtTime(380, w + .22);
-    lfo.frequency.value = 11 + k * 3; lg.gain.value = 650; lfo.connect(lg); lg.connect(lp.frequency); lfo.start(w); lfo.stop(w + .5);
-    lp.connect(out); out.connect(master); out.connect(wet); wet.gain.value = .45; wet.connect(bhVerb()); bhVerb().connect(master);
-    out.gain.setValueAtTime(0, w); out.gain.linearRampToValueAtTime(.075, w + .004); out.gain.exponentialRampToValueAtTime(.0004, w + .42);
-    for (const m of notes) for (const [type, det, g0] of [['sawtooth', -9, .5], ['sawtooth', 9, .5], ['square', 0, .25]]) {
-      const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; o.connect(og); og.connect(lp); o.start(w); o.stop(w + .45); }
+    const root = 55 + ch.root - (ch.root > 6 ? 12 : 0) + k * 5, w = ctx.currentTime + .005;
+    const notes = [root, root + ch.iv[1], root + ch.iv[2], root + 12 + tens[k % 3] - (tens[k % 3] > 12 ? 12 : 0)];
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain();
+    lp.type = 'lowpass'; lp.Q.value = 1.2; lp.frequency.setValueAtTime(700, w); lp.frequency.linearRampToValueAtTime(1500 + k * 300, w + .09); lp.frequency.exponentialRampToValueAtTime(600, w + .8);
+    lp.connect(out); out.connect(master); out.connect(wet); wet.gain.value = .5; wet.connect(bhVerb()); bhVerb().connect(master);
+    out.gain.value = .055;
+    notes.forEach((m, i) => { const s0 = w + i * .018, ng = ctx.createGain(); ng.connect(lp);   // the strum
+      ng.gain.setValueAtTime(0, s0); ng.gain.linearRampToValueAtTime(1, s0 + .07); ng.gain.exponentialRampToValueAtTime(.001, s0 + .85);   // soft attack, then fades
+      for (const [type, det, g0] of [['sawtooth', -7, .35], ['sawtooth', 7, .35], ['triangle', 0, .6]]) {
+        const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; o.connect(og); og.connect(ng); o.start(s0); o.stop(s0 + .9); } });
   }
   function drawRings(s, t) {   // colourful neon rings, each a turning band of hues; a crossing flashes it bright and thick
     if (!s.rings) return; g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
@@ -767,23 +774,30 @@
   // flies, the screen edges don't, so work in the shapes' falling frame: side walls are unchanged, the ceiling and floor move, and
   // a bounce off anything flips the ball's real velocity. Returns the first bounce point (where it really happens) or null for a miss.
   const LASER_BOUNCES = 30;
-  function prismFan(rec, world) {   // the rainbow: PRISM_RAYS rays spread round the light's direction, leaving from the far side of the crystal
-    const o = rec.prism.o, [dx, dy] = rec.prism.dir, base = Math.atan2(dy, dx), entry = rec.pts[rec.pts.length - 1];
-    const nR = rec.prism.rays, fan = PRISM_FAN * (nR === PRISM_RAYS ? 1 : .55);
+  function prismFan(rec, world, blueIn) {   // the rainbow: PRISM_RAYS rays spread round the light's direction, leaving from the far side of the crystal
+    const o = blueIn ? blueIn.o : rec.prism.o, [dx, dy] = blueIn ? blueIn.dir : rec.prism.dir, base = Math.atan2(dy, dx), entry = blueIn ? blueIn.entry : rec.pts[rec.pts.length - 1];
+    const nR = blueIn ? BLUE_RAYS : rec.prism.rays, fan = blueIn ? BLUE_FAN : PRISM_FAN * (nR === PRISM_RAYS ? 1 : .55), mid = (nR - 1) / 2;
+    let blueHit = null;
     for (let i = 0; i < nR; i++) {
       const a = base + (i / (nR - 1) - .5) * fan, ux = Math.cos(a), uy = Math.sin(a), sx = o.x + ux * o.R * .75, sy = o.y + uy * o.R * .75;
       let best = 2000, hit = null;
       for (const sg of world.segs) { if (sg[6] === o) continue; const h = raySeg(sx, sy, ux, uy, sg); if (h && h.t < best) { best = h.t; hit = sg[6]; } }
       if (ux < 0) { const tw = (0 - sx) / ux; if (tw < best) { best = tw; hit = null; } } else if (ux > 0) { const tw = (W - sx) / ux; if (tw < best) { best = tw; hit = null; } }
       if (uy < 0) { const tw = (0 - sy) / uy; if (tw < best) { best = tw; hit = null; } } else if (uy > 0) { const tw = (H - sy) / uy; if (tw < best) { best = tw; hit = null; } }
-      rec.fan.push({ entry, x1: sx, y1: sy, x2: sx + ux * best, y2: sy + uy * best, col: RAINBOW[Math.round(i * (RAINBOW.length - 1) / Math.max(1, nR - 1))], hit });
+      rec.fan.push({ entry, x1: sx, y1: sy, x2: sx + ux * best, y2: sy + uy * best, col: RAINBOW[Math.round(i * (RAINBOW.length - 1) / Math.max(1, nR - 1))], hit, blue: !!blueIn });
+      // a clear prism's ray landing on a blue diamond: remember the ray nearest the middle of the fan
+      if (!blueIn && hit && hit.blue && (!blueHit || Math.abs(i - mid) < blueHit.d)) blueHit = { o: hit, dir: [ux, uy], entry: [sx + ux * best, sy + uy * best], d: Math.abs(i - mid) };
     }
+    if (blueHit) { rec.blue = blueHit.o; prismFan(rec, world, blueHit); }
   }
   function prismStep(dt, t) {   // shapes held in the rainbow light clear after PRISM_SEC seconds of sustained touching
     const sp = G.on && !G.over ? sightPath() : null, lit = new Set(sp ? sp.fan.map((f) => f.hit).filter((o) => o && !o.solid && !o.bh) : []);
     for (const s of [...G.stacks]) { if (s.solid || s.bh) continue;
       s.litOn = lit.has(s); if (s.litOn) { s.lit = (s.lit || 0) + dt; if (s.lit >= PRISM_SEC) { s.lit = 0; gClear(s, t); } } else s.lit = Math.max(0, (s.lit || 0) - dt * 3); }
-    prismPadStep(sp && sp.fan.length > 0, t);
+    // diamond timers: count down only while activated; at zero the diamond shatters
+    const act = []; if (sp && sp.prism && sp.fan.length) act.push(sp.prism.o); if (sp && sp.blue) act.push(sp.blue);
+    for (const o of act) { if (o.life == null) continue; o.life -= dt; if (o.life <= 0) { burst(o.x, o.y, o.blue ? '#3D9BFF' : '#BFF3FF', t, 22); G.stacks = G.stacks.filter((x) => x !== o); o.cleared = true; G.sightCache = null; } }
+    prismPadStep(sp && sp.fan.length > 0 && G.stacks.includes(sp.prism && sp.prism.o), t); bluePadStep(!!(sp && sp.blue && G.stacks.includes(sp.blue)), t);
   }
   // the prism's chord: big detuned saws, wide voicing of the current chord, lots of reverb; glides when the chord changes
   let prPad = null;
@@ -799,6 +813,25 @@
       const oscs = notes.flatMap((m) => [-14, -5, 5, 14].map((dt) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); return o; }));
       prPad = { out, oscs, key: notes.join() }; return; }
     if (prPad.key !== notes.join()) { prPad.key = notes.join(); notes.forEach((m, i) => { for (let k = 0; k < 4; k++) prPad.oscs[i * 4 + k].frequency.setTargetAtTime(hz(m), t, .25); }); }   // slide into the new chord
+  }
+  // the blue diamond's chord: extended voicings that fit the progression, additive harmonics (saw + sine partials) for a more
+  // pronounced, singing tone, a brighter filter with a slow shimmer, lots of reverb. Glides when the chord changes.
+  const BLUE_EXT = { Cmaj7: [0, 7, 11, 14, 16, 21], Am7: [0, 7, 10, 14, 15, 17], Fmaj7: [0, 7, 11, 14, 16, 18], G6: [0, 7, 10, 14, 16, 21] };
+  let bluePad = null;
+  function blueNotes() { const ch = GPROG[Math.max(0, G.chord)], r = 48 + ch.root - (ch.root > 6 ? 12 : 0); return (BLUE_EXT[ch.name] || [0, 7, 11, 14, 16, 21]).map((iv, i) => r + iv + (i ? 12 : 0)); }
+  function bluePadStep(on, t) {
+    if (!ctx || T.muted || G.paused || !G.on) on = false;
+    if (!on) { if (bluePad) { const p = bluePad; bluePad = null; p.out.gain.cancelScheduledValues(t); p.out.gain.setTargetAtTime(0, t, .4); for (const o of p.oscs) o.o.stop(t + 3); p.lfo.stop(t + 3); } return; }
+    const notes = blueNotes();
+    if (!bluePad) {
+      const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain();
+      lp.type = 'lowpass'; lp.frequency.value = 3800; lp.Q.value = 2.5; lfo.frequency.value = .35; lg.gain.value = 1400; lfo.connect(lg); lg.connect(lp.frequency); lfo.start(t);
+      lp.connect(out); out.connect(master); wet.gain.value = .8; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
+      out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(.06, t, .3);
+      const oscs = []; notes.forEach((m, i) => { for (const [mul, type, det, g0] of [[1, 'sawtooth', -8, .4], [1, 'sawtooth', 8, .4], [2, 'sine', 3, .3], [3, 'sine', -3, .16], [5, 'sine', 0, .06]]) {
+        const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.detune.value = det; o.frequency.value = hz(m) * mul; og.gain.value = g0 / (1 + i * .15); o.connect(og); og.connect(lp); o.start(t); oscs.push({ o, i, mul }); } });
+      bluePad = { out, oscs, lfo, key: notes.join() }; return; }
+    if (bluePad.key !== notes.join()) { bluePad.key = notes.join(); for (const p of bluePad.oscs) p.o.frequency.setTargetAtTime(hz(notes[p.i]) * p.mul, t, .25); }
   }
   const beamAlpha = (i) => i === 0 ? 1 : i === 1 ? .62 : Math.max(.025, .2 * Math.pow(.86, i - 2));   // 1st strongest, 2nd strong, then faint and fading
   function traceWorld(stacks, hole) { const segs = [], doors = [];
@@ -824,7 +857,7 @@
         rec.pts.push([qx, qy]); }
       if (kind === 'hole') { if (rec) rec.goal = { s: hole }; return first || [px, wy]; }
       if (kind === 'door') { if (rec) rec.goal = { s: door }; return null; }
-      if (rec && kind === 'seg' && seg[6] && seg[6].prism && k < 2) {   // Phill: only the main beam (7 rays) or the second beam (3 rays) refracts; later beams just bounce off
+      if (rec && kind === 'seg' && seg[6] && seg[6].prism && !seg[6].blue && k < 2) {   // Phill: only the main beam (7 rays) or the second beam (3 rays) refracts; later beams just bounce off
         rec.pts[rec.pts.length - 1] = [px - seg[4] * BALL_R, py - seg[5] * BALL_R]; rec.prism = { o: seg[6], dir: [rx / rs, ry / rs], rays: k === 0 ? PRISM_RAYS : 3 }; return null; }
       if (rec && kind === 'seg' && seg[6] && seg[6].notes && !seg[6].solid) { rec.touched.push(seg[6]); rec.tk.push(k); }
       if (!first) first = [px, wy];
@@ -882,7 +915,7 @@
     if (!b.fast) return false; b.bounces = (b.bounces || 0) + 1; if (b.bounces <= 2) return false;
     burst(b.x, b.y, RAINBOW[b.bounces % 6], t, 5); b.dead = true; return true; }
   const ballSpeed = () => BALL_SPEED * (G.on && G.fast ? ORB_SPEED : 1);
-  const ORB_LEAD = 2.5;   // at least this many seconds from the orb to the black hole (then the next chord change)
+  const ORB_LEAD = 1.2;   // Phill: the orb came too early; it now shows up just this long before the black hole
   function orbSpawn(d) {   // beside the cluster's footprint, so the hole doesn't land on it
     const reach = BH_R + 2 * CL_R + 10 + ORB_R + 12, hx = d ? d.hole.x : W / 2, left = hx - reach > W - hx - reach;
     const lo = left ? 24 : Math.min(W - 24, hx + reach), hi = left ? Math.max(24, hx - reach) : W - 24;
@@ -919,13 +952,11 @@
       pieces.push({ x: hx + Math.cos(a) * rr, y: hy + Math.sin(a) * rr, R: CL_R, n: nn, verts: v, segs: v.map((P, q) => [P, v[(q + 1) % nn]]), doorSeg: [[0, 0], [0, 0]], doorN: [0, 1], dc: [0, 0], solid: true }); }
     return { pieces, gapA, ga };
   }
-  // THE RINGS (Phill, Dec 6 8:52 PM): the shape cluster is replaced by a few layers of colourful neon rings round the hole.
-  // Balls fly straight through them; every crossing plays a short modulated synth stab tuned to the black hole melody.
-  const BH_RINGS = true, RING_R = [BH_R + 52, BH_R + 34, BH_R + 16];   // outer -> inner
+  // THE RINGS (Phill, Dec 6 8:59 PM): the cluster of shapes stays; a few layers of colourful neon rings sit AROUND it.
+  // Balls aimed at the gap fly through the rings, and every crossing plays a soft chord ("frum frum") tuned to the black hole melody.
+  const BH_RINGS = true, CL_OUT = BH_R + 2 * CL_R + 8, RING_R = [CL_OUT + 36, CL_OUT + 22, CL_OUT + 8];   // outer -> inner
   function sweetDesign() {
-    const cy = H - 46, t0 = performance.now(), reach = BH_RINGS ? RING_R[0] + 8 : BH_R + 2 * CL_R + 10;
-    if (BH_RINGS) { const hole = { x: reach + Math.random() * (W - 2 * reach), y: HOLE_Y + RING_R[0] - BH_R + 20, R: BH_R, bh: true, segs: [], dc: [0, 0], doorN: [0, 1] };
-      return { cx: W * (.12 + Math.random() * .76), hole, shapes: [] }; }
+    const cy = H - 46, t0 = performance.now(), reach = BH_R + 2 * CL_R + 10;
     for (let attempt = 0; attempt < 4000 && performance.now() - t0 < 120; attempt++) {
       const hole = { x: reach + 4 + Math.random() * (W - 2 * reach - 8), y: HOLE_Y + reach - BH_R + 40, R: BH_R, bh: true, segs: [], dc: [0, 0], doorN: [0, 1] };
       const ring = clusterRing(hole.x, hole.y), shapes = ring.pieces;
@@ -936,13 +967,13 @@
         const da = Math.abs(Math.atan2(Math.sin(a - ring.gapA), Math.cos(a - ring.gapA))); if (da > ring.ga / 2 + .2) { leak = true; break; } out++; }
       if (leak || out < 3) continue;
       // it has to play: bank shots through the gap now and as the cluster falls
-      const at = (dy) => { const L = shapes.map((o) => Object.assign({}, o, { y: o.y + dy })), h = Object.assign({}, hole, { y: hole.y + dy }); return bankShots(c, [h], L, L); };
-      if (!at(0).length || !at(65).length || !at(130).length || !at(260).length || !at(390).length) continue;
+      // (the old analytic bank-shot check is gone: helper targets were removed, and the exact flight tracer below decides)
       // no straight shot from (almost) anywhere on the rail
       const open = (dy) => { const sg = shapes.flatMap((o) => absSegs(Object.assign({}, o, { y: o.y + dy }), BALL_R + 1)); let n0 = 0, n1 = 0;
         for (let x = RAIL_PAD; x <= W - RAIL_PAD; x += 12) { n0++; const dx = hole.x - x, dyy = hole.y + dy - cy, L = Math.hypot(dx, dyy); if (!rayHit(x, cy, dx / L, dyy / L, sg, L - BH_R * .5)) n1++; } return n1 / n0; };
       if (open(0) > .12 || open(130) > .12 || open(260) > .12) continue;
-      if (!solveShots(c, shapes, hole, gFall() / ORB_SPEED * 1.0, 2).length) continue;   // a real line in with at most 2 bounces (rainbow balls get 2)
+      if (!solveShots(c, shapes, hole, gFall() / ORB_SPEED * 1.0, 2).length) continue;
+      { const L = shapes.map((o) => Object.assign({}, o, { y: o.y + 130 })); if (!solveShots(c, L, Object.assign({}, hole, { y: hole.y + 130 }), gFall() / ORB_SPEED, 2).length) continue; }   // and still once it has fallen a bit   // a real line in with at most 2 bounces (rainbow balls get 2)
       return { cx, hole, shapes };
     }
     return null;
@@ -966,10 +997,10 @@
     sw.onRail = Math.abs(cannon().x - sw.rx) < SW_TOL;
     sw.held = sw.onRail ? sw.held + fall / Math.max(1e-6, gFall()) : 0;
     if (sw.phase === 'zone') {   // Phill: the hole must come soon after the rainbow orb, so the orb waits until the hole's spot is clear
-      if (sw.orbAt == null && sweetRoom(sw)) { sw.orbAt = t; orbSpawn(sw.design); }
-      // the hole lands on a chord change (that chord becomes the progression's last), 2.5-5.5 s after the orb
-      const ci = Math.floor(Math.max(0, t - G.ct0) / gChordDur()), turned = sw.ci != null && ci !== sw.ci; sw.ci = ci;
-      if (sw.orbAt != null && ((t - sw.orbAt >= ORB_LEAD && turned) || t - sw.orbAt >= ORB_LEAD + 3)) sweetSpawn(sw, t);
+      // the hole lands on a chord change (that chord becomes the progression's last); the orb pops in ORB_LEAD before it
+      if (sw.holeAt == null && sweetRoom(sw)) { const dur = gChordDur(); let tc = G.ct0 + (Math.floor(Math.max(0, t - G.ct0) / dur) + 1) * dur; while (tc - t < ORB_LEAD) tc += dur; sw.holeAt = tc; }
+      if (sw.holeAt != null && sw.orbAt == null && t >= sw.holeAt - ORB_LEAD) { sw.orbAt = t; orbSpawn(sw.design); }
+      if (sw.holeAt != null && t >= sw.holeAt) sweetSpawn(sw, t);
       return; }
     if (!sw.hole.cleared && !G.stacks.includes(sw.hole)) return sweetEnd(false, t);   // the black hole fell off: the chance is gone
     if (sw.onRail && G.stacks.includes(sw.hole)) {
@@ -1032,9 +1063,20 @@
     for (const p of T.pops) { const k = (t - p.t0); g.fillStyle = rgba(p.col, 1 - k); g.font = '900 18px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText(p.txt, p.x, p.y - k * 40); }
     g.textAlign = 'left';
   }
+  function drawPrismTimer(s, t) {   // the diamond's light left: a draining ring and the whole seconds in the middle
+    if (s.life == null) return; const k = Math.max(0, s.life / s.lifeMax), r = s.R + 7, low = s.life < 3;
+    g.save(); g.lineWidth = 3; g.lineCap = 'round'; g.strokeStyle = rgba(low ? '#FF5A7A' : s.blue ? '#9FD0FF' : '#E8FBFF', low ? .6 + .4 * Math.sin(t * 14) : .8);
+    g.shadowColor = g.strokeStyle; g.shadowBlur = 10; g.beginPath(); g.arc(s.x, s.y, r, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * k); g.stroke(); g.shadowBlur = 0;
+    g.fillStyle = '#FFF4EA'; g.font = '800 14px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(Math.ceil(s.life), s.x, s.y); g.textAlign = 'left'; g.restore();
+  }
   function drawPrism(s, t) {
-    const lit = G.sightCache && G.sightCache.prism && G.sightCache.prism.o === s, v = s.verts;
+    const lit = G.sightCache && (s.blue ? G.sightCache.blue === s : G.sightCache.prism && G.sightCache.prism.o === s), v = s.verts;
     g.save(); g.beginPath(); v.forEach(([x, y], i) => (i ? g.lineTo : g.moveTo).call(g, s.x + x, s.y + y)); g.closePath();
+    if (s.blue) {   // the blue diamond: deep blue glass, bright blue edge, white-hot when it fans
+      const bg = g.createLinearGradient(s.x, s.y - s.R, s.x, s.y + s.R); bg.addColorStop(0, rgba('#9FD0FF', lit ? .5 : .22)); bg.addColorStop(1, rgba('#1C5BFF', lit ? .45 : .2));
+      g.fillStyle = bg; g.fill(); g.shadowColor = lit ? '#BFE0FF' : '#3D9BFF'; g.shadowBlur = lit ? 30 : 16; g.strokeStyle = lit ? '#E8F4FF' : '#3D9BFF'; g.lineWidth = 3; g.stroke(); g.shadowBlur = 0;
+      g.strokeStyle = rgba('#BFE0FF', .45); g.lineWidth = 1; g.beginPath(); g.moveTo(s.x + v[0][0], s.y + v[0][1]); g.lineTo(s.x + v[2][0], s.y + v[2][1]); g.moveTo(s.x + v[1][0], s.y + v[1][1]); g.lineTo(s.x + v[3][0], s.y + v[3][1]); g.stroke();
+      g.restore(); return; }
     const gr = g.createLinearGradient(s.x - s.R, s.y - s.R, s.x + s.R, s.y + s.R); RAINBOW.forEach((c, i) => gr.addColorStop(i / 5, rgba(c, lit ? .32 : .14)));
     g.fillStyle = gr; g.fill(); g.shadowColor = lit ? '#FFFFFF' : '#BFF3FF'; g.shadowBlur = lit ? 26 : 14; g.strokeStyle = rgba('#E8FBFF', .9); g.lineWidth = 2.5; g.stroke(); g.shadowBlur = 0;
     g.strokeStyle = rgba('#E8FBFF', .35); g.lineWidth = 1; g.beginPath(); g.moveTo(s.x + v[0][0], s.y + v[0][1]); g.lineTo(s.x + v[2][0], s.y + v[2][1]); g.moveTo(s.x + v[1][0], s.y + v[1][1]); g.lineTo(s.x + v[3][0], s.y + v[3][1]); g.stroke();
@@ -1153,7 +1195,7 @@
     else lzPadOff(t, n > 0 ? .12 : .05);   // the bow lifting lets the note ring off a touch
   }
   const droned = new Set();
-  function dronesStopAllPrism() { prismPadStep(false, now()); }
+  function dronesStopAllPrism() { prismPadStep(false, now()); bluePadStep(false, now()); }
   function dronesStopAll() { dronesStopAllPrism(); for (const s of droned) droneStop(s); droned.clear(); }
   function gZone(dt, t) {
     G.zone = clamp(G.zone + ZONE_CREEP * dt, ZONE_MIN, ZONE_MAX); G.zoneShow += (G.zone - G.zoneShow) * Math.min(1, dt * 4);
@@ -1321,7 +1363,7 @@
     g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'source-over';
     g.fillStyle = '#100122'; g.fillRect(0, 0, W, H);
     const vg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, 'rgba(74,14,109,.35)'); vg.addColorStop(1, 'rgba(16,1,34,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
-    if (G.on) { if (!G.over) drawZone(t); for (const s of G.stacks) (s.bh ? drawHole : s.prism ? drawPrism : s.bumper ? drawBumper : drawShape)(s, t); drawSweetSpot(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
+    if (G.on) { if (!G.over) drawZone(t); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
     g.globalCompositeOperation = 'lighter';
     for (const b of T.balls) {
       if (b.inside) { const s = b.inside, act = G.on ? (t - (b.hitAt || -9) < .12 ? {} : null) : s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = G.on ? 9 : s.hold - (t - b.tin);
@@ -1415,7 +1457,8 @@
     }
     for (const f of (G.on && sightPath().fan) || []) {   // the prism's rainbow: fans out inside the crystal, then leaves in many directions
       g.strokeStyle = rgba(f.col, .75); g.lineWidth = 1.5; g.beginPath(); g.moveTo(f.entry[0], f.entry[1]); g.lineTo(f.x1, f.y1); g.stroke();
-      g.strokeStyle = rgba(f.col, .3); g.lineWidth = 6; g.beginPath(); g.moveTo(f.x1, f.y1); g.lineTo(f.x2, f.y2); g.stroke();
+      g.strokeStyle = rgba(f.col, .3); g.lineWidth = f.blue ? 8 : 6; g.beginPath(); g.moveTo(f.x1, f.y1); g.lineTo(f.x2, f.y2); g.stroke();
+      if (f.blue) { g.strokeStyle = rgba('#FFFFFF', .5); g.lineWidth = .8; g.beginPath(); g.moveTo(f.x1, f.y1); g.lineTo(f.x2, f.y2); g.stroke(); }
       g.strokeStyle = rgba(f.col, .85); g.lineWidth = 1.6; g.beginPath(); g.moveTo(f.x1, f.y1); g.lineTo(f.x2, f.y2); g.stroke(); }
     if (goal) { const [x, y] = pts[pts.length - 1], pr = 10 + 3 * Math.sin(t * 10); g.strokeStyle = rgba(goal.s.col, .95); g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, pr, 0, 7); g.stroke(); }
     g.lineCap = 'butt'; g.globalCompositeOperation = 'source-over';
@@ -1445,5 +1488,5 @@
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon };
+  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism };
 })();
