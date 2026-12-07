@@ -631,7 +631,7 @@
   }
   function gStart() {
     G.custom = false; $('gExit').textContent = '✕ Toy';
-    G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.shieldUntil = 0; G.shieldNext = 0; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.clearLog = []; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; G.catchK = 1; dronesStopAll(); lzPadOff(now()); $('gChord').textContent = GPROG[0].name;
+    G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.shieldUntil = 0; G.shieldNext = 0; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.clearLog = []; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; G.catchK = 1; G.melRoles = null; G.melNext = null; dronesStopAll(); lzPadOff(now()); $('gChord').textContent = GPROG[0].name;
     T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true; $('toast').classList.remove('show');
     G.formNo = 0; G.lastForm = null; G.t0 = now();
     gFormation();   // Phill (Dec 7): shapes only ever cascade in from the top, the first ones too
@@ -752,6 +752,7 @@
   function laserStep(dt, t) {
     if (G.over) return;
     const sp = sightPath(), P = G.fast ? 2 : 1, goal = sp.goal && sp.goal.s;
+    diamondMelody(t, sp);
     // power-ups: the laser touching the rainbow orb or the shield icon (first 3 beams)
     const near = (x, y, r) => { for (let i = 0; i < Math.min(3, sp.pts.length - 1); i++) { const [a, b] = [sp.pts[i], sp.pts[i + 1]]; if (segDist(x, y, a[0], a[1], b[0], b[1]) < r) return true; } return false; };
     if (G.orb && near(G.orb.x, G.orb.y, ORB_R + 3)) { for (let q = 0; q < 6; q++) burst(G.orb.x, G.orb.y, RAINBOW[q], t, 6); G.orb = null; G.fast = true; }
@@ -776,6 +777,51 @@
       if (o.burn.p >= 1) { o.holes.push([o.burn.x, o.burn.y]); const bx = o.x + o.burn.x, by = o.y + o.burn.y; burst(bx, by, '#FFFFFF', t, 26); burst(bx, by, '#FFE14D', t, 18); o.holeFlash = t; o.burn = null;
         if (!T.muted) gHit(o, { banked: true }, t); } }
     for (const o of G.stacks) if (o.burn && o.burn.at < t - .2) o.burn = null;   // the laser moved off: it cools straight away
+  }
+  // DIAMOND MELODY (Phill, Dec 7): shapes lit by a diamond's rainbow play music. The first lit shape plays the LEAD melody, the second
+  // a HARMONY a diatonic third below it, the third an ARPEGGIO of the chord. All three are fixed parts written over the progression
+  // (Cmaj7 Am7 Fmaj7 G6, 2 bars each, 8th-note grid on the BPM clock), so any part can drop out and the others carry on in time.
+  // A role empties when its shape loses the light; the next newly lit shape takes the first empty role (ties: random).
+  const MEL_LEAD = [   // per chord: [8th step 0-15, midi, length in 8ths]
+    [[0, 76, 2], [2, 79, 2], [4, 83, 3], [7, 81, 1], [8, 79, 4], [12, 76, 2], [14, 74, 2]],
+    [[0, 72, 3], [3, 76, 1], [4, 79, 2], [6, 81, 2], [8, 79, 3], [11, 76, 1], [12, 72, 4]],
+    [[0, 77, 2], [2, 81, 2], [4, 84, 3], [7, 83, 1], [8, 81, 4], [12, 77, 2], [14, 76, 2]],
+    [[0, 74, 2], [2, 79, 2], [4, 83, 2], [6, 79, 2], [8, 76, 3], [11, 74, 1], [12, 71, 2], [14, 74, 2]]];
+  const CMAJ = [0, 2, 4, 5, 7, 9, 11], thirdBelow = (m) => { const pc = ((m % 12) + 12) % 12, i = CMAJ.indexOf(pc), j = i - 2, oct = Math.floor((m - pc) / 12); return j >= 0 ? oct * 12 + CMAJ[j] : (oct - 1) * 12 + CMAJ[j + 7]; };
+  let melVerbNode = null;
+  function melVerb() { if (melVerbNode && melVerbNode.context === ctx) return melVerbNode;
+    const len = Math.floor(ctx.sampleRate * 2.2), buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6) * .9; }
+    melVerbNode = ctx.createConvolver(); melVerbNode.buffer = buf; melVerbNode.connect(master); return melVerbNode; }
+  function melNote(kind, m, at, len) {   // lead: bright detuned saws + vibrato; harmony: softer saw/triangle; arp: short plucky square
+    if (!ctx || T.muted) return;
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), f = hz(m), end = at + len;
+    const lvl = kind === 'lead' ? .075 : kind === 'harm' ? .05 : .04, rel = kind === 'arp' ? .08 : .14;
+    lp.type = 'lowpass'; lp.Q.value = kind === 'arp' ? 4 : 1.5;
+    lp.frequency.setValueAtTime(kind === 'arp' ? 3200 : 1400, at); lp.frequency.linearRampToValueAtTime(kind === 'lead' ? 3400 : kind === 'harm' ? 2000 : 900, at + Math.min(.12, len));
+    out.gain.setValueAtTime(0, at); out.gain.linearRampToValueAtTime(lvl, at + (kind === 'arp' ? .004 : .02)); out.gain.setTargetAtTime(lvl * (kind === 'arp' ? .25 : .7), at + .03, kind === 'arp' ? .06 : .2);
+    out.gain.setTargetAtTime(0, end, rel / 3);
+    const oscs = kind === 'lead' ? [['sawtooth', -7], ['sawtooth', 7], ['triangle', 0]] : kind === 'harm' ? [['sawtooth', -4], ['triangle', 4]] : [['square', 0]];
+    const vib = ctx.createOscillator(), vg = ctx.createGain(); vib.frequency.value = 5.2; vg.gain.setValueAtTime(0, at); vg.gain.linearRampToValueAtTime(kind === 'arp' ? 0 : f * .006, at + Math.min(.35, len)); vib.connect(vg);
+    for (const [type, det] of oscs) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = det; vg.connect(o.frequency); o.connect(lp); o.start(at); o.stop(end + rel * 2); }
+    vib.start(at); vib.stop(end + rel * 2);
+    lp.connect(out); out.connect(master); out.connect(wet); wet.gain.value = kind === 'arp' ? .25 : .4; wet.connect(melVerb());
+  }
+  function diamondMelody(t, sp) {
+    const lit = new Set(sp.fan.map((f) => f.hit).filter((o) => clearable(o) && G.stacks.includes(o))), R = G.melRoles || (G.melRoles = { lead: null, harm: null, arp: null });
+    for (const k of ['lead', 'harm', 'arp']) if (R[k] && !lit.has(R[k])) R[k] = null;
+    const fresh = [...lit].filter((o) => o !== R.lead && o !== R.harm && o !== R.arp).sort(() => Math.random() - .5);
+    for (const k of ['lead', 'harm', 'arp']) if (!R[k] && fresh.length) R[k] = fresh.shift();
+    const stepDur = 30 / T.bpm, nowStep = Math.floor(Math.max(0, t - G.ct0) / stepDur);
+    if (G.melNext == null || G.melNext <= nowStep || G.melCt0 !== G.ct0) { G.melNext = nowStep + 1; G.melCt0 = G.ct0; }   // never play a backlog
+    while (G.ct0 + G.melNext * stepDur < t + .1) {
+      const at = G.ct0 + G.melNext * stepDur, st = G.melNext % 64, ci = st >> 4, k = st & 15;
+      for (const [s0, m, l] of MEL_LEAD[ci]) if (s0 === k) {
+        if (R.lead) melNote('lead', m - gBend(R.lead), at, l * stepDur * .92);
+        if (R.harm) melNote('harm', thirdBelow(m) - gBend(R.harm), at, l * stepDur * .92); }
+      if (R.arp) { const ch = GPROG[ci], tones = [...ch.iv, 12].map((iv) => 60 + ch.root + iv), seq = [0, 1, 2, 3, 4, 3, 2, 1], n = tones[seq[k % 8]]; melNote('arp', n - gBend(R.arp), at, stepDur * .8); }
+      G.melNext++;
+    }
   }
   function innerBeams(s) {   // light bouncing around inside a shape, from where it got in
     const walls = s.segs.concat([s.doorSeg]).map(([P, Q]) => [s.x + P[0], s.y + P[1], s.x + Q[0], s.y + Q[1]]), out = [];
