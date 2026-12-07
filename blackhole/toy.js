@@ -454,7 +454,7 @@
     G.stacks.push(gMake(x, y, n, shape, need, R)); return true;
   }
   function gStart() {
-    G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.clearLog = []; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; dronesStopAll(); lzPadOff(now()); $('gChord').textContent = GPROG[0].name;
+    G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.orb = null; G.fast = false; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.clearLog = []; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; dronesStopAll(); lzPadOff(now()); $('gChord').textContent = GPROG[0].name;
     T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true; $('toast').classList.remove('show');
     for (const yy of [.14, .3, .46]) gSpawn(yy * H);
     $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in the shapes. +5 for each one you clear. Don’t let one touch the cannon!');
@@ -611,7 +611,7 @@
       if (!o.solid && !o.bh && !o.bumper && o.doorSeg) doors.push([o.x + o.doorSeg[0][0], o.y + o.doorSeg[0][1], o.x + o.doorSeg[1][0], o.y + o.doorSeg[1][1], o]); }
     return { segs, doors }; }
   function traceShot(a, c, f, { segs, doors }, hole, rec) {
-    let px = c.x + Math.cos(a) * 40, py = c.y + Math.sin(a) * 40, wy = py, vx = Math.cos(a) * BALL_SPEED, vy = Math.sin(a) * BALL_SPEED, tt = 0, first = null;
+    let px = c.x + Math.cos(a) * 40, py = c.y + Math.sin(a) * 40, wy = py, vx = Math.cos(a) * ballSpeed(), vy = Math.sin(a) * ballSpeed(), tt = 0, first = null;
     const hr = hole ? hole.R * .85 : 0; if (rec) rec.pts.push([px, py]);
     for (let k = 0; k < (rec ? 4 : 9); k++) {   // the laser shows 3 bounces (Phill: fewer)
       const rx = vx, ry = vy - f, rs = Math.hypot(rx, ry), dx = rx / rs, dy = ry / rs;
@@ -653,6 +653,19 @@
     return out;
   }
   function solveShots(c, stacks, hole, f) { const sc = scanStart(c, stacks, hole, f); scanStep(sc, 1e9); return scanShots(sc, hole); }
+  // RAINBOW ORB (Phill, Dec 6): a small neon rainbow ball appears with the purple zone, a few seconds before the black hole.
+  // Hit it with a cannon ball and every ball flies super fast (ORB_SPEED x) until the black hole is cleared (or lost).
+  const ORB_R = 13, ORB_SPEED = 1.9, RAINBOW = ['#FF3B5C', '#FF9F1C', '#FFE14D', '#3DFF8F', '#3D9BFF', '#B65CFF'];
+  const ballSpeed = () => BALL_SPEED * (G.on && G.fast ? ORB_SPEED : 1);
+  function orbSpawn() { G.orb = { x: W * (.2 + Math.random() * .6), y: 70 + Math.random() * 60, t0: now() }; }
+  function drawOrb(t) {
+    const o = G.orb; if (!o) return; const pop = Math.min(1, (t - o.t0) / .35), r = ORB_R * (.6 + .4 * pop) * (1 + .06 * Math.sin(t * 9));
+    g.save(); g.globalCompositeOperation = 'lighter'; g.lineWidth = 3.5; g.lineCap = 'round';
+    for (let k = 0; k < 12; k++) { const a = t * 3 + k * Math.PI / 6, col = `hsl(${(k * 30 + t * 240) % 360},100%,62%)`;
+      g.strokeStyle = col; g.shadowColor = col; g.shadowBlur = 14; g.beginPath(); g.arc(o.x, o.y, r, a, a + Math.PI / 6 + .02); g.stroke(); }
+    g.shadowBlur = 0; const cg = g.createRadialGradient(o.x, o.y, 0, o.x, o.y, r * .8); cg.addColorStop(0, 'rgba(255,255,255,.95)'); cg.addColorStop(1, `hsla(${(t * 240) % 360},100%,65%,.15)`);
+    g.fillStyle = cg; g.beginPath(); g.arc(o.x, o.y, r * .8, 0, 7); g.fill(); g.restore();
+  }
   function leadAng(u) { const f = gFall(), v = BALL_SPEED, lam = -f * u[1] + Math.sqrt(f * f * u[1] * u[1] - f * f + v * v); return Math.atan2(lam * u[1] + f, lam * u[0]); }
   // SWEET SPOTS v3 (Phill's answers, Dec 6): each group = one round BLACK HOLE (no walls; balls that touch it are sucked in;
   // needs about 2x a normal shape) plus ordinary shapes around it. In the purple rail zone a guide marker shows where to start
@@ -702,6 +715,7 @@
   }
   function sweetStart(t) {   // phase 1: the zone appears on the rail
     const d = sweetDesign(); if (!d) { G.sweetNext = t + 3; return; }
+    orbSpawn();
     G.sweet = { phase: 'zone', t0: t, rx: d.cx, design: d, members: [], hole: null, held: 0, shots: [], onRail: false, lock: false, reveal: false, guide: null };
   }
   // the group's spot at the top has to be empty first (ordinary spawns already wait during the zone)
@@ -727,7 +741,7 @@
   }
   function sweetCheck(grp, t) { if (grp === G.sweet && grp.hole && grp.hole.cleared) sweetEnd(true, t); }
   function sweetEnd(won, t) {
-    const sw = G.sweet; if (!sw) return; G.sweet = null; G.sweetNext = t + 9 + Math.random() * 6;
+    const sw = G.sweet; if (!sw) return; G.sweet = null; G.sweetNext = t + 9 + Math.random() * 6; G.fast = false; G.orb = null;   // super fast lasts until the black hole is done
     if (won) { G.sweetsCleared++; gBoost(G_SWEET_BOOST); }
     for (const m of sw.members) m.group = null;   // leftovers carry on as ordinary shapes
   }
@@ -902,10 +916,11 @@
     // the cannon fires by itself
     fireAcc += dt * gFireRate();
     while (fireAcc >= 1) { fireAcc--; const sp = G.sweet && G.sweet.onRail ? 0 : (Math.random() - .5) * .03, ax = aim.x * Math.cos(sp) - aim.y * Math.sin(sp), ay = aim.x * Math.sin(sp) + aim.y * Math.cos(sp);
-      if (T.balls.length < 600) T.balls.push({ x: c.x + ax * 40, y: c.y + ay * 40, vx: ax * BALL_SPEED, vy: ay * BALL_SPEED, t0: t }); }
+      if (T.balls.length < 600) T.balls.push({ x: c.x + ax * 40, y: c.y + ay * 40, vx: ax * ballSpeed(), vy: ay * ballSpeed(), t0: t, fast: !!G.fast }); }
     // shapes cascade down; off the bottom = gone; touching the cannon = game over
     for (const st of G.stacks) st.y += fall;
     for (const b of T.balls) if (b.inside) b.y += fall;
+    if (G.orb) { G.orb.y += fall; if (G.orb.y - ORB_R > H) G.orb = null; }
     G.stacks = G.stacks.filter((st) => { if (st.y - st.R > H + 10) { for (const b of T.balls) if (b.inside === st) { b.inside = null; b.t0 = -1e9; } return false; } return true; });
     for (const st of G.stacks) {
       const hitC = inPoly(st, c.x, c.y) || st.verts.some((p, i) => { const q = st.verts[(i + 1) % st.verts.length]; const fake = { x: c.x, y: c.y, vx: 0, vy: 0 };
@@ -919,11 +934,13 @@
     const holdBack = G.sweet && (G.sweet.phase === 'zone' || G.sweet.members.some((m) => G.stacks.includes(m) && m.y - m.R < 150));
     if (!holdBack && G.stacks.length < gMaxOnScreen() && t > G.spawnNext) { if (gSpawn(-90)) G.spawnNext = t + 3.5 / (1 + .05 * G.cleared); }
     if (Math.floor(t * 4) !== G.hudTick) { G.hudTick = Math.floor(t * 4); gHud(); }
-    // balls: three small sub-steps so they can't skip through thin walls
+    // balls: small sub-steps so they can't skip through thin walls (more when they're super fast)
     for (let i = T.balls.length - 1; i >= 0; i--) {
-      const b = T.balls[i];
-      for (let k = 0; k < 3; k++) {
-        b.x += b.vx * dt / 3; b.y += b.vy * dt / 3;
+      const b = T.balls[i], sub = b.fast ? 6 : 3;
+      for (let k = 0; k < sub; k++) {
+        b.x += b.vx * dt / sub; b.y += b.vy * dt / sub;
+        if (G.orb && !b.inside && Math.hypot(b.x - G.orb.x, b.y - G.orb.y) < ORB_R + BALL_R) {   // hit the rainbow orb: super fast balls
+          for (let q = 0; q < 6; q++) burst(G.orb.x, G.orb.y, RAINBOW[q], t, 6); G.orb = null; G.fast = true; b.dead = true; break; }
         if (b.x < 4) { b.x = 4; b.vx = Math.abs(b.vx); b.banked = true; } else if (b.x > W - 4) { b.x = W - 4; b.vx = -Math.abs(b.vx); b.banked = true; }
         if (b.y < 4) { b.y = 4; b.vy = Math.abs(b.vy); b.banked = true; } else if (b.y > H - 4) { b.y = H - 4; b.vy = -Math.abs(b.vy); b.banked = true; }
         if (b.inside) {   // inside a shape: every wall hit plays a note. It can fall back out through the opening (Phill: more chances)
@@ -1032,13 +1049,13 @@
     g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'source-over';
     g.fillStyle = '#100122'; g.fillRect(0, 0, W, H);
     const vg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, 'rgba(74,14,109,.35)'); vg.addColorStop(1, 'rgba(16,1,34,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
-    if (G.on) { if (!G.over) drawZone(t); for (const s of G.stacks) (s.bh ? drawHole : s.bumper ? drawBumper : drawShape)(s, t); drawSweetSpot(t); } else for (const s of T.stacks) drawStack(s, t);
+    if (G.on) { if (!G.over) drawZone(t); for (const s of G.stacks) (s.bh ? drawHole : s.bumper ? drawBumper : drawShape)(s, t); drawSweetSpot(t); drawOrb(t); } else for (const s of T.stacks) drawStack(s, t);
     g.globalCompositeOperation = 'lighter';
     for (const b of T.balls) {
       if (b.inside) { const s = b.inside, act = G.on ? (t - (b.hitAt || -9) < .12 ? {} : null) : s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = G.on ? 9 : s.hold - (t - b.tin);
         const ma = meltAmt(s), mp = ma > 0 ? meltPt(s, b.x - s.x, b.y - s.y, t, ma) : [b.x, b.y];
         glowDot(mp[0], mp[1], act ? 6.5 : 4.5, act ? '#FFF4EA' : s.col, Math.min(1, left / .6) * (act ? 1 : .85)); }
-      else glowDot(b.x, b.y, 4, '#FDE8B9', Math.min(1, (BALL_LIFE - (t - b.t0)) / 1)); }
+      else glowDot(b.x, b.y, 4, b.fast ? RAINBOW[Math.floor(t * 8 + b.t0 * 13) % 6] : '#FDE8B9', Math.min(1, (BALL_LIFE - (t - b.t0)) / 1)); }
     for (const p of T.sparks) glowDot(p.x, p.y, 2.5, p.c, 1 - (t - p.t0) / .5);
     g.globalCompositeOperation = 'source-over';
     drawCannon(t);
