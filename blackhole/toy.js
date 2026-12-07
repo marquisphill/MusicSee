@@ -379,7 +379,7 @@
   // ======================================================================
   // GAME MODE (one level, designed by Claude): "Stack Fall"
   // Chord stacks are neon shapes with one opening at the bottom and a number: that many balls must get inside.
-  // A full stack is satisfied, plays a flourish and disappears. Shapes keep cascading down; any that touch the cannon end the game,
+  // A full stack is satisfied, plays a flourish and disappears. Shapes keep cascading down; any that reach the bottom of the screen end the game,
   // the rest fall off the bottom, and new ones keep coming. Every satisfied stack makes them fall faster.
   // The cannon fires by itself, slowly at first and faster with every ball you land. You only move (right thumb) and aim (left thumb).
   // ======================================================================
@@ -566,7 +566,7 @@
     T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true; $('toast').classList.remove('show');
     G.formNo = 0; G.lastForm = null; G.t0 = now();
     const top1 = gFormation(H * .5); gFormation(top1 - 70 - Math.min(46, W * .115));   // the first two are already on screen
-    $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in the shapes. +5 for each one you clear. Don’t let one touch the cannon!');
+    $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in the shapes. +5 for each one you clear. Don’t let one reach the bottom!');
   }
   function gExit() { gSoundOpen(false); dronesStopAll(); lzPadOff(now()); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
   function gOver(t) {
@@ -819,7 +819,7 @@
     if (G.shieldIcon) { G.shieldIcon.y += fall; if (G.shieldIcon.y - SHIELD_R > H) G.shieldIcon = null; return; }
     if (t < (G.shieldUntil || 0) || t < (G.shieldNext || 0)) return;
     const live = G.stacks.filter((s) => !s.solid && !s.bh), low = Math.max(0, ...live.map((s) => s.y + s.R)), floor = H - stripH();
-    const danger = (live.length >= 5 && low > H * .66) || (live.length >= 3 && low > floor - 70);   // a lot of shapes, and close to the cannon
+    const danger = (live.length >= 5 && low > H * .66) || (live.length >= 3 && low > H - 130);   // a lot of shapes, and one close to the bottom
     if (!danger) return;
     for (let k = 0; k < 12; k++) { const x = 30 + Math.random() * (W - 60), y = 90 + Math.random() * H * .3;
       if (G.stacks.every((o) => Math.hypot(o.x - x, o.y - y) > o.R + SHIELD_R + 12)) { G.shieldIcon = { x, y, t0: t }; return; } }
@@ -1133,12 +1133,10 @@
     if (G.orb) { G.orb.y += fall; if (G.orb.y - ORB_R > H) G.orb = null; }
     shieldStep(t, fall);
     G.stacks = G.stacks.filter((st) => { if (st.y - st.R > H + 10) { for (const b of T.balls) if (b.inside === st) { b.inside = null; b.t0 = -1e9; } return false; } return true; });
-    for (const st of G.stacks) {
-      const hitC = inPoly(st, c.x, c.y) || st.verts.some((p, i) => { const q = st.verts[(i + 1) % st.verts.length]; const fake = { x: c.x, y: c.y, vx: 0, vy: 0 };
-        const ex = q[0] - p[0], ey = q[1] - p[1], tt = clamp(((c.x - st.x - p[0]) * ex + (c.y - st.y - p[1]) * ey) / (ex * ex + ey * ey), 0, 1);
-        return Math.hypot(c.x - st.x - p[0] - ex * tt, c.y - st.y - p[1] - ey * tt) < CANNON_R; });
-      if (hitC && !(t < G.shieldUntil)) return gOver(t);   // shielded (purple shield power-up) = shapes can't hurt the cannon
-    }
+    // Phill: losing = a shape (one you can clear) touching the bottom of the screen. Touching the cannon is fine now.
+    // Bumpers, prisms, cluster pieces and the black hole never end the game; the purple shield stops the loss while it lasts.
+    for (const st of G.stacks) { if (st.solid || st.bh) continue;
+      if (st.y + Math.max(...st.verts.map((q) => q[1])) >= H - 1) { if (t < G.shieldUntil) continue; return gOver(t); } }
     // sweet spots: one group at a time, endless (each one designed on the fly)
     sweetStep(fall, t);
     // keep new shapes coming from the top (held back while a sweet-spot group is still sliding in, so nothing lands in its paths)
