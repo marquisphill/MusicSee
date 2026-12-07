@@ -788,14 +788,22 @@
       const u = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / d, v = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / d; if (u > 0 && u < 1 && v > 0 && v < 1) n++; }
     return n; }
   function lzPadOn(notes, t) {
-    if (lzPad && lzPad.key === notes.join()) { lzPad.out.gain.cancelScheduledValues(t); lzPad.out.gain.setTargetAtTime(.16 / Math.sqrt(notes.length), t, .01); return; }
+    if (lzPad && lzPad.key === notes.join()) { lzPad.out.gain.cancelScheduledValues(t); lzPad.out.gain.setTargetAtTime(.12 / Math.sqrt(notes.length), t, .01); return; }
     lzPadOff(t);
     const out = ctx.createGain(), trem = ctx.createGain(), lp = ctx.createBiquadFilter(), lfo = ctx.createOscillator(), lfoG = ctx.createGain(), lfoF = ctx.createGain();
-    lp.type = 'lowpass'; lp.frequency.value = 1100; lp.Q.value = 2; trem.gain.value = .5; lp.connect(trem); trem.connect(out); out.connect(master);
-    lfo.type = 'triangle'; lfo.frequency.value = T.bpm / 30; lfoG.gain.value = .5; lfoF.gain.value = 800; lfo.connect(lfoG); lfoG.connect(trem.gain); lfo.connect(lfoF); lfoF.connect(lp.frequency); lfo.start(t);
-    out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(.16 / Math.sqrt(notes.length), t, .01);
-    const oscs = notes.flatMap((m) => [-7, 7].map((dt) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); return o; }));
+    lp.type = 'lowpass'; lp.frequency.value = 3200; lp.Q.value = .8; trem.gain.value = .5; lp.connect(trem); trem.connect(out); out.connect(master);
+    const verb = lzVerb(), wet = ctx.createGain(); wet.gain.value = .22; out.connect(wet); wet.connect(verb); verb.connect(master);   // Phill: saw synth with a little reverb
+    lfo.type = 'triangle'; lfo.frequency.value = T.bpm / 30; lfoG.gain.value = .5; lfoF.gain.value = 1800; lfo.connect(lfoG); lfoG.connect(trem.gain); lfo.connect(lfoF); lfoF.connect(lp.frequency); lfo.start(t);
+    out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(.12 / Math.sqrt(notes.length), t, .01);
+    const oscs = notes.flatMap((m) => [-12, 0, 12].map((dt) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); return o; }));
     lzPad = { key: notes.join(), out, oscs: [...oscs, lfo] };
+  }
+  let lzVerbNode = null;
+  function lzVerb() {   // one small shared reverb (1.6 s decaying noise impulse)
+    if (lzVerbNode && lzVerbNode.context === ctx) return lzVerbNode;
+    const len = Math.floor(ctx.sampleRate * 1.6), buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+    lzVerbNode = ctx.createConvolver(); lzVerbNode.buffer = buf; return lzVerbNode;
   }
   const inView = (a, b) => !((a[0] < 0 && b[0] < 0) || (a[0] > W && b[0] > W) || (a[1] < 0 && b[1] < 0) || (a[1] > H && b[1] > H));
   function lzBlip(notes, t) {   // always a pad (Phill), never the player's ball sound: a quick, short-decay pluck of the pad synth
@@ -810,9 +818,11 @@
     const shapes = []; for (let i = touched.length - 1; i >= 0 && shapes.length < 2; i--) if (!shapes.includes(touched[i])) shapes.push(touched[i]);
     // Phill: one note per beam in view, climbing the chord; past its top, start again from the root an octave up
     const beams = pts.filter((p, i) => i < pts.length - 1 && inView(p, pts[i + 1])).length || 1;
-    const base = shapes.length >= 2 ? [...new Set([...shapes[0].notes, ...shapes[1].notes])].sort((a, b) => a - b) : shapes.length ? [...shapes[0].notes].sort((a, b) => a - b) : gVoice(GPROG[Math.max(0, G.chord)], 1);
+    // Phill's stab rules: nothing unless the laser bounces off a shape; a stab only with more than two beams
+    if (!shapes.length) { lzCross = n; lzPadOff(t); return; }
+    const base = shapes.length >= 2 ? [...new Set([...shapes[0].notes, ...shapes[1].notes])].sort((a, b) => a - b) : [...shapes[0].notes].sort((a, b) => a - b);
     const notes = []; for (let i = 0; i < beams; i++) notes.push(base[i % base.length] + 12 * Math.floor(i / base.length));
-    if (n > lzCross && t - lzBlipAt > .07) { lzBlipAt = t; lzBlip(notes, t); }   // a new crossing: quick short pad chord
+    if (n > lzCross && beams > 2 && t - lzBlipAt > .07) { lzBlipAt = t; lzBlip(notes, t); }   // a new crossing: quick short pad chord
     lzCross = n;
     if (n > 0 && shapes.length >= 2) lzPadOn(notes, t); else lzPadOff(t);
   }
