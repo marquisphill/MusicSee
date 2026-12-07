@@ -342,7 +342,7 @@
   }
   function gSoundOpen(on) {
     if (on && (!G.on || G.over)) return;
-    if (on) { dronesStopAll(); G.paused = true; G.pauseAt = performance.now(); renderGSounds(); syncSus(); }
+    if (on) { dronesStopAll(); lzPadOff(now()); G.paused = true; G.pauseAt = performance.now(); renderGSounds(); syncSus(); }
     else if (G.paused) { G.paused = false; const pd = (performance.now() - G.pauseAt) / 1000; G.t0 += pd; G.boostUntil += pd; G.sweetNext += pd; }
     $('gsound').hidden = !on;
   }
@@ -454,14 +454,14 @@
     G.stacks.push(gMake(x, y, n, shape, need, R)); return true;
   }
   function gStart() {
-    G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.clearLog = []; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; dronesStopAll(); $('gChord').textContent = GPROG[0].name;
+    G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.clearLog = []; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; dronesStopAll(); lzPadOff(now()); $('gChord').textContent = GPROG[0].name;
     T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true; $('toast').classList.remove('show');
     for (const yy of [.14, .3, .46]) gSpawn(yy * H);
     $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in the shapes. +5 for each one you clear. Don’t let one touch the cannon!');
   }
-  function gExit() { gSoundOpen(false); dronesStopAll(); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
+  function gExit() { gSoundOpen(false); dronesStopAll(); lzPadOff(now()); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
   function gOver(t) {
-    dronesStopAll();
+    dronesStopAll(); lzPadOff(now());
     G.over = true; G.sweet = null; const secs = Math.round(t - G.t0), sc = Math.round(G.score), best = sc > G.best; if (best) { G.best = sc; try { localStorage.setItem('bhd.toy.best2', G.best); } catch (e) {} }
     $('goBody').textContent = `Score ${sc}. You cleared ${G.cleared} stack${G.cleared === 1 ? '' : 's'}${G.sweetsCleared ? ` and ${G.sweetsCleared} sweet spot${G.sweetsCleared === 1 ? '' : 's'}` : ''} in ${secs}s.`;
     $('goSmall').textContent = best ? 'New best!' : `Best: ${G.best}`; $('gameover').hidden = false;
@@ -529,7 +529,7 @@
   function bankShots(c, targets, surf, all) {
     const shots = [], top = 24, floor = H - stripH() - 10;
     const block = all.flatMap((o) => absSegs(o, BALL_R + 1));
-    const surfaces = [{ a: [4, top], b: [4, floor], n: [1, 0], o: null }, { a: [W - 4, top], b: [W - 4, floor], n: [-1, 0], o: null }];
+    const surfaces = [{ a: [4, top], b: [4, floor], n: [1, 0], o: null }, { a: [W - 4, top], b: [W - 4, floor], n: [-1, 0], o: null }, { a: [4, 4], b: [W - 4, 4], n: [0, 1], o: null }];
     for (const o of surf) for (const sg of absSegs(o, BALL_R)) { const L = Math.hypot(sg[2] - sg[0], sg[3] - sg[1]); if (L < 26) continue;
       const k = 8 / L; surfaces.push({ a: [sg[0] + (sg[2] - sg[0]) * k, sg[1] + (sg[3] - sg[1]) * k], b: [sg[2] - (sg[2] - sg[0]) * k, sg[3] - (sg[3] - sg[1]) * k], n: [sg[4], sg[5]], o }); }
     for (const T of targets) {
@@ -548,6 +548,18 @@
         if (sf.o && rayHit(c.x, c.y, ux, uy, absSegs(sf.o, BALL_R).filter((sg) => !nearS(sg)), h.t - 1)) continue;
         if (rayHit(S[0], S[1], rx, ry, block.filter((sg) => !nearS(sg)), T.bh ? rl - T.R * .8 : rl - 2)) continue;                 // leg 2 clear (through the opening)
         shots.push({ T, S, u: [ux, uy], r: [rx, ry], D, wall: !sf.o, surf: sf.o });
+      }
+      // two bounces off the screen edges (side wall then ceiling, or ceiling then side wall): the tricky ones
+      const edges = surfaces.filter((sf) => !sf.o), mir = (P, sf) => { const d = (P[0] - sf.a[0]) * sf.n[0] + (P[1] - sf.a[1]) * sf.n[1]; return [P[0] - 2 * d * sf.n[0], P[1] - 2 * d * sf.n[1]]; };
+      for (const A of edges) for (const B of edges) { if (A === B || (A.n[1] === 0 && B.n[1] === 0)) continue;
+        const D1 = mir(D, B), D2 = mir(D1, A); let ux = D2[0] - c.x, uy = D2[1] - c.y; const ul = Math.hypot(ux, uy); ux /= ul; uy /= ul; if (uy > -.12) continue;
+        const h1 = raySeg(c.x, c.y, ux, uy, [A.a[0], A.a[1], A.b[0], A.b[1]]); if (!h1) continue; const S = [c.x + ux * h1.t, c.y + uy * h1.t];
+        let vx = D1[0] - S[0], vy = D1[1] - S[1]; const vl = Math.hypot(vx, vy); vx /= vl; vy /= vl;
+        const h2 = raySeg(S[0], S[1], vx, vy, [B.a[0], B.a[1], B.b[0], B.b[1]]); if (!h2) continue; const S2 = [S[0] + vx * h2.t, S[1] + vy * h2.t];
+        let rx = D[0] - S2[0], ry = D[1] - S2[1]; const rl = Math.hypot(rx, ry); rx /= rl; ry /= rl;
+        if (!T.bh && rx * nOut[0] + ry * nOut[1] > -.4) continue;
+        if (rayHit(c.x, c.y, ux, uy, block, h1.t - 1) || rayHit(S[0], S[1], vx, vy, block, h2.t - 1) || rayHit(S2[0], S2[1], rx, ry, block, T.bh ? rl - T.R * .8 : rl - 2)) continue;
+        shots.push({ T, S, S2, u: [ux, uy], r: [rx, ry], D, wall: true, surf: null, two: true });
       }
     }
     // keep it readable: at most 2 per target, and no two circles on top of each other
@@ -578,11 +590,11 @@
     return st;
   }
   // THE CLUSTER (Phill, Dec 6): the black hole sits inside a ring of solid shapes with only ONE way through (the gap).
-  // The gap faces sideways or a little down, so it takes a bank shot off a wall or the cluster to get in.
+  // The gap faces up or up-sideways (Phill: harder), so the only way in is a tricky bank off the ceiling.
   const CL_R = 30, CL_GAP = 52;
   function clusterRing(hx, hy) {
     const rr = BH_R + CL_R + 8, ga = CL_GAP / rr + .55, side = Math.random() < .5;
-    const dip = .35 + Math.random() * .8, gapA = side ? dip : Math.PI - dip;   // 20°-66° below sideways
+    const up = .45 + Math.random() * (Math.PI / 2 - .45), gapA = side ? -up : -Math.PI + up;   // Phill: gap on the top or upper sides (26°-90° up)
     const m = Math.ceil((2 * Math.PI - ga) * rr / 36) + 1, step = (2 * Math.PI - ga) / (m - 1), pieces = [];
     for (let k = 0; k < m; k++) { const a = gapA + ga / 2 + k * step, nn = [4, 5, 6][Math.floor(Math.random() * 3)], rot = Math.random() * 2 * Math.PI, v = [];
       for (let q = 0; q < nn; q++) { const b = rot + 2 * Math.PI * q / nn; v.push([Math.cos(b) * CL_R, Math.sin(b) * CL_R]); }
@@ -592,13 +604,9 @@
   function sweetDesign() {
     const cy = H - 46, t0 = performance.now(), reach = BH_R + 2 * CL_R + 10;
     for (let attempt = 0; attempt < 4000 && performance.now() - t0 < 120; attempt++) {
-      const hole = { x: reach + 4 + Math.random() * (W - 2 * reach - 8), y: HOLE_Y + reach - BH_R, R: BH_R, bh: true, segs: [], dc: [0, 0], doorN: [0, 1] };
+      const hole = { x: reach + 4 + Math.random() * (W - 2 * reach - 8), y: HOLE_Y + reach - BH_R + 40, R: BH_R, bh: true, segs: [], dc: [0, 0], doorN: [0, 1] };
       const ring = clusterRing(hole.x, hole.y), shapes = ring.pieces;
-      // put the zone where a side-wall bank threads the gap: out from the hole through the gap to the wall, mirror, down to the rail
-      const a = ring.gapA + (Math.random() - .5) * ring.ga * .3, ca = Math.cos(a), sa = Math.sin(a), wx = ca > 0 ? W - 4 : 4;
-      const Sy = hole.y + (wx - hole.x) * sa / ca; if (Sy < 60 || Sy > cy - 140) continue;
-      const cx = wx - ((cy - Sy) / sa) * ca; if (cx < Math.max(RAIL_PAD, W * .1) || cx > Math.min(W - RAIL_PAD, W * .9)) continue;
-      const c = { x: cx, y: cy };
+      const cx = W * (.12 + Math.random() * .76), c = { x: cx, y: cy };
       // one way through: from the hole outward, only directions inside the gap get out
       const segs = shapes.flatMap((o) => absSegs(o, BALL_R + 1)); let out = 0, leak = false;
       for (let k = 0; k < 240; k++) { const a = 2 * Math.PI * k / 240; if (rayHit(hole.x, hole.y, Math.cos(a), Math.sin(a), segs, reach + 20)) continue;
@@ -637,7 +645,7 @@
     if (!sw.hole.cleared && !G.stacks.includes(sw.hole)) return sweetEnd(false, t);   // the black hole fell off: the chance is gone
     if (sw.onRail && G.stacks.includes(sw.hole)) {
       if (!sw.solveAt || t - sw.solveAt > .05) { sw.solveAt = t; const surf = sw.members.filter((s) => !s.bh && G.stacks.includes(s));
-        sw.shots = bankShots(cannon(), [sw.hole], surf, G.stacks).filter((s) => s.S[1] > 40 && s.D[1] > 80); }   // the hole must be clear of the top bar
+        sw.shots = bankShots(cannon(), [sw.hole], surf, G.stacks).filter((s) => s.D[1] > 80); }   // the hole must be clear of the top bar
       sw.reveal = sw.shots.length > 0; sw.guide = null;   // Phill: locked in = the targets show
     } else { sw.shots = []; sw.guide = null; sw.reveal = false; sw.lock = false; }
   }
@@ -676,9 +684,9 @@
   }
   function drawSweetSpot(t) {
     const sw = G.on && !G.over && G.sweet; if (!sw || !sw.reveal || !sw.shots.length) return;
-    sw.shots.forEach((s, i) => { const locked = sw.lock && Math.abs(leadAng(s.u) - aimAng) < 1e-6, col = locked ? '#FDC626' : '#AC4FFB', r = 13 + 3 * Math.sin(t * 8 + i);
-      g.shadowColor = col; g.shadowBlur = 16; g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); g.arc(s.S[0], s.S[1], r, 0, 7); g.stroke();
-      g.lineWidth = 1.5; g.beginPath(); g.arc(s.S[0], s.S[1], r + 7, 0, 7); g.stroke(); g.shadowBlur = 0; });
+    sw.shots.forEach((s, i) => { const locked = sw.lock && Math.abs(leadAng(s.u) - aimAng) < 1e-6, col = locked ? '#FDC626' : '#AC4FFB', r = 13 + 3 * Math.sin(t * 8 + i), sy = Math.max(s.S[1], 52);   // ceiling hits sit under the score bar
+      g.shadowColor = col; g.shadowBlur = 16; g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); g.arc(s.S[0], sy, r, 0, 7); g.stroke();
+      g.lineWidth = 1.5; g.beginPath(); g.arc(s.S[0], sy, r + 7, 0, 7); g.stroke(); g.shadowBlur = 0; });
   }
   function drawHole(s, t) {
     const fl = Math.max(0, 1 - (t - s.flash) / .25), left = s.need - s.got;
@@ -720,6 +728,37 @@
     d.out.gain.cancelScheduledValues(t); d.out.gain.setValueAtTime(d.out.gain.value, t); d.out.gain.linearRampToValueAtTime(0, t + .35);
     for (const pair of d.oscs) for (const o of pair) o.stop(t + .4);
   }
+  // ---------- laser crossings (Phill, Dec 6) ----------
+  // When the laser's bounces cross over each other: a quick, short chord of the last shape the laser touched (the current chord if none).
+  // While it crosses AND touches two shapes: a pad of both shapes' chord tones together, gated by a fast triangle tremolo + low-pass
+  // (8th notes on the BPM clock) so it goes woof-woof. It's only on while the beams cross: a flick through gives a blip, holding gives the pulse.
+  let lzCross = 0, lzBlipAt = 0, lzPad = null;
+  function laserCrossings(pts) { let n = 0;
+    for (let i = 0; i < pts.length - 1; i++) for (let j = i + 2; j < pts.length - 1; j++) { const [ax, ay] = pts[i], [bx, by] = pts[i + 1], [cx, cy] = pts[j], [dx, dy] = pts[j + 1];
+      const d = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx); if (Math.abs(d) < 1e-9) continue;
+      const u = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / d, v = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / d; if (u > 0 && u < 1 && v > 0 && v < 1) n++; }
+    return n; }
+  function lzPadOn(notes, t) {
+    if (lzPad && lzPad.key === notes.join()) { lzPad.out.gain.cancelScheduledValues(t); lzPad.out.gain.setTargetAtTime(.16 / Math.sqrt(notes.length), t, .01); return; }
+    lzPadOff(t);
+    const out = ctx.createGain(), trem = ctx.createGain(), lp = ctx.createBiquadFilter(), lfo = ctx.createOscillator(), lfoG = ctx.createGain(), lfoF = ctx.createGain();
+    lp.type = 'lowpass'; lp.frequency.value = 1100; lp.Q.value = 2; trem.gain.value = .5; lp.connect(trem); trem.connect(out); out.connect(master);
+    lfo.type = 'triangle'; lfo.frequency.value = T.bpm / 30; lfoG.gain.value = .5; lfoF.gain.value = 800; lfo.connect(lfoG); lfoG.connect(trem.gain); lfo.connect(lfoF); lfoF.connect(lp.frequency); lfo.start(t);
+    out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(.16 / Math.sqrt(notes.length), t, .01);
+    const oscs = notes.flatMap((m) => [-7, 7].map((dt) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); return o; }));
+    lzPad = { key: notes.join(), out, oscs: [...oscs, lfo] };
+  }
+  function lzPadOff(t) { const p = lzPad; if (!p) return; lzPad = null; p.out.gain.cancelScheduledValues(t); p.out.gain.setTargetAtTime(0, t, .03); for (const o of p.oscs) o.stop(t + .3); }
+  function laserMusic(t) {
+    if (!ctx || T.muted || G.over || G.paused) { lzPadOff(t); lzCross = 0; return; }
+    const { pts, touched } = sightPath(), n = laserCrossings(pts);
+    const shapes = []; for (let i = touched.length - 1; i >= 0 && shapes.length < 2; i--) if (!shapes.includes(touched[i])) shapes.push(touched[i]);
+    if (n > lzCross && t - lzBlipAt > .07) { lzBlipAt = t;   // a new crossing: quick short chord
+      const notes = shapes.length ? shapes[0].notes : gVoice(GPROG[Math.max(0, G.chord)], 1), snd = shapes.length ? shapes[0].sound : G.sound;
+      relMul = .25; notes.forEach((m, i) => voice(snd, m, t + .005 + i * .012, .09)); relMul = 1; }
+    lzCross = n;
+    if (n > 0 && shapes.length >= 2) lzPadOn([...new Set([...shapes[0].notes, ...shapes[1].notes])].sort((a, b) => a - b), t); else lzPadOff(t);
+  }
   const droned = new Set();
   function dronesStopAll() { for (const s of droned) droneStop(s); droned.clear(); }
   function gZone(dt, t) {
@@ -743,7 +782,7 @@
   }
   function gUpdate(dt, t) {
     schedule(); if (G.over) { sparksStep(dt, t); return; }
-    gHarmony(t); gZone(dt, t); gMelt(dt);
+    gHarmony(t); gZone(dt, t); gMelt(dt); laserMusic(t);
     const c = cannon(), fall = gFall() * dt;
     // the cannon fires by itself
     fireAcc += dt * gFireRate();
@@ -921,7 +960,7 @@
   function sightSegments() {
     const walls = [[0, 4, W, 4], [4, 0, 4, H], [W - 4, 0, W - 4, H]], goals = [];   // where a ball's centre actually turns (radius 4)
     if (G.on) for (const st of G.stacks) {
-      for (const [P, Q] of st.segs) walls.push([st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]]);
+      for (const [P, Q] of st.segs) walls.push([st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1], st]);
       if (st.bh) { const r = st.R * .8; goals.push({ seg: [st.x - r, st.y, st.x + r, st.y], s: st }, { seg: [st.x, st.y - r, st.x, st.y + r], s: st }); continue; }
       if (st.bumper || st.solid) continue; const ds = st.doorSeg; goals.push({ seg: [st.x + ds[0][0], st.y + ds[0][1], st.x + ds[1][0], st.y + ds[1][1]], s: st });
     } else for (const st of T.stacks) {
@@ -943,17 +982,18 @@
   function sightPath() {
     const c = cannon(), { walls, goals } = sightSegments(); let px = c.x + aim.x * 40, py = c.y + aim.y * 40, dx = aim.x, dy = aim.y, left = Math.hypot(W, H) * 2.2;
     if (G.on) { dy -= gFall() / BALL_SPEED; const l = Math.hypot(dx, dy); dx /= l; dy /= l; }   // in the game the laser shows the path relative to the falling shapes, which is where balls really land
-    const pts = [[px, py]]; let goal = null;
+    const pts = [[px, py]], touched = []; let goal = null;
     for (let k = 0; k < 5 && left > 0; k++) {
       let best = null, isGoal = null;
-      for (const w of walls) { const h = raySeg(px, py, dx, dy, w); if (h && (!best || h.t < best.t)) { best = h; isGoal = null; } }
+      for (const w of walls) { const h = raySeg(px, py, dx, dy, w); if (h && (!best || h.t < best.t)) { best = h; best.owner = w[4]; isGoal = null; } }
       for (const gl of goals) { const h = raySeg(px, py, dx, dy, gl.seg); if (h && (!best || h.t < best.t)) { best = h; isGoal = gl; } }
       if (!best || best.t > left) { pts.push([px + dx * left, py + dy * left]); break; }
       px += dx * best.t; py += dy * best.t; left -= best.t; pts.push([px, py]);
       if (isGoal) { goal = isGoal; break; }
+      if (best.owner && best.owner.notes) touched.push(best.owner);
       const L = Math.hypot(best.ex, best.ey), nx = -best.ey / L, ny = best.ex / L, dn = dx * nx + dy * ny; dx -= 2 * dn * nx; dy -= 2 * dn * ny;   // bounce
     }
-    return { pts, goal };
+    return { pts, goal, touched };
   }
   function drawSight(t) {
     if (G.over) return; const { pts, goal } = sightPath(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
