@@ -423,7 +423,8 @@
   const GPROG = [{ name: 'Cmaj7', root: 0, iv: [0, 4, 7, 11] }, { name: 'Am7', root: 9, iv: [0, 3, 7, 10] }, { name: 'Fmaj7', root: 5, iv: [0, 4, 7, 11] }, { name: 'G6', root: 7, iv: [0, 4, 7, 9] }];
   const GROLES = [{ name: 'low', base: 48, pick: [0, 2] }, { name: 'mid', base: 60, pick: [0, 1, 2, 3] }, { name: 'high', base: 72, pick: [0, 1, 2, 3] }];
   const gChordDur = () => 8 * 60 / T.bpm;
-  const gChordIdx = (t) => Math.floor(Math.max(0, t - G.ct0) / gChordDur()) % GPROG.length;
+  const holeUp = () => !!(G.sweet && G.sweet.hole && !G.sweet.hole.cleared && G.stacks.includes(G.sweet.hole));
+  const gChordIdx = (t) => holeUp() ? GPROG.length - 1 : Math.floor(Math.max(0, t - G.ct0) / gChordDur()) % GPROG.length;   // Phill: a black hole = the last chord
   function gVoice(ch, role) {   // the chord's tones (by role) placed upward from the role's base octave
     const r = GROLES[role], lo = r.base + ((ch.root - r.base % 12 + 12) % 12) - (ch.root >= 7 ? 12 : 0);
     return r.pick.map((k) => lo + ch.iv[k]).sort((a, b) => a - b);
@@ -510,6 +511,13 @@
     const out = ctx.createGain(), wet = ctx.createGain(); out.connect(master); out.connect(wet); wet.gain.value = .55; wet.connect(bhVerb()); bhVerb().connect(master);
     out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.16, t + .006); out.gain.exponentialRampToValueAtTime(.0005, t + 1.4);
     for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .35], [3.01, 'sine', .12]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(t); o.stop(t + 1.5); }
+  }
+  function bhResolve(t) {   // the melody's ending: lands on the home chord's root with its 3rd, ringing out in the reverb
+    const ch = GPROG[0], root = 72 + ch.root;
+    [[root + 4, 0], [root, .16], [root + 12, .32]].forEach(([m, d]) => {
+      const out = ctx.createGain(), wet = ctx.createGain(); out.connect(master); out.connect(wet); wet.gain.value = .6; wet.connect(bhVerb()); bhVerb().connect(master);
+      const w = t + d; out.gain.setValueAtTime(0, w); out.gain.linearRampToValueAtTime(.17, w + .006); out.gain.exponentialRampToValueAtTime(.0005, w + 2.2);
+      for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .35], [3.01, 'sine', .12]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(w); o.stop(w + 2.3); } });
   }
   let bhVerbNode = null;
   function bhVerb() {   // a longer, softer reverb than the beams': 3.4 s tail
@@ -610,10 +618,10 @@
     for (const o of stacks) { if (o === hole) continue; segs.push(...absSegs(o, BALL_R));
       if (!o.solid && !o.bh && !o.bumper && o.doorSeg) doors.push([o.x + o.doorSeg[0][0], o.y + o.doorSeg[0][1], o.x + o.doorSeg[1][0], o.y + o.doorSeg[1][1], o]); }
     return { segs, doors }; }
-  function traceShot(a, c, f, { segs, doors }, hole, rec) {
+  function traceShot(a, c, f, { segs, doors }, hole, rec, maxB) {   // maxB: bounces allowed before it's gone (rainbow balls: 2)
     let px = c.x + Math.cos(a) * 40, py = c.y + Math.sin(a) * 40, wy = py, vx = Math.cos(a) * ballSpeed(), vy = Math.sin(a) * ballSpeed(), tt = 0, first = null;
     const hr = hole ? hole.R * .85 : 0; if (rec) rec.pts.push([px, py]);
-    for (let k = 0; k < (rec ? 4 : 9); k++) {   // the laser shows 3 bounces (Phill: fewer)
+    for (let k = 0; k < (rec ? (G.fast ? 3 : 4) : 9); k++) {   // the laser shows 3 bounces (Phill: fewer)
       const rx = vx, ry = vy - f, rs = Math.hypot(rx, ry), dx = rx / rs, dy = ry / rs;
       let best = Infinity, kind = null, seg = null;
       for (const sg of segs) { const h = raySeg(px, py, dx, dy, sg); if (h && h.t / rs < best) { best = h.t / rs; kind = 'seg'; seg = sg; } }
@@ -631,6 +639,7 @@
       if (kind === 'door') { if (rec) rec.goal = { s: door }; return null; }
       if (rec && kind === 'seg' && seg[6] && seg[6].notes) rec.touched.push(seg[6]);
       if (!first) first = [px, wy];
+      if (maxB != null && k + 1 > maxB) return null;
       if (kind === 'side') vx = -vx; else if (kind === 'top') vy = -vy;
       else { const nx = seg[4], ny = seg[5], vn = vx * nx + vy * ny; if (vn < 0) { vx -= 2 * vn * nx; vy -= 2 * vn * ny; } px += nx * .5; py += ny * .5; wy += ny * .5; }
     }
@@ -638,9 +647,9 @@
   }
   // every aim that lands in the hole, grouped into runs; each run's middle is a target. The scan can run a slice per frame (phones).
   const SCAN_STEP = .0025;
-  function scanStart(c, stacks, hole, f) { return { a: AIM_MIN, c: { x: c.x, y: c.y }, f, world: traceWorld(stacks, hole), hole: { x: hole.x, y: hole.y, R: hole.R }, runs: [], cur: null }; }
+  function scanStart(c, stacks, hole, f, maxB) { return { maxB, a: AIM_MIN, c: { x: c.x, y: c.y }, f, world: traceWorld(stacks, hole), hole: { x: hole.x, y: hole.y, R: hole.R }, runs: [], cur: null }; }
   function scanStep(sc, n) {   // true when the whole range is done
-    for (let k = 0; k < n && sc.a <= AIM_MAX + 1e-9; k++, sc.a += SCAN_STEP) { const S = traceShot(sc.a, sc.c, sc.f, sc.world, sc.hole);
+    for (let k = 0; k < n && sc.a <= AIM_MAX + 1e-9; k++, sc.a += SCAN_STEP) { const S = traceShot(sc.a, sc.c, sc.f, sc.world, sc.hole, null, sc.maxB);
       if (S) { if (!sc.cur) { sc.cur = { a0: sc.a, list: [] }; sc.runs.push(sc.cur); } sc.cur.a1 = sc.a; sc.cur.list.push({ a: sc.a, S }); } else sc.cur = null; }
     return sc.a > AIM_MAX + 1e-9;
   }
@@ -652,12 +661,19 @@
       out.push({ aim: mid.a, S: mid.S, width: r.a1 - r.a0, T: hole }); }
     return out;
   }
-  function solveShots(c, stacks, hole, f) { const sc = scanStart(c, stacks, hole, f); scanStep(sc, 1e9); return scanShots(sc, hole); }
+  function solveShots(c, stacks, hole, f, maxB) { const sc = scanStart(c, stacks, hole, f, maxB); scanStep(sc, 1e9); return scanShots(sc, hole); }
   // RAINBOW ORB (Phill, Dec 6): a small neon rainbow ball appears with the purple zone, a few seconds before the black hole.
   // Hit it with a cannon ball and every ball flies super fast (ORB_SPEED x) until the black hole is cleared (or lost).
   const ORB_R = 13, ORB_SPEED = 1.9, RAINBOW = ['#FF3B5C', '#FF9F1C', '#FFE14D', '#3DFF8F', '#3D9BFF', '#B65CFF'];
+  function fastBounce(b, t) {   // Phill: a rainbow ball gets two bounces off walls or shapes; the third one ends it
+    if (!b.fast) return false; b.bounces = (b.bounces || 0) + 1; if (b.bounces <= 2) return false;
+    burst(b.x, b.y, RAINBOW[b.bounces % 6], t, 5); b.dead = true; return true; }
   const ballSpeed = () => BALL_SPEED * (G.on && G.fast ? ORB_SPEED : 1);
-  function orbSpawn() { G.orb = { x: W * (.2 + Math.random() * .6), y: 70 + Math.random() * 60, t0: now() }; }
+  const ORB_LEAD = 2.5;   // at least this many seconds from the orb to the black hole (then the next chord change)
+  function orbSpawn(d) {   // beside the cluster's footprint, so the hole doesn't land on it
+    const reach = BH_R + 2 * CL_R + 10 + ORB_R + 12, hx = d ? d.hole.x : W / 2, left = hx - reach > W - hx - reach;
+    const lo = left ? 24 : Math.min(W - 24, hx + reach), hi = left ? Math.max(24, hx - reach) : W - 24;
+    G.orb = { x: lo + Math.random() * Math.max(0, hi - lo), y: 80 + Math.random() * 60, t0: now() }; }
   function drawOrb(t) {
     const o = G.orb; if (!o) return; const pop = Math.min(1, (t - o.t0) / .35), r = ORB_R * (.6 + .4 * pop) * (1 + .06 * Math.sin(t * 9));
     g.save(); g.globalCompositeOperation = 'lighter'; g.lineWidth = 3.5; g.lineCap = 'round';
@@ -708,14 +724,13 @@
       const open = (dy) => { const sg = shapes.flatMap((o) => absSegs(Object.assign({}, o, { y: o.y + dy }), BALL_R + 1)); let n0 = 0, n1 = 0;
         for (let x = RAIL_PAD; x <= W - RAIL_PAD; x += 12) { n0++; const dx = hole.x - x, dyy = hole.y + dy - cy, L = Math.hypot(dx, dyy); if (!rayHit(x, cy, dx / L, dyy / L, sg, L - BH_R * .5)) n1++; } return n1 / n0; };
       if (open(0) > .12 || open(130) > .12 || open(260) > .12) continue;
-      if (!solveShots(c, shapes, hole, gFall()).length) continue;   // the real flight (with the fall) has to get in too
+      if (!solveShots(c, shapes, hole, gFall() / ORB_SPEED * 1.0, 2).length) continue;   // a real line in with at most 2 bounces (rainbow balls get 2)
       return { cx, hole, shapes };
     }
     return null;
   }
   function sweetStart(t) {   // phase 1: the zone appears on the rail
     const d = sweetDesign(); if (!d) { G.sweetNext = t + 3; return; }
-    orbSpawn();
     G.sweet = { phase: 'zone', t0: t, rx: d.cx, design: d, members: [], hole: null, held: 0, shots: [], onRail: false, lock: false, reveal: false, guide: null };
   }
   // the group's spot at the top has to be empty first (ordinary spawns already wait during the zone)
@@ -732,7 +747,12 @@
     if (!sw) { if (t > G.sweetNext && G.cleared >= 2) sweetStart(t); return; }
     sw.onRail = Math.abs(cannon().x - sw.rx) < SW_TOL;
     sw.held = sw.onRail ? sw.held + fall / Math.max(1e-6, gFall()) : 0;
-    if (sw.phase === 'zone') { const age = t - sw.t0; if (((sw.onRail && age >= ZONE_LEAD) || age >= ZONE_FORCE) && sweetRoom(sw)) sweetSpawn(sw, t); return; }
+    if (sw.phase === 'zone') {   // Phill: the hole must come soon after the rainbow orb, so the orb waits until the hole's spot is clear
+      if (sw.orbAt == null && sweetRoom(sw)) { sw.orbAt = t; orbSpawn(sw.design); }
+      // the hole lands on a chord change (that chord becomes the progression's last), 2.5-5.5 s after the orb
+      const ci = Math.floor(Math.max(0, t - G.ct0) / gChordDur()), turned = sw.ci != null && ci !== sw.ci; sw.ci = ci;
+      if (sw.orbAt != null && ((t - sw.orbAt >= ORB_LEAD && turned) || t - sw.orbAt >= ORB_LEAD + 3)) sweetSpawn(sw, t);
+      return; }
     if (!sw.hole.cleared && !G.stacks.includes(sw.hole)) return sweetEnd(false, t);   // the black hole fell off: the chance is gone
     if (sw.onRail && G.stacks.includes(sw.hole)) {
       sw.shots = [];   // Phill: helper targets removed (the layout is still checked to have a real way in)
@@ -747,6 +767,8 @@
   }
   // clearing the black hole clears every shape below it
   function holeCleared(h, t) {
+    G.ct0 = t; G.chord = -1;   // the progression resolves: back to the first chord, right now
+    if (!T.muted) bhResolve(t + .05);
     for (const s of G.stacks.filter((s) => s !== h && (s.y > h.y || (h.group && s.group === h.group)))) {
       if (s.solid) { burst(s.x, s.y, s.col, t, 14); G.stacks = G.stacks.filter((x) => x !== s); s.cleared = true; } else gClear(s, t); }
   }
@@ -938,11 +960,14 @@
     for (let i = T.balls.length - 1; i >= 0; i--) {
       const b = T.balls[i], sub = b.fast ? 6 : 3;
       for (let k = 0; k < sub; k++) {
+        if (b.dead) break;
         b.x += b.vx * dt / sub; b.y += b.vy * dt / sub;
         if (G.orb && !b.inside && Math.hypot(b.x - G.orb.x, b.y - G.orb.y) < ORB_R + BALL_R) {   // hit the rainbow orb: super fast balls
           for (let q = 0; q < 6; q++) burst(G.orb.x, G.orb.y, RAINBOW[q], t, 6); G.orb = null; G.fast = true; b.dead = true; break; }
+        const wb = (b.x < 4 && b.vx < 0) || (b.x > W - 4 && b.vx > 0) || (b.y < 4 && b.vy < 0) || (b.y > H - 4 && b.vy > 0);
         if (b.x < 4) { b.x = 4; b.vx = Math.abs(b.vx); b.banked = true; } else if (b.x > W - 4) { b.x = W - 4; b.vx = -Math.abs(b.vx); b.banked = true; }
         if (b.y < 4) { b.y = 4; b.vy = Math.abs(b.vy); b.banked = true; } else if (b.y > H - 4) { b.y = H - 4; b.vy = -Math.abs(b.vy); b.banked = true; }
+        if (wb && fastBounce(b, t)) break;
         if (b.inside) {   // inside a shape: every wall hit plays a note. It can fall back out through the opening (Phill: more chances)
           const st = b.inside; let hit = false; for (const [P, Q] of st.segs) hit = bounceSeg(b, st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]) || hit;
           if (hit) gHit(st, b, t);
@@ -950,7 +975,7 @@
           continue; }
         for (const st of G.stacks) { if (Math.abs(b.x - st.x) > st.R + 8 || Math.abs(b.y - st.y) > st.R + 8) continue;
           let hit = false; for (const [P, Q] of st.segs) hit = bounceSeg(b, st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]) || hit;
-          if (hit) b.banked = true;
+          if (hit) { b.banked = true; if (fastBounce(b, t)) break; }
           if (st.bh) { if (Math.hypot(b.x - st.x, b.y - st.y) < st.R * .85) { st.flash = t; gEnter(st, b, t); b.dead = true; break; } continue; }
           if (st.bumper) { if (hit) gHit(st, b, t); continue; }
           if (st.solid) continue;   // cluster pieces: plain silent walls
