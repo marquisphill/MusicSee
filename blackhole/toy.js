@@ -493,7 +493,26 @@
     if (prev) { const gn = prev.gn.gain, cut = Math.max(when, prev.at + susHold());   // choke the shape's previous note once its sustain is used up
       if (gn.cancelAndHoldAtTime) gn.cancelAndHoldAtTime(cut); else gn.cancelScheduledValues(cut); gn.setTargetAtTime(0, cut, .012); }
   }
+  // BLACK HOLE MELODY (Phill, Dec 6): each ball sucked in plays the next note of a little phrase. It leans on tensions over the
+  // current chord (9ths, 11ths, 13ths, all in C major) so it stands apart from the shapes' chord tones. Bell-ish voice, long reverb.
+  const BH_TENS = { Cmaj7: [2, 9, 14], Am7: [2, 5, 11], Fmaj7: [7, 11, 14], G6: [2, 5, 10] };   // semitones above the chord root
+  const BH_PHRASE = ['t0', 't1', 'c1', 't2', 't1', 't0', 'c0', 't1'];                          // tension / chord-tone steps
+  function bhMelody(t) {
+    if (T.muted) return; const ch = GPROG[Math.max(0, G.chord)], tens = BH_TENS[ch.name] || [2, 9, 14], step = BH_PHRASE[(G.melIdx = (G.melIdx || 0) + 1) % BH_PHRASE.length];
+    const root = 72 + ch.root - (ch.root > 6 ? 12 : 0), m = root + (step[0] === 't' ? tens[+step[1]] : ch.iv[+step[1] * 2]);
+    const out = ctx.createGain(), wet = ctx.createGain(); out.connect(master); out.connect(wet); wet.gain.value = .55; wet.connect(bhVerb()); bhVerb().connect(master);
+    out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.16, t + .006); out.gain.exponentialRampToValueAtTime(.0005, t + 1.4);
+    for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .35], [3.01, 'sine', .12]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(t); o.stop(t + 1.5); }
+  }
+  let bhVerbNode = null;
+  function bhVerb() {   // a longer, softer reverb than the beams': 3.4 s tail
+    if (bhVerbNode && bhVerbNode.context === ctx) return bhVerbNode;
+    const len = Math.floor(ctx.sampleRate * 3.4), buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * .35; d[i] = lp * Math.pow(1 - i / len, 2.2) * 1.6; } }
+    bhVerbNode = ctx.createConvolver(); bhVerbNode.buffer = buf; return bhVerbNode;
+  }
   function gEnter(s, b, t) {
+    if (s.bh) bhMelody(t);
     s.got++; G.landed++; b.inside = s; b.tin = t; b.note = -1;
     s.flash = t; burst(b.x, b.y, s.col, t, 4); gHud();
     if (s.got >= s.need) gClear(s, t);
@@ -685,7 +704,7 @@
     const d = sw.design, o0 = 0;
     for (const o of d.shapes) { const st = makeStack({ col: '#6D3BF8', sound: G.sound, dir: 'up' }); Object.assign(st, o, { gx: true, y: o.y + o0, need: 0, got: 0, role: 0 }); gSetChord(st); st.group = sw; G.stacks.push(st); sw.members.push(st); }
     const h = makeHole(d.hole.x, d.hole.y + o0, Math.round(2 * (3 + Math.min(5, G.groupsDone) + Math.random() * 2))); h.group = sw; G.stacks.push(h); sw.members.push(h); sw.hole = h;
-    sw.phase = 'group'; G.groupsDone++;
+    sw.phase = 'group'; G.groupsDone++; G.melIdx = -1;   // each black hole starts its melody from the top
   }
   function sweetStep(fall, t) {
     const sw = G.sweet;
@@ -695,10 +714,7 @@
     if (sw.phase === 'zone') { const age = t - sw.t0; if (((sw.onRail && age >= ZONE_LEAD) || age >= ZONE_FORCE) && sweetRoom(sw)) sweetSpawn(sw, t); return; }
     if (!sw.hole.cleared && !G.stacks.includes(sw.hole)) return sweetEnd(false, t);   // the black hole fell off: the chance is gone
     if (sw.onRail && G.stacks.includes(sw.hole)) {
-      if (sw.hole.y > 80) {   // the hole must be clear of the top bar. Re-solved all the time, a slice of aims per frame
-        if (!sw.scan) sw.scan = scanStart(cannon(), G.stacks, sw.hole, gFall());
-        if (scanStep(sw.scan, 170)) { sw.shots = scanShots(sw.scan, sw.hole); sw.scan = null; }
-      } else sw.shots = [];
+      sw.shots = [];   // Phill: helper targets removed (the layout is still checked to have a real way in)
       sw.reveal = sw.shots.length > 0; sw.guide = null;   // Phill: locked in = the targets show
     } else { sw.shots = []; sw.scan = null; sw.guide = null; sw.reveal = false; sw.lock = false; }
   }
