@@ -451,8 +451,27 @@
     let x = 0, ok = false;
     for (let tries = 0; tries < 14 && !ok; tries++) { x = R + 10 + Math.random() * Math.max(1, W - 2 * R - 20); ok = G.stacks.every((o) => Math.hypot(o.x - x, o.y - y) > o.R + R + 70); }
     if (!ok) return false;
-    const [shape, n] = SHAPES[gCount % SHAPES.length];
-    G.stacks.push(gMake(x, y, n, shape, need, R)); return true;
+    const [shape, n] = SHAPES[gCount % SHAPES.length], roll = Math.random(), count = (f) => G.stacks.filter(f).length;
+    if (G.cleared >= 2 && roll < .13 && !count((o) => o.prism)) { G.stacks.push(makePrism(x, y)); return true; }                // a little rare, not super rare
+    if (G.cleared >= 1 && roll >= .13 && roll < .3 && count((o) => o.bumper2) < 2) { G.stacks.push(makeBumper(x, y, n, R * .8)); return true; }
+    const edge = Math.random() < .45 ? null : Math.floor(Math.random() * n);   // Phill: openings on any side (about half still at the bottom)
+    G.stacks.push(gMake(x, y, n, shape, need, R, edge)); return true;
+  }
+  // BUMPERS (Phill): closed shapes with no opening; balls just bounce off (silent, like every outside wall). They fall like the rest.
+  function makeBumper(x, y, n, R) {
+    const v = []; for (let q = 0; q < n; q++) { const a = Math.PI / 2 + Math.PI / n + 2 * Math.PI * q / n; v.push([Math.cos(a) * R, Math.sin(a) * R]); }
+    const st = makeStack({ col: '#8F7FB8', sound: G.sound, dir: 'up' });
+    Object.assign(st, { gx: true, x, y, R, n, shape: 'bumper', verts: v, segs: v.map((P, q) => [P, v[(q + 1) % n]]), doorSeg: [[0, 0], [0, 0]], doorN: [0, 1], dc: [0, 0], need: 0, got: 0, role: 0, solid: true, bumper2: true });
+    gSetChord(st); return st;
+  }
+  // PRISM (Phill): a crystal. Balls bounce off it, but laser light goes in, fans out like a rainbow and leaves in many directions.
+  // A shape held in that rainbow light for PRISM_SEC seconds clears. While the light fans out, a big reverb saw chord plays.
+  const PRISM_R = 30, PRISM_SEC = 3, PRISM_RAYS = 7, PRISM_FAN = 1.9;
+  function makePrism(x, y) {
+    const v = [[0, -PRISM_R * 1.15], [PRISM_R * .8, 0], [0, PRISM_R * 1.15], [-PRISM_R * .8, 0]];
+    const st = makeStack({ col: '#BFF3FF', sound: G.sound, dir: 'up' });
+    Object.assign(st, { gx: true, x, y, R: PRISM_R * 1.15, n: 4, shape: 'prism', verts: v, segs: v.map((P, q) => [P, v[(q + 1) % 4]]), doorSeg: [[0, 0], [0, 0]], doorN: [0, 1], dc: [0, 0], need: 0, got: 0, role: 0, solid: true, prism: true });
+    gSetChord(st); return st;
   }
   function gStart() {
     G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.shieldUntil = 0; G.shieldNext = 0; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.clearLog = []; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; dronesStopAll(); lzPadOff(now()); $('gChord').textContent = GPROG[0].name;
@@ -555,7 +574,8 @@
   function absSegs(o, inflate) {   // a shape's walls in screen space, pushed outward by `inflate` (the ball's radius) so rays match real bounces
     return o.segs.map(([P, Q]) => { const ex = Q[0] - P[0], ey = Q[1] - P[1], L = Math.hypot(ex, ey); let nx = ey / L, ny = -ex / L;
       const mx = (P[0] + Q[0]) / 2, my = (P[1] + Q[1]) / 2; if (nx * mx + ny * my < 0) { nx = -nx; ny = -ny; }
-      return [o.x + P[0] + nx * inflate, o.y + P[1] + ny * inflate, o.x + Q[0] + nx * inflate, o.y + Q[1] + ny * inflate, nx, ny, o]; });
+      const ux = ex / L * inflate * 2.5, uy = ey / L * inflate * 2.5;   // also stretched past the corners, so no ray slips through a corner gap
+      return [o.x + P[0] + nx * inflate - ux, o.y + P[1] + ny * inflate - uy, o.x + Q[0] + nx * inflate + ux, o.y + Q[1] + ny * inflate + uy, nx, ny, o]; });
   }
   function rayHit(px, py, dx, dy, segs, maxT) { let best = null; for (const s of segs) { const h = raySeg(px, py, dx, dy, s); if (h && h.t < (best ? best.t : maxT)) { best = h; best.seg = s; } } return best; }
   // the shots that work right now. c = cannon, targets = shapes to land in, surf = shapes whose outsides can be banked off,
@@ -615,6 +635,38 @@
   // flies, the screen edges don't, so work in the shapes' falling frame: side walls are unchanged, the ceiling and floor move, and
   // a bounce off anything flips the ball's real velocity. Returns the first bounce point (where it really happens) or null for a miss.
   const LASER_BOUNCES = 30;
+  function prismFan(rec, world) {   // the rainbow: PRISM_RAYS rays spread round the light's direction, leaving from the far side of the crystal
+    const o = rec.prism.o, [dx, dy] = rec.prism.dir, base = Math.atan2(dy, dx), entry = rec.pts[rec.pts.length - 1];
+    for (let i = 0; i < PRISM_RAYS; i++) {
+      const a = base + (i / (PRISM_RAYS - 1) - .5) * PRISM_FAN, ux = Math.cos(a), uy = Math.sin(a), sx = o.x + ux * o.R * .75, sy = o.y + uy * o.R * .75;
+      let best = 2000, hit = null;
+      for (const sg of world.segs) { if (sg[6] === o) continue; const h = raySeg(sx, sy, ux, uy, sg); if (h && h.t < best) { best = h.t; hit = sg[6]; } }
+      if (ux < 0) { const tw = (0 - sx) / ux; if (tw < best) { best = tw; hit = null; } } else if (ux > 0) { const tw = (W - sx) / ux; if (tw < best) { best = tw; hit = null; } }
+      if (uy < 0) { const tw = (0 - sy) / uy; if (tw < best) { best = tw; hit = null; } } else if (uy > 0) { const tw = (H - sy) / uy; if (tw < best) { best = tw; hit = null; } }
+      rec.fan.push({ entry, x1: sx, y1: sy, x2: sx + ux * best, y2: sy + uy * best, col: RAINBOW[i % RAINBOW.length], hit });
+    }
+  }
+  function prismStep(dt, t) {   // shapes held in the rainbow light clear after PRISM_SEC seconds of sustained touching
+    const sp = G.on && !G.over ? sightPath() : null, lit = new Set(sp ? sp.fan.map((f) => f.hit).filter((o) => o && !o.solid && !o.bh) : []);
+    for (const s of [...G.stacks]) { if (s.solid || s.bh) continue;
+      if (lit.has(s)) { s.lit = (s.lit || 0) + dt; if (s.lit >= PRISM_SEC) { s.lit = 0; gClear(s, t); } } else s.lit = Math.max(0, (s.lit || 0) - dt * 3); }
+    prismPadStep(sp && sp.fan.length > 0, t);
+  }
+  // the prism's chord: big detuned saws, wide voicing of the current chord, lots of reverb; glides when the chord changes
+  let prPad = null;
+  function prismNotes() { const ch = GPROG[Math.max(0, G.chord)], r = 48 + ch.root - (ch.root > 6 ? 12 : 0); return [r, r + 7, r + 12, r + 12 + ch.iv[1], r + 12 + ch.iv[3], r + 24 + ch.iv[2]]; }
+  function prismPadStep(on, t) {
+    if (!ctx || T.muted || G.paused) on = false;
+    if (!on) { if (prPad) { const p = prPad; prPad = null; p.out.gain.cancelScheduledValues(t); p.out.gain.setTargetAtTime(0, t, .35); for (const o of p.oscs) o.stop(t + 3); } return; }
+    const notes = prismNotes();
+    if (!prPad) {
+      const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); lp.type = 'lowpass'; lp.frequency.value = 2400; lp.Q.value = .5; lp.connect(out); out.connect(master);
+      wet.gain.value = .75; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
+      out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(.075, t, .25);
+      const oscs = notes.flatMap((m) => [-14, -5, 5, 14].map((dt) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); return o; }));
+      prPad = { out, oscs, key: notes.join() }; return; }
+    if (prPad.key !== notes.join()) { prPad.key = notes.join(); notes.forEach((m, i) => { for (let k = 0; k < 4; k++) prPad.oscs[i * 4 + k].frequency.setTargetAtTime(hz(m), t, .25); }); }   // slide into the new chord
+  }
   const beamAlpha = (i) => i === 0 ? 1 : i === 1 ? .62 : Math.max(.025, .2 * Math.pow(.86, i - 2));   // 1st strongest, 2nd strong, then faint and fading
   function traceWorld(stacks, hole) { const segs = [], doors = [];
     for (const o of stacks) { if (o === hole) continue; segs.push(...absSegs(o, BALL_R));
@@ -639,7 +691,8 @@
         rec.pts.push([qx, qy]); }
       if (kind === 'hole') { if (rec) rec.goal = { s: hole }; return first || [px, wy]; }
       if (kind === 'door') { if (rec) rec.goal = { s: door }; return null; }
-      if (rec && kind === 'seg' && seg[6] && seg[6].notes) { rec.touched.push(seg[6]); rec.tk.push(k); }
+      if (rec && kind === 'seg' && seg[6] && seg[6].prism) { rec.pts[rec.pts.length - 1] = [px - seg[4] * BALL_R, py - seg[5] * BALL_R]; rec.prism = { o: seg[6], dir: [rx / rs, ry / rs] }; return null; }   // light goes INTO the prism
+      if (rec && kind === 'seg' && seg[6] && seg[6].notes && !seg[6].solid) { rec.touched.push(seg[6]); rec.tk.push(k); }
       if (!first) first = [px, wy];
       if (maxB != null && k + 1 > maxB) return null;
       if (kind === 'side') vx = -vx; else if (kind === 'top') vy = -vy;
@@ -839,6 +892,20 @@
     for (const p of T.pops) { const k = (t - p.t0); g.fillStyle = rgba(p.col, 1 - k); g.font = '900 18px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText(p.txt, p.x, p.y - k * 40); }
     g.textAlign = 'left';
   }
+  function drawPrism(s, t) {
+    const lit = G.sightCache && G.sightCache.prism && G.sightCache.prism.o === s, v = s.verts;
+    g.save(); g.beginPath(); v.forEach(([x, y], i) => (i ? g.lineTo : g.moveTo).call(g, s.x + x, s.y + y)); g.closePath();
+    const gr = g.createLinearGradient(s.x - s.R, s.y - s.R, s.x + s.R, s.y + s.R); RAINBOW.forEach((c, i) => gr.addColorStop(i / 5, rgba(c, lit ? .32 : .14)));
+    g.fillStyle = gr; g.fill(); g.shadowColor = lit ? '#FFFFFF' : '#BFF3FF'; g.shadowBlur = lit ? 26 : 14; g.strokeStyle = rgba('#E8FBFF', .9); g.lineWidth = 2.5; g.stroke(); g.shadowBlur = 0;
+    g.strokeStyle = rgba('#E8FBFF', .35); g.lineWidth = 1; g.beginPath(); g.moveTo(s.x + v[0][0], s.y + v[0][1]); g.lineTo(s.x + v[2][0], s.y + v[2][1]); g.moveTo(s.x + v[1][0], s.y + v[1][1]); g.lineTo(s.x + v[3][0], s.y + v[3][1]); g.stroke();
+    g.restore();
+  }
+  function drawLit(s, t) {   // a rainbow ring fills up while a shape is held in the prism's light
+    if (!(s.lit > 0)) return; const k = Math.min(1, s.lit / PRISM_SEC), r = s.R + 9;
+    g.save(); g.lineWidth = 4; g.lineCap = 'round';
+    for (let i = 0; i < 24 * k; i++) { const a0 = -Math.PI / 2 + i * Math.PI / 12, col = RAINBOW[i % 6]; g.strokeStyle = col; g.shadowColor = col; g.shadowBlur = 10; g.beginPath(); g.arc(s.x, s.y, r, a0, a0 + Math.PI / 12 + .01); g.stroke(); }
+    g.restore();
+  }
   function drawBumper(s, t) {
     const a = meltAmt(s), fl = Math.max(0, 1 - (t - (s.lastHit || -9)) / .2);
     g.beginPath(); const v = s.verts; for (let i = 0; i < v.length; i++) meltLine(s, v[i], v[(i + 1) % v.length], t, a, i === 0); g.closePath();
@@ -938,7 +1005,8 @@
     else lzPadOff(t, n > 0 ? .12 : .05);   // the bow lifting lets the note ring off a touch
   }
   const droned = new Set();
-  function dronesStopAll() { for (const s of droned) droneStop(s); droned.clear(); }
+  function dronesStopAllPrism() { prismPadStep(false, now()); }
+  function dronesStopAll() { dronesStopAllPrism(); for (const s of droned) droneStop(s); droned.clear(); }
   function gZone(dt, t) {
     G.zone = clamp(G.zone + ZONE_CREEP * dt, ZONE_MIN, ZONE_MAX); G.zoneShow += (G.zone - G.zoneShow) * Math.min(1, dt * 4);
     let inZone = 0;
@@ -960,7 +1028,8 @@
   }
   function gUpdate(dt, t) {
     schedule(); if (G.over) { sparksStep(dt, t); return; }
-    gHarmony(t); gZone(dt, t); gMelt(dt); laserMusic(t);
+    G.frameNo = (G.frameNo || 0) + 1;
+    gHarmony(t); gZone(dt, t); gMelt(dt); laserMusic(t); prismStep(dt, t);
     const c = cannon(), fall = gFall() * dt;
     // the cannon fires by itself
     fireAcc += dt * gFireRate();
@@ -982,7 +1051,7 @@
     sweetStep(fall, t);
     // keep new shapes coming from the top (held back while a sweet-spot group is still sliding in, so nothing lands in its paths)
     const holdBack = G.sweet && (G.sweet.phase === 'zone' || G.sweet.members.some((m) => G.stacks.includes(m) && m.y - m.R < 150));
-    if (!holdBack && G.stacks.length < gMaxOnScreen() && t > G.spawnNext) { if (gSpawn(-90)) G.spawnNext = t + 3.5 / (1 + .05 * G.cleared); }
+    if (!holdBack && G.stacks.filter((o) => !o.solid).length < gMaxOnScreen() && t > G.spawnNext) { if (gSpawn(-90)) G.spawnNext = t + 3.5 / (1 + .05 * G.cleared); }
     if (Math.floor(t * 4) !== G.hudTick) { G.hudTick = Math.floor(t * 4); gHud(); }
     // balls: small sub-steps so they can't skip through thin walls (more when they're super fast)
     for (let i = T.balls.length - 1; i >= 0; i--) {
@@ -1053,7 +1122,8 @@
     g.beginPath(); for (const [P, Q] of s.segs) meltLine(s, P, Q, t, a, true); g.stroke();
     if (a > .05) { g.lineWidth = 1.5; g.strokeStyle = rgba('#FFF4EA', .55 * a); g.shadowColor = '#FFF4EA'; g.shadowBlur = 10 * a; g.beginPath(); for (const [P, Q] of s.segs) meltLine(s, P, Q, t, a, true); g.stroke(); }
     g.shadowBlur = 0; g.lineCap = 'butt'; g.lineJoin = 'miter';
-    if (s.solid) return;   // cluster pieces: no count, no opening, no label
+    if (s.solid) return;   // cluster pieces / bumpers: no count, no opening, no label
+    drawLit(s, t);
     // drips run off the lower corners, longer as the melt deepens
     if (a > .08) { const bots = s.verts.filter((p) => p[1] > s.R * .2);
       g.lineCap = 'round'; g.shadowColor = s.col; g.shadowBlur = 12;
@@ -1104,7 +1174,7 @@
     g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'source-over';
     g.fillStyle = '#100122'; g.fillRect(0, 0, W, H);
     const vg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, 'rgba(74,14,109,.35)'); vg.addColorStop(1, 'rgba(16,1,34,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
-    if (G.on) { if (!G.over) drawZone(t); for (const s of G.stacks) (s.bh ? drawHole : s.bumper ? drawBumper : drawShape)(s, t); drawSweetSpot(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
+    if (G.on) { if (!G.over) drawZone(t); for (const s of G.stacks) (s.bh ? drawHole : s.prism ? drawPrism : s.bumper ? drawBumper : drawShape)(s, t); drawSweetSpot(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
     g.globalCompositeOperation = 'lighter';
     for (const b of T.balls) {
       if (b.inside) { const s = b.inside, act = G.on ? (t - (b.hitAt || -9) < .12 ? {} : null) : s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = G.on ? 9 : s.hold - (t - b.tin);
@@ -1168,8 +1238,11 @@
     return t > .5 && u >= 0 && u <= 1 ? { t, ex, ey } : null;
   }
   function sightPath() {
-    if (G.on) { const c = cannon(), hole = G.stacks.find((s) => s.bh) || null, rec = { pts: [], touched: [], tk: [], goal: null };
-      traceShot(aimAng, c, gFall(), traceWorld(G.stacks, hole), hole, rec); return rec; }
+    if (G.on) { if (G.sightCache && G.sightCache.at === G.frameNo) return G.sightCache;
+      const c = cannon(), hole = G.stacks.find((s) => s.bh) || null, rec = { pts: [], touched: [], tk: [], goal: null, fan: [] }, world = traceWorld(G.stacks, hole);
+      traceShot(aimAng, c, gFall(), world, hole, rec);
+      if (rec.prism) prismFan(rec, world);
+      rec.at = G.frameNo; G.sightCache = rec; return rec; }
     const c = cannon(), { walls, goals } = sightSegments(); let px = c.x + aim.x * 40, py = c.y + aim.y * 40, dx = aim.x, dy = aim.y, left = Math.hypot(W, H) * 14;
     if (G.on) { dy -= gFall() / BALL_SPEED; const l = Math.hypot(dx, dy); dx /= l; dy /= l; }   // in the game the laser shows the path relative to the falling shapes, which is where balls really land
     const pts = [[px, py]], touched = []; let goal = null;
@@ -1193,6 +1266,10 @@
       g.strokeStyle = rgba('#FFF4EA', a); g.lineWidth = main ? 2.4 : i === 1 ? 1.5 : 1; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
       if (i > 0 && i < 3) { g.fillStyle = rgba('#FDE8B9', a); g.beginPath(); g.arc(x1, y1, 3, 0, 7); g.fill(); }
     }
+    for (const f of (G.on && sightPath().fan) || []) {   // the prism's rainbow: fans out inside the crystal, then leaves in many directions
+      g.strokeStyle = rgba(f.col, .75); g.lineWidth = 1.5; g.beginPath(); g.moveTo(f.entry[0], f.entry[1]); g.lineTo(f.x1, f.y1); g.stroke();
+      g.strokeStyle = rgba(f.col, .3); g.lineWidth = 6; g.beginPath(); g.moveTo(f.x1, f.y1); g.lineTo(f.x2, f.y2); g.stroke();
+      g.strokeStyle = rgba(f.col, .85); g.lineWidth = 1.6; g.beginPath(); g.moveTo(f.x1, f.y1); g.lineTo(f.x2, f.y2); g.stroke(); }
     if (goal) { const [x, y] = pts[pts.length - 1], pr = 10 + 3 * Math.sin(t * 10); g.strokeStyle = rgba(goal.s.col, .95); g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, pr, 0, 7); g.stroke(); }
     g.lineCap = 'butt'; g.globalCompositeOperation = 'source-over';
   }
