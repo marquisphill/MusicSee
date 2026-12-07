@@ -632,6 +632,36 @@
     out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.16, t + .006); out.gain.exponentialRampToValueAtTime(.0005, t + 1.4);
     for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .35], [3.01, 'sine', .12]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(t); o.stop(t + 1.5); }
   }
+  // RING STABS (Phill: modulated synth stabs, satisfying, in tune with the black hole melody). Each crossing plays two of the
+  // current chord's tension notes (the same ones the melody uses): outer ring low, inner ring high, so flying in climbs toward the hole.
+  // Voice: detuned saws + a square through a resonant low-pass that snaps shut, wobbled by a fast LFO, into the hole's reverb.
+  function ringCross(b, t) {
+    const h = G.sweet && G.sweet.hole; if (!h || !h.rings || h.cleared) { b.rh = null; return; }
+    const d = Math.hypot(b.x - h.x, b.y - h.y);
+    if (b.rh === h) for (const rg of h.rings) if ((b.rd - rg.r) * (d - rg.r) < 0 && t - rg.flash > .05) { rg.flash = t; rg.hue = (rg.hue + 47) % 360; ringStab(rg.k, t); }
+    b.rh = h; b.rd = d;
+  }
+  function ringStab(k, t) {
+    if (T.muted) return; const ch = GPROG[Math.max(0, G.chord)], tens = BH_TENS[ch.name] || [2, 9, 14];
+    const root = 60 + ch.root - (ch.root > 6 ? 12 : 0) + k * 7, w = ctx.currentTime + .005;
+    const notes = [root + tens[k % 3], root + tens[(k + 1) % 3] + (k === 2 ? 12 : 0)];
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain();
+    lp.type = 'lowpass'; lp.Q.value = 9; lp.frequency.setValueAtTime(4200 + k * 900, w); lp.frequency.exponentialRampToValueAtTime(380, w + .22);
+    lfo.frequency.value = 11 + k * 3; lg.gain.value = 650; lfo.connect(lg); lg.connect(lp.frequency); lfo.start(w); lfo.stop(w + .5);
+    lp.connect(out); out.connect(master); out.connect(wet); wet.gain.value = .45; wet.connect(bhVerb()); bhVerb().connect(master);
+    out.gain.setValueAtTime(0, w); out.gain.linearRampToValueAtTime(.075, w + .004); out.gain.exponentialRampToValueAtTime(.0004, w + .42);
+    for (const m of notes) for (const [type, det, g0] of [['sawtooth', -9, .5], ['sawtooth', 9, .5], ['square', 0, .25]]) {
+      const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; o.connect(og); og.connect(lp); o.start(w); o.stop(w + .45); }
+  }
+  function drawRings(s, t) {   // colourful neon rings, each a turning band of hues; a crossing flashes it bright and thick
+    if (!s.rings) return; g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+    for (const rg of s.rings) { const fl = Math.max(0, 1 - (t - rg.flash) / .3), n = 18, spin = t * (rg.k % 2 ? -.7 : .9) * (1 + rg.k * .3);
+      g.lineWidth = 2.5 + 3 * fl;
+      for (let q = 0; q < n; q++) { const a = spin + q * 2 * Math.PI / n, col = `hsl(${(rg.hue + q * 360 / n) % 360},100%,${62 + 18 * fl}%)`;
+        g.strokeStyle = col; g.shadowColor = col; g.shadowBlur = 10 + 16 * fl; g.globalAlpha = .55 + .45 * fl;
+        g.beginPath(); g.arc(s.x, s.y, rg.r + 3 * fl, a, a + 2 * Math.PI / n * .78); g.stroke(); } }
+    g.restore();
+  }
   function bhResolve(t) {   // the melody's ending: lands on the home chord's root with its 3rd, ringing out in the reverb
     const ch = GPROG[0], root = 72 + ch.root;
     [[root + 4, 0], [root, .16], [root + 12, .32]].forEach(([m, d]) => {
@@ -752,7 +782,7 @@
   function prismStep(dt, t) {   // shapes held in the rainbow light clear after PRISM_SEC seconds of sustained touching
     const sp = G.on && !G.over ? sightPath() : null, lit = new Set(sp ? sp.fan.map((f) => f.hit).filter((o) => o && !o.solid && !o.bh) : []);
     for (const s of [...G.stacks]) { if (s.solid || s.bh) continue;
-      if (lit.has(s)) { s.lit = (s.lit || 0) + dt; if (s.lit >= PRISM_SEC) { s.lit = 0; gClear(s, t); } } else s.lit = Math.max(0, (s.lit || 0) - dt * 3); }
+      s.litOn = lit.has(s); if (s.litOn) { s.lit = (s.lit || 0) + dt; if (s.lit >= PRISM_SEC) { s.lit = 0; gClear(s, t); } } else s.lit = Math.max(0, (s.lit || 0) - dt * 3); }
     prismPadStep(sp && sp.fan.length > 0, t);
   }
   // the prism's chord: big detuned saws, wide voicing of the current chord, lots of reverb; glides when the chord changes
@@ -889,8 +919,13 @@
       pieces.push({ x: hx + Math.cos(a) * rr, y: hy + Math.sin(a) * rr, R: CL_R, n: nn, verts: v, segs: v.map((P, q) => [P, v[(q + 1) % nn]]), doorSeg: [[0, 0], [0, 0]], doorN: [0, 1], dc: [0, 0], solid: true }); }
     return { pieces, gapA, ga };
   }
+  // THE RINGS (Phill, Dec 6 8:52 PM): the shape cluster is replaced by a few layers of colourful neon rings round the hole.
+  // Balls fly straight through them; every crossing plays a short modulated synth stab tuned to the black hole melody.
+  const BH_RINGS = true, RING_R = [BH_R + 52, BH_R + 34, BH_R + 16];   // outer -> inner
   function sweetDesign() {
-    const cy = H - 46, t0 = performance.now(), reach = BH_R + 2 * CL_R + 10;
+    const cy = H - 46, t0 = performance.now(), reach = BH_RINGS ? RING_R[0] + 8 : BH_R + 2 * CL_R + 10;
+    if (BH_RINGS) { const hole = { x: reach + Math.random() * (W - 2 * reach), y: HOLE_Y + RING_R[0] - BH_R + 20, R: BH_R, bh: true, segs: [], dc: [0, 0], doorN: [0, 1] };
+      return { cx: W * (.12 + Math.random() * .76), hole, shapes: [] }; }
     for (let attempt = 0; attempt < 4000 && performance.now() - t0 < 120; attempt++) {
       const hole = { x: reach + 4 + Math.random() * (W - 2 * reach - 8), y: HOLE_Y + reach - BH_R + 40, R: BH_R, bh: true, segs: [], dc: [0, 0], doorN: [0, 1] };
       const ring = clusterRing(hole.x, hole.y), shapes = ring.pieces;
@@ -917,12 +952,12 @@
     G.sweet = { phase: 'zone', t0: t, rx: d.cx, design: d, members: [], hole: null, held: 0, shots: [], onRail: false, lock: false, reveal: false, guide: null };
   }
   // the group's spot at the top has to be empty first (ordinary spawns already wait during the zone)
-  function sweetRoom(sw) { const d = sw.design, bot = Math.max(d.hole.y + BH_R, ...d.shapes.map((o) => o.y + o.R));
+  function sweetRoom(sw) { const d = sw.design, bot = Math.max(d.hole.y + (BH_RINGS ? RING_R[0] : BH_R), ...d.shapes.map((o) => o.y + o.R));
     return !G.stacks.some((s) => s.y - s.R < bot + 30); }
   function sweetSpawn(sw, t) {   // phase 2: the group arrives at the top, hole in view, then falls at normal speed
     const d = sw.design, o0 = 0;
     for (const o of d.shapes) { const st = makeStack({ col: '#6D3BF8', sound: G.sound, dir: 'up' }); Object.assign(st, o, { gx: true, y: o.y + o0, need: 0, got: 0, role: 0 }); gSetChord(st); st.group = sw; G.stacks.push(st); sw.members.push(st); }
-    const h = makeHole(d.hole.x, d.hole.y + o0, Math.round(5 + 9 * gDiff() + Math.random() * 2)); h.group = sw; G.stacks.push(h); sw.members.push(h); sw.hole = h;
+    const h = makeHole(d.hole.x, d.hole.y + o0, Math.round(5 + 9 * gDiff() + Math.random() * 2)); h.group = sw; if (BH_RINGS) h.rings = RING_R.map((r, k) => ({ r, k, flash: -9, hue: Math.random() * 360 })); G.stacks.push(h); sw.members.push(h); sw.hole = h;
     sw.phase = 'group'; G.groupsDone++; G.melIdx = -1;   // each black hole starts its melody from the top
   }
   function sweetStep(fall, t) {
@@ -982,6 +1017,7 @@
       g.lineWidth = 1.5; g.beginPath(); g.arc(s.S[0], sy, r + 7, 0, 7); g.stroke(); g.shadowBlur = 0; });
   }
   function drawHole(s, t) {
+    drawRings(s, t);
     const fl = Math.max(0, 1 - (t - s.flash) / .25), left = s.need - s.got;
     const gr = g.createRadialGradient(s.x, s.y, 2, s.x, s.y, s.R * 1.5); gr.addColorStop(0, '#000'); gr.addColorStop(.6, '#05000c'); gr.addColorStop(.75, rgba('#6D3BF8', .55 + .3 * fl)); gr.addColorStop(1, rgba('#6D3BF8', 0));
     g.fillStyle = gr; g.beginPath(); g.arc(s.x, s.y, s.R * 1.5, 0, 7); g.fill();
@@ -1006,6 +1042,14 @@
   }
   function drawLit(s, t) {   // a rainbow ring fills up while a shape is held in the prism's light
     if (!(s.lit > 0)) return; const k = Math.min(1, s.lit / PRISM_SEC), r = s.R + 9;
+    // Phill (Dec 6): a shape hit by the prism's beams glows neon rainbow: its walls cycle through flowing hues
+    const on = s.litOn ? 1 : Math.min(1, s.lit), a0 = meltAmt(s); g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round'; g.lineWidth = 3.5 + 2 * k;
+    let q = 0; for (const [P, Q] of s.segs) for (let j = 0; j < 4; j++, q++) {
+      const u0 = j / 4, u1 = (j + 1) / 4, col = `hsl(${(q * 30 - t * 260) % 360 + 360},100%,${60 + 12 * k}%)`;
+      const A = [P[0] + (Q[0] - P[0]) * u0, P[1] + (Q[1] - P[1]) * u0], B = [P[0] + (Q[0] - P[0]) * u1, P[1] + (Q[1] - P[1]) * u1];
+      g.strokeStyle = col; g.shadowColor = col; g.shadowBlur = 16 + 18 * k; g.globalAlpha = on * (.75 + .25 * Math.sin(t * 10 + q));
+      g.beginPath(); meltLine(s, A, B, t, a0, true); g.stroke(); }
+    g.restore();
     g.save(); g.lineWidth = 4; g.lineCap = 'round';
     for (let i = 0; i < 24 * k; i++) { const a0 = -Math.PI / 2 + i * Math.PI / 12, col = RAINBOW[i % 6]; g.strokeStyle = col; g.shadowColor = col; g.shadowBlur = 10; g.beginPath(); g.arc(s.x, s.y, r, a0, a0 + Math.PI / 12 + .01); g.stroke(); }
     g.restore();
@@ -1174,6 +1218,7 @@
           if (hit) gHit(st, b, t);
           if (!inPoly(st, b.x, b.y)) { b.inside = null; b.out = st; b.tout = t; b.t0 = t; b.note = -1; }   // escaped: it flies on and can land somewhere else
           continue; }
+        ringCross(b, t);
         for (const st of G.stacks) { if (Math.abs(b.x - st.x) > st.R + 8 || Math.abs(b.y - st.y) > st.R + 8) continue;
           let hit = false; for (const [P, Q] of st.segs) hit = bounceSeg(b, st.x + P[0], st.y + P[1], st.x + Q[0], st.y + Q[1]) || hit;
           if (hit) { b.banked = true; if (fastBounce(b, t)) break; }
