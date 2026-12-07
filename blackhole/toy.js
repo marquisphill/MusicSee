@@ -334,7 +334,7 @@
     $('gtut').hidden = !on;
   }
   $('gTutGo').onclick = () => gTut(false);
-  $('gExit').onclick = () => gExit();
+  $('gExit').onclick = () => { const c = G.custom; gExit(); if (c) bOpen(true); };
   // full screen (Phill): ⛶ in both bars toggles it; the title card can start straight into it. Hidden where the browser can't do it.
   const fsEl = document.documentElement, fsOK = !!(fsEl.requestFullscreen || fsEl.webkitRequestFullscreen);
   const fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
@@ -372,8 +372,8 @@
   $('gSoundBtn').onclick = () => gSoundOpen(true);
   $('gSoundDone').onclick = () => gSoundOpen(false);
   $('gsound').onclick = (e) => { if (e.target.id === 'gsound') gSoundOpen(false); };
-  $('goRetry').onclick = () => gStart();
-  $('goToy').onclick = (e) => { e.preventDefault(); gExit(); };
+  $('goRetry').onclick = () => G.custom ? bPlay() : gStart();
+  $('goToy').onclick = (e) => { e.preventDefault(); const c = G.custom; gExit(); if (c) bOpen(true); };
   $('presetBtn').onclick = () => { select(null); showPresets($('presets').hidden); };
   $('presetClose').onclick = () => showPresets(false);
   $('bpm').oninput = (e) => { T.bpm = +e.target.value; $('bpmVal').textContent = T.bpm; realign(); save(); };
@@ -453,7 +453,7 @@
     const ci = gChordIdx(t); if (ci === G.chord) return; G.chord = ci; const ch = GPROG[ci]; $('gChord').textContent = ch.name;
     for (const s of G.stacks) gSetChord(s);
   }
-  function gSetChord(s) { const ch = GPROG[Math.max(0, G.chord)]; s.notes = gVoice(ch, s.role); s.chordName = ch.name; }
+  function gSetChord(s) { const ch = GPROG[Math.max(0, G.chord || 0)]; s.notes = gVoice(ch, s.role); s.chordName = ch.name; }
   const GDIRS = ['up', 'down', 'updown', 'updown2'];
   let gCount = 0;
   // early stacks are small (3-5) so you can clear them right away; they grow as you clear
@@ -589,6 +589,7 @@
     if (live < cap && highest > 24 && t > G.spawnNext) { gFormation(); G.spawnNext = t + .8; }   // the next pattern follows as soon as the last one is in
   }
   function gStart() {
+    G.custom = false; $('gExit').textContent = '✕ Toy';
     G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.shieldUntil = 0; G.shieldNext = 0; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.clearLog = []; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; dronesStopAll(); lzPadOff(now()); $('gChord').textContent = GPROG[0].name;
     T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true; $('toast').classList.remove('show');
     G.formNo = 0; G.lastForm = null; G.t0 = now();
@@ -596,7 +597,8 @@
     $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in the shapes. +5 for each one you clear. Don’t let one reach the bottom!');
   }
   function gExit() { gSoundOpen(false); dronesStopAll(); lzPadOff(now()); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
-  function gOver(t) {
+  function gOver(t, done) {
+    $('gameover').querySelector('h2').textContent = done ? 'Cascade cleared' : 'Game over';
     dronesStopAll(); lzPadOff(now());
     G.over = true; G.sweet = null; const secs = Math.round(t - G.t0), sc = Math.round(G.score), best = sc > G.best; if (best) { G.best = sc; try { localStorage.setItem('bhd.toy.best2', G.best); } catch (e) {} }
     $('goBody').textContent = `Score ${sc}. You cleared ${G.cleared} stack${G.cleared === 1 ? '' : 's'}${G.sweetsCleared ? ` and ${G.sweetsCleared} sweet spot${G.sweetsCleared === 1 ? '' : 's'}` : ''} in ${secs}s.`;
@@ -651,11 +653,11 @@
   // RING CHORDS (Phill: not stabs; a slight, turned-down attack so it's a soft "frum frum"). Each crossing strums the current
   // chord plus one of the black hole melody's tensions, outer ring lower, inner ring higher. Mellow detuned saws + triangle through a
   // gentle low-pass, a little strum between notes, into the hole's reverb.
-  function ringCross(b, t) {
-    const h = G.sweet && G.sweet.hole; if (!h || !h.rings || h.cleared) { b.rh = null; return; }
-    const d = Math.hypot(b.x - h.x, b.y - h.y);
-    if (b.rh === h) for (const rg of h.rings) if ((b.rd - rg.r) * (d - rg.r) < 0 && t - rg.flash > .09) { rg.flash = t; rg.hue = (rg.hue + 47) % 360; ringChord(rg.k, t); }
-    b.rh = h; b.rd = d;
+  function ringCross(b, t) {   // any black hole with rings (one at a time in the game; several in a built cascade)
+    const m = b.rdm || (b.rdm = new Map());
+    for (const h of G.stacks) { if (!h.rings || h.cleared) continue; const d = Math.hypot(b.x - h.x, b.y - h.y), d0 = m.get(h);
+      if (d0 != null) for (const rg of h.rings) if ((d0 - rg.r) * (d - rg.r) < 0 && t - rg.flash > .09) { rg.flash = t; rg.hue = (rg.hue + 47) % 360; ringChord(rg.k, t); }
+      m.set(h, d); }
   }
   function ringChord(k, t) {
     if (T.muted) return; const ch = GPROG[Math.max(0, G.chord)];
@@ -1260,7 +1262,8 @@
     // Phill: black holes shouldn't arrive alone. Shapes keep coming while the hole is on its way; they only pause for the last
     // stretch before it lands (or if its spot stays busy too long), and start again right behind it.
     const holdBack = G.sweet && G.sweet.phase === 'zone' && (G.sweet.holeAt != null || t - G.sweet.t0 > 4);
-    if (!holdBack) gDirector(t);
+    if (!holdBack && !G.custom) gDirector(t);
+    if (G.custom && !G.over && !G.stacks.some((s) => !s.solid || s.bh)) return gOver(t, true);   // the cascade is done
     if (Math.floor(t * 4) !== G.hudTick) { G.hudTick = Math.floor(t * 4); gHud(); }
     // balls: small sub-steps so they can't skip through thin walls (more when they're super fast)
     for (let i = T.balls.length - 1; i >= 0; i--) {
@@ -1384,6 +1387,7 @@
     g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'source-over';
     g.fillStyle = '#100122'; g.fillRect(0, 0, W, H);
     const vg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, 'rgba(74,14,109,.35)'); vg.addColorStop(1, 'rgba(16,1,34,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
+    if (B.on) { bDraw(t); return; }
     if (G.on) { if (!G.over) drawZone(t); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
     g.globalCompositeOperation = 'lighter';
     for (const b of T.balls) {
@@ -1504,10 +1508,121 @@
   }
   function frame() {
     const tt = performance.now() / 1000, dt = Math.min(.05, tt - last); last = tt;
-    if (ctx) { controlsStep(dt); if (G.on) { if (!G.paused) gUpdate(dt, now()); } else update(dt, now()); }
+    if (ctx && !B.on) { controlsStep(dt); if (G.on) { if (!G.paused) gUpdate(dt, now()); } else update(dt, now()); }
     draw(now());
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue };
+  // ---------- CASCADE BUILDER (Phill, Dec 6) ----------
+  // A blank project: place any game shape anywhere, set balls needed / diamond timers, scroll up to keep building,
+  // then ▶ Play. What sits between the start line and the top at scroll 0 is on screen when the game starts; everything
+  // higher cascades in, lowest first. Saved on the device (bhd.toy.build); ⧉ Copy puts it on the clipboard as text.
+  const BKINDS = [['tri', '△', 'Triangle'], ['sq', '▢', 'Square'], ['pent', '⬠', 'Pentagon'], ['hex', '⬡', 'Hexagon'], ['circ', '◯', 'Circle'],
+    ['L', 'L', 'L'], ['T', 'T', 'T'], ['U', 'U', 'U'], ['chev', '‹', 'Chevron'], ['para', '▱', 'Slant'],
+    ['prism', '◇', 'Diamond'], ['blue', '◆', 'Blue'], ['bump', '⬣', 'Bumper'], ['hole', '●', 'Black hole']];
+  const BFACES = ['down', 'right', 'up', 'left'];
+  const B = { on: false, pieces: [], scroll: 0, sel: null, tool: null, cache: new Map(), drag: null, nextId: 1 };
+  try { const d = JSON.parse(localStorage.getItem('bhd.toy.build') || 'null'); if (d && Array.isArray(d.pieces)) { B.pieces = d.pieces; B.nextId = 1 + Math.max(0, ...B.pieces.map((p) => p.id || 0)); } } catch (e) {}
+  const bSave = () => { try { localStorage.setItem('bhd.toy.build', JSON.stringify({ v: 1, pieces: B.pieces })); } catch (e) {} };
+  const bBase = () => H - stripH() - 50;                       // the start line on screen (scroll 0)
+  const bR = () => Math.min(46, W * .115);
+  const isDia = (k) => k === 'prism' || k === 'blue', hasNeed = (k) => !isDia(k) && k !== 'bump';
+  function seeded(seed, fn) { const r0 = Math.random; let a = seed >>> 0 || 1; Math.random = () => { a ^= a << 13; a ^= a >>> 17; a ^= a << 5; return ((a >>> 0) % 1e6) / 1e6; }; try { return fn(); } finally { Math.random = r0; } }
+  // real game pieces for one spec, at screen position x, y (shapes, diamonds, bumpers, or a black hole with its cluster and rings)
+  function bMake(p, x, y) {
+    const R = bR();
+    if (p.k === 'prism' || p.k === 'blue') { const st = makePrism(x, y, p.k === 'blue'); st.life = st.lifeMax = p.timer || 10; return [st]; }
+    if (p.k === 'bump') return [gPiece(x, y, 'bump' + (p.sides || 4), 'down', 0, R)];
+    if (p.k === 'hole') {
+      const grp = { custom: true }, h = makeHole(x, y, p.need || 8); h.group = grp; if (BH_RINGS) h.rings = RING_R.map((r, k) => ({ r, k, flash: -9, hue: (k * 120 + p.id * 37) % 360 }));
+      const ring = seeded(p.seed || p.id * 7919, () => clusterRing(x, y));
+      const pcs = ring.pieces.map((o) => { const st = makeStack({ col: '#6D3BF8', sound: G.sound, dir: 'up' }); Object.assign(st, o, { gx: true, need: 0, got: 0, role: 0 }); gSetChord(st); st.group = grp; return st; });
+      return [...pcs, h]; }
+    return [gPiece(x, y, p.k, p.f || 'down', p.need || 4, R)];
+  }
+  function bStacks(p) {   // cached for drawing in the builder (rebuilt when the spec changes)
+    const key = [p.k, p.f, p.need, p.timer, p.sides, p.seed, W, H].join();
+    let c = B.cache.get(p.id); if (!c || c.key !== key) { const sx = p.x * W, sy = bBase() - p.h; c = { key, list: bMake(p, sx, sy), ox: sx, oy: sy }; B.cache.set(p.id, c); }
+    return c;
+  }
+  function bScreen(p) { return [p.x * W, bBase() - p.h + B.scroll]; }
+  function bDraw(t) {
+    const base = bBase() + B.scroll, sec = 100 / gFall();   // seconds per 100 px at the start speed
+    g.save(); g.font = '700 11px system-ui, sans-serif'; g.textBaseline = 'bottom';
+    for (let h = 100; ; h += 100) { const y = base - h; if (y < -20) break; if (y > H) continue;
+      g.strokeStyle = rgba('#AC4FFB', .12); g.lineWidth = 1; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
+      if (h > bBase()) { g.fillStyle = rgba('#FDE8B9', .35); g.fillText(`+${Math.round((h - bBase()) / 100 * sec)}s`, 8, y - 2); } }
+    const topY = base - bBase();   // the top of the screen when Play starts
+    g.strokeStyle = rgba('#FDC626', .45); g.setLineDash([6, 6]); g.beginPath(); g.moveTo(0, topY); g.lineTo(W, topY); g.stroke(); g.setLineDash([]);
+    g.fillStyle = rgba('#FDC626', .7); g.fillText('top of the screen at Play · higher cascades in', 8, topY - 3);
+    g.strokeStyle = rgba('#3DFF8F', .5); g.beginPath(); g.moveTo(0, base); g.lineTo(W, base); g.stroke();
+    g.fillStyle = rgba('#3DFF8F', .8); g.fillText('start line', 8, base - 3);
+    g.restore();
+    for (const p of B.pieces) { const c = bStacks(p), [sx, sy] = bScreen(p), dx = sx - c.ox, dy = sy - c.oy;
+      if (sy < -200 || sy > H + 200) continue;
+      for (const s of c.list) { const x0 = s.x, y0 = s.y; s.x += dx; s.y += dy; (s.bh ? drawHole : s.prism ? drawPrism : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); s.x = x0; s.y = y0; }
+      if (B.sel === p) { g.save(); g.strokeStyle = '#FDC626'; g.lineWidth = 2; g.setLineDash([5, 5]); g.beginPath(); g.arc(sx, sy, bHitR(p) + 6, 0, 7); g.stroke(); g.restore(); } }
+  }
+  const bHitR = (p) => p.k === 'hole' ? BH_R + 2 * CL_R + 8 : isDia(p.k) ? PRISM_R * 1.2 : bR();
+  function bPick(x, y) { let best = null, bd = 1e9; for (const p of B.pieces) { const [sx, sy] = bScreen(p), d = Math.hypot(sx - x, sy - y); if (d < (p.k === 'hole' ? BH_R + 10 : bHitR(p) + 4) && d < bd) { bd = d; best = p; } } return best; }
+  function bAdd(k, x, y) {
+    const p = { id: B.nextId++, k, x: clamp(x / W, .05, .95), h: Math.round(bBase() - (y - B.scroll)), f: 'down' };
+    if (hasNeed(k)) p.need = k === 'hole' ? 8 : 4; if (isDia(k)) p.timer = 10; if (k === 'bump') p.sides = 4; if (k === 'hole') p.seed = Math.floor(Math.random() * 1e9);
+    B.pieces.push(p); bSelect(p); bSave();
+  }
+  function bSelect(p) {
+    B.sel = p; const el = $('bsel'); el.hidden = !p; if (!p) return;
+    el.style.bottom = $('bpal').offsetHeight + 'px';
+    $('bNeedRow').hidden = !hasNeed(p.k); $('bTimeRow').hidden = !isDia(p.k); $('bTurn').hidden = isDia(p.k);
+    $('bTurn').textContent = p.k === 'hole' ? '↻ New gap' : p.k === 'bump' ? '↻ Sides' : '↻ Opening';
+    $('bNeed').textContent = p.need; $('bTime').textContent = (p.timer || 10) + 's';
+  }
+  function bPalette() {
+    const el = $('bpal'); el.innerHTML = '';
+    for (const [k, ic, name] of BKINDS) { const b = document.createElement('button'); b.innerHTML = `${ic}<small>${name}</small>`; b.className = B.tool === k ? 'on' : '';
+      b.onclick = () => { B.tool = B.tool === k ? null : k; bPalette(); }; el.appendChild(b); }
+  }
+  function bOpen(on) {
+    B.on = on; $('bbar').hidden = !on; $('bpal').hidden = !on; $('bar').hidden = on; $('gbar').hidden = true;
+    if (on) { select(null); showPresets(false); T.balls = []; bPalette(); bSelect(null); B.cache.clear(); } else { bSelect(null); $('bsel').hidden = true; }
+  }
+  // touch: tap empty space with a shape picked = place it there; tap a piece = select it, drag it to move; drag empty space = scroll
+  cv.addEventListener('pointerdown', (e) => { if (!B.on) return; e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId);
+    const p = bPick(e.clientX, e.clientY); B.drag = { id: e.pointerId, p, sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false }; if (p) bSelect(p); }, true);
+  cv.addEventListener('pointermove', (e) => { if (!B.on) return; e.stopImmediatePropagation(); const d = B.drag; if (!d || d.id !== e.pointerId) return;
+    if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 8) d.moved = true;
+    if (d.moved) { const dx = e.clientX - d.lx, dy = e.clientY - d.ly;
+      if (d.p) { d.p.x = clamp(d.p.x + dx / W, .03, .97); d.p.h = Math.round(d.p.h - dy); } else B.scroll = Math.max(0, B.scroll + dy); }
+    d.lx = e.clientX; d.ly = e.clientY; }, true);
+  const bUp = (e) => { if (!B.on) return; e.stopImmediatePropagation(); const d = B.drag; B.drag = null; if (!d || d.id !== e.pointerId) return;
+    if (d.p) { if (d.moved) bSave(); return; }
+    if (!d.moved) { if (B.tool) bAdd(B.tool, e.clientX, e.clientY); else bSelect(null); } };
+  cv.addEventListener('pointerup', bUp, true); cv.addEventListener('pointercancel', bUp, true);
+  cv.addEventListener('wheel', (e) => { if (!B.on) return; B.scroll = Math.max(0, B.scroll - e.deltaY); e.preventDefault(); }, { passive: false });
+  document.querySelectorAll('#bsel [data-k]').forEach((b) => b.onclick = () => { const p = B.sel; if (!p) return; const k = b.dataset.k, d = +b.dataset.d;
+    if (k === 'need') p.need = clamp((p.need || 4) + d, 1, 60); else p.timer = clamp((p.timer || 10) + d, 1, 60); bSelect(p); bSave(); });
+  $('bTurn').onclick = () => { const p = B.sel; if (!p) return;
+    if (p.k === 'hole') p.seed = Math.floor(Math.random() * 1e9); else if (p.k === 'bump') p.sides = (p.sides || 4) % 6 + 1 < 3 ? 3 : (p.sides || 4) % 6 + 1; else p.f = BFACES[(BFACES.indexOf(p.f || 'down') + 1) % 4];
+    bSave(); };
+  $('bDup').onclick = () => { const p = B.sel; if (!p) return; const q = Object.assign({}, p, { id: B.nextId++, h: p.h + bHitR(p) * 2 + 20 }); if (q.k === 'hole') q.seed = Math.floor(Math.random() * 1e9); B.pieces.push(q); bSelect(q); bSave(); };
+  $('bDel').onclick = () => { const p = B.sel; if (!p) return; B.pieces = B.pieces.filter((x) => x !== p); B.cache.delete(p.id); bSelect(null); bSave(); };
+  $('buildBtn').onclick = () => bOpen(true);
+  $('bBack').onclick = () => bOpen(false);
+  $('bTop').onclick = () => { B.scroll = 0; };
+  $('bClear').onclick = () => {   // a second tap within 6 s brings it back
+    if (!B.pieces.length && B.undo && performance.now() - B.undoT < 6000) { B.pieces = B.undo; B.undo = null; B.cache.clear(); bSave(); return toast('Brought it back'); }
+    if (!B.pieces.length) return; B.undo = B.pieces; B.undoT = performance.now(); B.pieces = []; B.cache.clear(); bSelect(null); bSave(); toast('Cleared. Tap Clear again to bring it back.'); };
+  $('bCopy').onclick = () => { const txt = JSON.stringify({ cascade: 'stackfall-v1', screen: [W, H], startLine: bBase(), pieces: B.pieces });
+    const done = () => toast('Copied. Paste it to Claude to use it in the game.');
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, () => bCopyFallback(txt, done)); else bCopyFallback(txt, done); };
+  function bCopyFallback(txt, done) { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (e) { toast('Couldn’t copy here'); } ta.remove(); }
+  // ▶ Play: the game with exactly this cascade (no random patterns, no surprise black holes)
+  function bPlay() {
+    if (!B.pieces.length) return toast('Add a few shapes first');
+    bOpen(false); gStart(); G.custom = true; G.stacks = []; G.sweetNext = 1e9; G.sweet = null; G.orb = null; gCount = 0;
+    for (const p of [...B.pieces].sort((a, b) => a.h - b.h)) G.stacks.push(...bMake(p, p.x * W, bBase() - p.h));
+    $('gExit').textContent = '✕ Build';
+  }
+  $('bPlay').onclick = () => bPlay();
+  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen };
 })();

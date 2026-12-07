@@ -30,6 +30,7 @@
   <label class="bpm">BPM <input id="bpm" type="range" min="70" max="200" step="1" value="175"><b id="bpmVal">175</b></label>
   <button id="clearBtn" class="pill ghost">Clear</button>
   <button id="gameBtn" class="pill game">▶ Game</button>
+  <button id="buildBtn" class="pill">✎ Build</button>
   <button id="muteBtn" class="icon" aria-pressed="false" title="Mute">♪</button>
   <button class="icon fsBtn fsToggle" title="Full screen">⛶</button>
 </header>
@@ -40,6 +41,21 @@
   <button class="icon fsBtn fsToggle" title="Full screen">⛶</button>
   <button id="gExit" class="pill ghost">✕ Toy</button>
 </header>
+<header id="bbar" hidden>
+  <button id="bBack" class="pill ghost">✕ Toy</button>
+  <button id="bPlay" class="pill game">▶ Play</button>
+  <button id="bTop" class="pill ghost" title="Scroll back to the start">⤓ Start</button>
+  <button id="bCopy" class="pill ghost" title="Copy the cascade as text to send to Claude">⧉ Copy</button>
+  <button id="bClear" class="pill ghost">Clear</button>
+</header>
+<div id="bsel" hidden>
+  <span id="bNeedRow" class="brow"><span class="lab">Balls</span><button class="pill" data-d="-1" data-k="need">−</button><b id="bNeed">4</b><button class="pill" data-d="1" data-k="need">＋</button></span>
+  <span id="bTimeRow" class="brow"><span class="lab">Timer</span><button class="pill" data-d="-1" data-k="timer">−</button><b id="bTime">10s</b><button class="pill" data-d="1" data-k="timer">＋</button></span>
+  <button id="bTurn" class="pill">↻ Turn</button>
+  <button id="bDup" class="pill">⧉ Copy</button>
+  <button id="bDel" class="pill ghost">🗑</button>
+</div>
+<nav id="bpal" hidden></nav>
 <section id="gsound" class="overlay" hidden>
   <div class="card">
     <h2>Ball sound</h2>
