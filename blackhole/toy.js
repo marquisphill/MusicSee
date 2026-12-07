@@ -343,7 +343,7 @@
   function gSoundOpen(on) {
     if (on && (!G.on || G.over)) return;
     if (on) { dronesStopAll(); lzPadOff(now()); G.paused = true; G.pauseAt = performance.now(); renderGSounds(); syncSus(); }
-    else if (G.paused) { G.paused = false; const pd = (performance.now() - G.pauseAt) / 1000; G.t0 += pd; G.boostUntil += pd; G.sweetNext += pd; }
+    else if (G.paused) { G.paused = false; const pd = (performance.now() - G.pauseAt) / 1000; G.t0 += pd; G.boostUntil += pd; G.sweetNext += pd; if (G.shieldUntil) G.shieldUntil += pd; if (G.shieldNext) G.shieldNext += pd; }
     $('gsound').hidden = !on;
   }
   // Sustain slider (in the same pop-up)
@@ -455,7 +455,7 @@
     G.stacks.push(gMake(x, y, n, shape, need, R)); return true;
   }
   function gStart() {
-    G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.orb = null; G.fast = false; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.clearLog = []; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; dronesStopAll(); lzPadOff(now()); $('gChord').textContent = GPROG[0].name;
+    G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.shieldUntil = 0; G.shieldNext = 0; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.clearLog = []; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; dronesStopAll(); lzPadOff(now()); $('gChord').textContent = GPROG[0].name;
     T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true; $('toast').classList.remove('show');
     for (const yy of [.14, .3, .46]) gSpawn(yy * H);
     $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in the shapes. +5 for each one you clear. Don’t let one touch the cannon!');
@@ -614,6 +614,8 @@
   // HELPER TARGETS THAT GUARANTEE A HIT (Phill, Dec 6): trace the real flight. The shapes (and the hole) keep falling while the ball
   // flies, the screen edges don't, so work in the shapes' falling frame: side walls are unchanged, the ceiling and floor move, and
   // a bounce off anything flips the ball's real velocity. Returns the first bounce point (where it really happens) or null for a miss.
+  const LASER_BOUNCES = 30;
+  const beamAlpha = (i) => i === 0 ? 1 : i === 1 ? .62 : Math.max(.025, .2 * Math.pow(.86, i - 2));   // 1st strongest, 2nd strong, then faint and fading
   function traceWorld(stacks, hole) { const segs = [], doors = [];
     for (const o of stacks) { if (o === hole) continue; segs.push(...absSegs(o, BALL_R));
       if (!o.solid && !o.bh && !o.bumper && o.doorSeg) doors.push([o.x + o.doorSeg[0][0], o.y + o.doorSeg[0][1], o.x + o.doorSeg[1][0], o.y + o.doorSeg[1][1], o]); }
@@ -621,7 +623,7 @@
   function traceShot(a, c, f, { segs, doors }, hole, rec, maxB) {   // maxB: bounces allowed before it's gone (rainbow balls: 2)
     let px = c.x + Math.cos(a) * 40, py = c.y + Math.sin(a) * 40, wy = py, vx = Math.cos(a) * ballSpeed(), vy = Math.sin(a) * ballSpeed(), tt = 0, first = null;
     const hr = hole ? hole.R * .85 : 0; if (rec) rec.pts.push([px, py]);
-    for (let k = 0; k < (rec ? (G.fast ? 3 : 4) : 9); k++) {   // the laser shows 3 bounces (Phill: fewer)
+    for (let k = 0; k < (rec ? (G.fast ? 3 : LASER_BOUNCES + 1) : 9); k++) {   // Phill: up to 30 bounces, fading (rainbow balls: their 2)
       const rx = vx, ry = vy - f, rs = Math.hypot(rx, ry), dx = rx / rs, dy = ry / rs;
       let best = Infinity, kind = null, seg = null;
       for (const sg of segs) { const h = raySeg(px, py, dx, dy, sg); if (h && h.t / rs < best) { best = h.t / rs; kind = 'seg'; seg = sg; } }
@@ -637,7 +639,7 @@
         rec.pts.push([qx, qy]); }
       if (kind === 'hole') { if (rec) rec.goal = { s: hole }; return first || [px, wy]; }
       if (kind === 'door') { if (rec) rec.goal = { s: door }; return null; }
-      if (rec && kind === 'seg' && seg[6] && seg[6].notes) rec.touched.push(seg[6]);
+      if (rec && kind === 'seg' && seg[6] && seg[6].notes) { rec.touched.push(seg[6]); rec.tk.push(k); }
       if (!first) first = [px, wy];
       if (maxB != null && k + 1 > maxB) return null;
       if (kind === 'side') vx = -vx; else if (kind === 'top') vy = -vy;
@@ -665,6 +667,30 @@
   // RAINBOW ORB (Phill, Dec 6): a small neon rainbow ball appears with the purple zone, a few seconds before the black hole.
   // Hit it with a cannon ball and every ball flies super fast (ORB_SPEED x) until the black hole is cleared (or lost).
   const ORB_R = 13, ORB_SPEED = 1.9, RAINBOW = ['#FF3B5C', '#FF9F1C', '#FFE14D', '#3DFF8F', '#3D9BFF', '#B65CFF'];
+  // PURPLE SHIELD (Phill, Dec 6): only when there are a lot of shapes and the player is close to losing, a shield icon shows up.
+  // Hit it with a ball and shapes can't hurt the cannon for SHIELD_SEC seconds.
+  const SHIELD_R = 15, SHIELD_SEC = 20;
+  function shieldStep(t, fall) {
+    if (G.shieldIcon) { G.shieldIcon.y += fall; if (G.shieldIcon.y - SHIELD_R > H) G.shieldIcon = null; return; }
+    if (t < (G.shieldUntil || 0) || t < (G.shieldNext || 0)) return;
+    const live = G.stacks.filter((s) => !s.solid && !s.bh), low = Math.max(0, ...live.map((s) => s.y + s.R)), floor = H - stripH();
+    const danger = (live.length >= 4 && low > H * .55) || (live.length >= 3 && low > floor - 70);
+    if (!danger) return;
+    for (let k = 0; k < 12; k++) { const x = 30 + Math.random() * (W - 60), y = 90 + Math.random() * H * .3;
+      if (G.stacks.every((o) => Math.hypot(o.x - x, o.y - y) > o.R + SHIELD_R + 12)) { G.shieldIcon = { x, y, t0: t }; return; } }
+  }
+  function shieldPath(x, y, r) { g.beginPath(); g.moveTo(x, y - r); g.quadraticCurveTo(x + r * .95, y - r * .85, x + r * .85, y - r * .2); g.quadraticCurveTo(x + r * .7, y + r * .6, x, y + r); g.quadraticCurveTo(x - r * .7, y + r * .6, x - r * .85, y - r * .2); g.quadraticCurveTo(x - r * .95, y - r * .85, x, y - r); g.closePath(); }
+  function drawShieldIcon(t) {
+    const o = G.shieldIcon; if (!o) return; const pop = Math.min(1, (t - o.t0) / .35), r = SHIELD_R * (.6 + .4 * pop) * (1 + .06 * Math.sin(t * 7));
+    g.save(); g.shadowColor = '#AC4FFB'; g.shadowBlur = 20; g.fillStyle = rgba('#6D3BF8', .45); g.strokeStyle = '#C792FF'; g.lineWidth = 2.5; shieldPath(o.x, o.y, r); g.fill(); g.stroke();
+    g.shadowBlur = 0; g.strokeStyle = rgba('#FFF4EA', .8); g.lineWidth = 1.5; shieldPath(o.x, o.y, r * .55); g.stroke(); g.restore();
+  }
+  function drawShield(t) {   // the bubble round the cannon while shielded; it flickers in the last 3 s
+    if (!G.on || G.over || !(t < (G.shieldUntil || 0))) return; const left = G.shieldUntil - t, c = cannon();
+    const a = left > 3 ? .8 : .8 * (.5 + .5 * Math.sin(t * 22)), r = 44 + 2 * Math.sin(t * 4);
+    g.save(); g.shadowColor = '#AC4FFB'; g.shadowBlur = 24; g.strokeStyle = rgba('#C792FF', a); g.lineWidth = 3; g.beginPath(); g.arc(c.x, c.y, r, 0, 7); g.stroke();
+    g.shadowBlur = 0; g.fillStyle = rgba('#6D3BF8', a * .14); g.fill(); g.restore();
+  }
   function fastBounce(b, t) {   // Phill: a rainbow ball gets two bounces off walls or shapes; the third one ends it
     if (!b.fast) return false; b.bounces = (b.bounces || 0) + 1; if (b.bounces <= 2) return false;
     burst(b.x, b.y, RAINBOW[b.bounces % 6], t, 5); b.dead = true; return true; }
@@ -782,7 +808,7 @@
   function sweetControls() {
     const sw = G.on && !G.over && G.sweet ? G.sweet : null; if (!sw) return;
     const sp = [...pads.values()].find((p) => p.y >= H - stripH());
-    if (sp ? Math.abs(sp.x - sw.rx) < 34 : Math.abs(railTarget * W - sw.rx) < 20) { railTarget = railX = sw.rx / W; }
+    // Phill: the purple block is gone, so no rail magnet
     sw.lock = false;   // Phill: never lock the aim on a target, the player aims by hand
   }
   function drawSweetRail(t) {
@@ -889,9 +915,10 @@
     for (const m of notes) for (const dt of [-7, 7]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); o.stop(t + .32); }
   }
   function lzPadOff(t, tc) { const p = lzPad; if (!p) return; lzPad = null; tc = tc || .03; p.out.gain.cancelScheduledValues(t); p.out.gain.setTargetAtTime(0, t, tc); for (const o of p.oscs) o.stop(t + tc * 8 + .05); }
+  const LZ_BEAMS = 6;   // the beam sounds listen to the first 6 beams (the bright ones and a few faint)
   function laserMusic(t) {
     if (!ctx || T.muted || G.over || G.paused) { lzPadOff(t); lzCross = 0; return; }
-    const { pts, touched } = sightPath(), n = laserCrossings(pts);
+    const sp0 = sightPath(), pts = sp0.pts.slice(0, LZ_BEAMS + 1), touched = sp0.tk ? sp0.touched.filter((_, i) => sp0.tk[i] < LZ_BEAMS) : sp0.touched, n = laserCrossings(pts);
     const shapes = []; for (let i = touched.length - 1; i >= 0 && shapes.length < 2; i--) if (!shapes.includes(touched[i])) shapes.push(touched[i]);
     // Phill: one note per beam in view, climbing the chord; past its top, start again from the root an octave up
     const beams = pts.filter((p, i) => i < pts.length - 1 && inView(p, pts[i + 1])).length || 1;
@@ -937,18 +964,19 @@
     const c = cannon(), fall = gFall() * dt;
     // the cannon fires by itself
     fireAcc += dt * gFireRate();
-    while (fireAcc >= 1) { fireAcc--; const sp = G.sweet && G.sweet.onRail ? 0 : (Math.random() - .5) * .03, ax = aim.x * Math.cos(sp) - aim.y * Math.sin(sp), ay = aim.x * Math.sin(sp) + aim.y * Math.cos(sp);
+    while (fireAcc >= 1) { fireAcc--; const sp = G.fast ? 0 : (Math.random() - .5) * .03, ax = aim.x * Math.cos(sp) - aim.y * Math.sin(sp), ay = aim.x * Math.sin(sp) + aim.y * Math.cos(sp);
       if (T.balls.length < 600) T.balls.push({ x: c.x + ax * 40, y: c.y + ay * 40, vx: ax * ballSpeed(), vy: ay * ballSpeed(), t0: t, fast: !!G.fast }); }
     // shapes cascade down; off the bottom = gone; touching the cannon = game over
     for (const st of G.stacks) st.y += fall;
     for (const b of T.balls) if (b.inside) b.y += fall;
     if (G.orb) { G.orb.y += fall; if (G.orb.y - ORB_R > H) G.orb = null; }
+    shieldStep(t, fall);
     G.stacks = G.stacks.filter((st) => { if (st.y - st.R > H + 10) { for (const b of T.balls) if (b.inside === st) { b.inside = null; b.t0 = -1e9; } return false; } return true; });
     for (const st of G.stacks) {
       const hitC = inPoly(st, c.x, c.y) || st.verts.some((p, i) => { const q = st.verts[(i + 1) % st.verts.length]; const fake = { x: c.x, y: c.y, vx: 0, vy: 0 };
         const ex = q[0] - p[0], ey = q[1] - p[1], tt = clamp(((c.x - st.x - p[0]) * ex + (c.y - st.y - p[1]) * ey) / (ex * ex + ey * ey), 0, 1);
         return Math.hypot(c.x - st.x - p[0] - ex * tt, c.y - st.y - p[1] - ey * tt) < CANNON_R; });
-      if (hitC && !(G.sweet && G.sweet.onRail)) return gOver(t);   // Phill: invincible while locked in a sweet-spot rail zone
+      if (hitC && !(t < G.shieldUntil)) return gOver(t);   // shielded (purple shield power-up) = shapes can't hurt the cannon
     }
     // sweet spots: one group at a time, endless (each one designed on the fly)
     sweetStep(fall, t);
@@ -964,6 +992,8 @@
         b.x += b.vx * dt / sub; b.y += b.vy * dt / sub;
         if (G.orb && !b.inside && Math.hypot(b.x - G.orb.x, b.y - G.orb.y) < ORB_R + BALL_R) {   // hit the rainbow orb: super fast balls
           for (let q = 0; q < 6; q++) burst(G.orb.x, G.orb.y, RAINBOW[q], t, 6); G.orb = null; G.fast = true; b.dead = true; break; }
+        if (G.shieldIcon && !b.inside && Math.hypot(b.x - G.shieldIcon.x, b.y - G.shieldIcon.y) < SHIELD_R + BALL_R) {   // the shield power-up
+          burst(G.shieldIcon.x, G.shieldIcon.y, '#C792FF', t, 30); G.shieldIcon = null; G.shieldUntil = t + SHIELD_SEC; G.shieldNext = t + SHIELD_SEC + 15; b.dead = true; break; }
         const wb = (b.x < 4 && b.vx < 0) || (b.x > W - 4 && b.vx > 0) || (b.y < 4 && b.vy < 0) || (b.y > H - 4 && b.vy > 0);
         if (b.x < 4) { b.x = 4; b.vx = Math.abs(b.vx); b.banked = true; } else if (b.x > W - 4) { b.x = W - 4; b.vx = -Math.abs(b.vx); b.banked = true; }
         if (b.y < 4) { b.y = 4; b.vy = Math.abs(b.vy); b.banked = true; } else if (b.y > H - 4) { b.y = H - 4; b.vy = -Math.abs(b.vy); b.banked = true; }
@@ -1074,7 +1104,7 @@
     g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'source-over';
     g.fillStyle = '#100122'; g.fillRect(0, 0, W, H);
     const vg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, 'rgba(74,14,109,.35)'); vg.addColorStop(1, 'rgba(16,1,34,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
-    if (G.on) { if (!G.over) drawZone(t); for (const s of G.stacks) (s.bh ? drawHole : s.bumper ? drawBumper : drawShape)(s, t); drawSweetSpot(t); drawOrb(t); } else for (const s of T.stacks) drawStack(s, t);
+    if (G.on) { if (!G.over) drawZone(t); for (const s of G.stacks) (s.bh ? drawHole : s.bumper ? drawBumper : drawShape)(s, t); drawSweetSpot(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
     g.globalCompositeOperation = 'lighter';
     for (const b of T.balls) {
       if (b.inside) { const s = b.inside, act = G.on ? (t - (b.hitAt || -9) < .12 ? {} : null) : s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = G.on ? 9 : s.hold - (t - b.tin);
@@ -1138,12 +1168,12 @@
     return t > .5 && u >= 0 && u <= 1 ? { t, ex, ey } : null;
   }
   function sightPath() {
-    if (G.on) { const c = cannon(), hole = G.stacks.find((s) => s.bh) || null, rec = { pts: [], touched: [], goal: null };
+    if (G.on) { const c = cannon(), hole = G.stacks.find((s) => s.bh) || null, rec = { pts: [], touched: [], tk: [], goal: null };
       traceShot(aimAng, c, gFall(), traceWorld(G.stacks, hole), hole, rec); return rec; }
-    const c = cannon(), { walls, goals } = sightSegments(); let px = c.x + aim.x * 40, py = c.y + aim.y * 40, dx = aim.x, dy = aim.y, left = Math.hypot(W, H) * 2.2;
+    const c = cannon(), { walls, goals } = sightSegments(); let px = c.x + aim.x * 40, py = c.y + aim.y * 40, dx = aim.x, dy = aim.y, left = Math.hypot(W, H) * 14;
     if (G.on) { dy -= gFall() / BALL_SPEED; const l = Math.hypot(dx, dy); dx /= l; dy /= l; }   // in the game the laser shows the path relative to the falling shapes, which is where balls really land
     const pts = [[px, py]], touched = []; let goal = null;
-    for (let k = 0; k < 4 && left > 0; k++) {
+    for (let k = 0; k < LASER_BOUNCES + 1 && left > 0; k++) {
       let best = null, isGoal = null;
       for (const w of walls) { const h = raySeg(px, py, dx, dy, w); if (h && (!best || h.t < best.t)) { best = h; best.owner = w[4]; isGoal = null; } }
       for (const gl of goals) { const h = raySeg(px, py, dx, dy, gl.seg); if (h && (!best || h.t < best.t)) { best = h; isGoal = gl; } }
@@ -1157,11 +1187,11 @@
   }
   function drawSight(t) {
     if (G.over) return; const { pts, goal } = sightPath(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
-    for (let i = 0; i < pts.length - 1; i++) {   // each bounce gets a little fainter
-      const a = Math.max(.12, .75 - i * .17), [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
-      g.strokeStyle = rgba(goal && goal.s.bh ? '#FDC626' : '#F525C4', a * .35); g.lineWidth = 6; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
-      g.strokeStyle = rgba('#FFF4EA', a); g.lineWidth = 1.5; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
-      if (i > 0) { g.fillStyle = rgba('#FDE8B9', a); g.beginPath(); g.arc(x1, y1, 3, 0, 7); g.fill(); }
+    for (let i = pts.length - 2; i >= 0; i--) {   // faint ones first so the main beam sits on top
+      const a = beamAlpha(i), main = i === 0, [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+      g.strokeStyle = rgba(goal && goal.s.bh ? '#FDC626' : '#F525C4', a * (main ? .5 : .35)); g.lineWidth = main ? 9 : i === 1 ? 6 : 4; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+      g.strokeStyle = rgba('#FFF4EA', a); g.lineWidth = main ? 2.4 : i === 1 ? 1.5 : 1; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+      if (i > 0 && i < 3) { g.fillStyle = rgba('#FDE8B9', a); g.beginPath(); g.arc(x1, y1, 3, 0, 7); g.fill(); }
     }
     if (goal) { const [x, y] = pts[pts.length - 1], pr = 10 + 3 * Math.sin(t * 10); g.strokeStyle = rgba(goal.s.col, .95); g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, pr, 0, 7); g.stroke(); }
     g.lineCap = 'butt'; g.globalCompositeOperation = 'source-over';
@@ -1172,7 +1202,7 @@
     g.strokeStyle = rgba('#AC4FFB', moving ? .55 : .25); g.lineWidth = 1; g.setLineDash([2, 8]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
     g.fillStyle = rgba('#FDE8B9', moving ? .5 : .28); g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('◀ slide to move ▶', 12, y + 8);
     if (firing && !firing.key) { g.strokeStyle = rgba('#FDE8B9', .45); g.lineWidth = 1.5; g.beginPath(); g.arc(firing.x, firing.y, 18, 0, 7); g.stroke(); }
-    drawSweetRail(t); drawSight(t);
+    drawShield(t); drawSight(t);
   }
   function drawCannon(t) {
     drawStrip(t);
