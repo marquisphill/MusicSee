@@ -586,7 +586,7 @@
     return { segs, doors }; }
   function traceShot(a, c, f, { segs, doors }, hole, rec) {
     let px = c.x + Math.cos(a) * 40, py = c.y + Math.sin(a) * 40, wy = py, vx = Math.cos(a) * BALL_SPEED, vy = Math.sin(a) * BALL_SPEED, tt = 0, first = null;
-    const hr = hole ? hole.R * .85 : 0; if (rec) rec.pts.push([px, wy]);
+    const hr = hole ? hole.R * .85 : 0; if (rec) rec.pts.push([px, py]);
     for (let k = 0; k < (rec ? 6 : 9); k++) {
       const rx = vx, ry = vy - f, rs = Math.hypot(rx, ry), dx = rx / rs, dy = ry / rs;
       let best = Infinity, kind = null, seg = null;
@@ -596,8 +596,11 @@
       if (vy < 0 && (4 - wy) / vy < best) { best = (4 - wy) / vy; kind = 'top'; } else if (vy > 0 && (H - 4 - wy) / vy < best) { best = (H - 4 - wy) / vy; kind = 'top'; }
       if (hole) { const ox = px - hole.x, oy = py - hole.y, B = ox * rx + oy * ry, C = ox * ox + oy * oy - hr * hr, disc = B * B - rs * rs * C;
         if (disc >= 0) { const th = (-B - Math.sqrt(disc)) / (rs * rs); if (th > 0 && th < best) { best = th; kind = 'hole'; } } }
-      if (!kind || tt + best > BALL_LIFE - .3) { if (rec) { const tl = Math.max(0, BALL_LIFE - .3 - tt); rec.pts.push([px + vx * tl, wy + vy * tl]); } return null; }
-      px += rx * best; py += ry * best; wy += vy * best; tt += best; if (rec) rec.pts.push([px, wy]);
+      if (!kind || tt + best > BALL_LIFE - .3) { if (rec) { const tl = Math.max(0, BALL_LIFE - .3 - tt); rec.pts.push([px + rx * tl, py + ry * tl]); } return null; }
+      px += rx * best; py += ry * best; wy += vy * best; tt += best;
+      if (rec) { let qx = px, qy = py;   // draw the bounce ON the wall (the ball's centre turns BALL_R away from it)
+        if (kind === 'seg') { qx -= seg[4] * BALL_R; qy -= seg[5] * BALL_R; } else if (kind === 'side') qx += vx < 0 ? -BALL_R : BALL_R; else if (kind === 'top') qy += vy < 0 ? -BALL_R : BALL_R;
+        rec.pts.push([qx, qy]); }
       if (kind === 'hole') { if (rec) rec.goal = { s: hole }; return first || [px, wy]; }
       if (kind === 'door') { if (rec) rec.goal = { s: door }; return null; }
       if (rec && kind === 'seg' && seg[6] && seg[6].notes) rec.touched.push(seg[6]);
