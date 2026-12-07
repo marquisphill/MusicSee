@@ -405,7 +405,7 @@
   // LASER VERSION (Phill, Dec 7: test page blackhole/laser.html sets window.STACK_LASER). No cannon balls: the laser itself clears
   // shapes. Light that gets in (through the opening, or a hole it burned) bounces around inside and runs the shape's clear timer.
   // Hitting a wall burns a hole if the laser stays in one spot (BURN_SPAN px) for BURN_SEC. The rainbow orb doubles laser power.
-  const HOLE_FEED = 3.5, LASER = !!window.STACK_LASER, BURN_SEC = 3, BURN_SPAN = 40, HOLE_W = 13, LIGHT_K = .5;   // LIGHT_K: seconds of light per ball the shape would need
+  const HOLE_FEED = 1.5, LASER = !!window.STACK_LASER, BURN_SEC = 3, BURN_SPAN = 40, HOLE_W = 13, LIGHT_K = .5;   // LIGHT_K: seconds of light per ball the shape would need
   const G = { on: false, over: false, stacks: [], cleared: 0, landed: 0, t0: 0, best: 0, spawnNext: 0, score: 0, boostUntil: 0, boostRate: 0, sweet: null, sweetNext: 0, groupsDone: 0 };
   try { G.best = +(localStorage.getItem(LASER ? 'bhd.toy.bestL' : 'bhd.toy.best2') || 0); } catch (e) {}   // best SCORE (bhd.toy.best was best stacks, before scoring)
   // Sustain (Phill): how long each ball sound rings. At the bottom every new hit on a shape cuts the last one off, so fast hits never
@@ -689,7 +689,7 @@
     if (T.muted) return; const ch = GPROG[Math.max(0, G.chord)], tens = BH_TENS[ch.name] || [2, 9, 14], step = BH_PHRASE[(G.melIdx = (G.melIdx || 0) + 1) % BH_PHRASE.length];
     // Phill (9:26 PM): in key and inside the progression, so the melody now walks the current chord's own tones (no tensions)
     const root = 72 + ch.root - (ch.root > 6 ? 12 : 0), ct = [ch.iv[1], ch.iv[2], 12, ch.iv[3]], m = root + (step[0] === 't' ? ct[+step[1] + 1] : ch.iv[+step[1] * 2]);
-    if (LASER) return bhStreamNote(m, t);   // Phill (Dec 7): light streams in now, so the melody sustains (see bhStreamNote)
+    if (LASER) return bhStreamNote(m, t, 30 / T.bpm);   // Phill (Dec 7): light streams in, so the melody plays 8th notes with noise and reverb
     const out = ctx.createGain(), wet = ctx.createGain(); out.connect(master); out.connect(wet); wet.gain.value = .55; wet.connect(bhVerb()); bhVerb().connect(master);
     out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.16, t + .006); out.gain.exponentialRampToValueAtTime(.0005, t + 1.4);
     for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .35], [3.01, 'sine', .12]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(t); o.stop(t + 1.5); }
@@ -697,14 +697,19 @@
   // BLACK HOLE STREAM (Phill, Dec 7, laser game): each melody note SUSTAINS (slow swell, held until about the next note), with a
   // breath of white noise tuned around the note and a lot of reverb. Under it, one sustained ROOT note (the current chord's root)
   // whose vibrato gets faster as the hole fills up (bhDrone).
-  function bhStreamNote(m, t) {
-    const len = (G.bhPer || HOLE_FEED) * 1.15, out = ctx.createGain(), wet = ctx.createGain();
+  function bhStreamNote(m, t, len0) {
+    const len = len0 || (G.bhPer || HOLE_FEED) * 1.15, out = ctx.createGain(), wet = ctx.createGain();
     out.connect(master); out.connect(wet); wet.gain.value = 1.1; wet.connect(bhVerb()); bhVerb().connect(master);
-    out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.075, t + .18); out.gain.setTargetAtTime(.055, t + .2, .6); out.gain.setTargetAtTime(0, t + len, .25);
+    out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.07, t + Math.min(.18, len * .3)); out.gain.setTargetAtTime(.05, t + len * .35, .2); out.gain.setTargetAtTime(0, t + len, .08);
     for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .3], [3.01, 'sine', .08]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(t); o.stop(t + len + 1.2); }
     const nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     const nz = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), ng = ctx.createGain(); nz.buffer = nb; nz.loop = true; bp.type = 'bandpass'; bp.frequency.value = Math.min(9000, hz(m) * 4); bp.Q.value = 1.6; ng.gain.value = .55;
     nz.connect(bp); bp.connect(ng); ng.connect(out); nz.start(t); nz.stop(t + len + 1.2);
+  }
+  function bhStream8(t) {   // the hole's melody on the 8th-note grid of the BPM clock, while light streams in
+    const step = 30 / T.bpm, now8 = Math.floor(Math.max(0, t - G.ct0) / step);
+    if (G.bh8 == null || G.bh8 <= now8 || G.bh8ct !== G.ct0) { G.bh8 = now8 + 1; G.bh8ct = G.ct0; }
+    while (G.ct0 + G.bh8 * step < t + .1) { bhMelody(G.ct0 + G.bh8 * step); G.bh8++; }
   }
   let bhD = null;
   function bhDrone(t, h) {
@@ -773,7 +778,7 @@
     bhVerbNode = ctx.createConvolver(); bhVerbNode.buffer = buf; return bhVerbNode;
   }
   function gEnter(s, b, t) {
-    if (s.bh) bhMelody(t);
+    if (s.bh && !LASER) bhMelody(t);   // laser game: the hole's melody runs in 8th notes while light streams in (bhStream8)
     s.got += b.fast ? 2 : 1; G.landed++;   // Phill: a rainbow ball counts as 2
     b.inside = s; b.tin = t; b.note = -1;   // trapped inside (this line had slipped into the comment above, so one ball counted every frame it was inside)
     s.flash = t; burst(b.x, b.y, s.col, t, 4); gHud();
@@ -801,8 +806,8 @@
     G.suckP = (G.suckP || []).filter((q) => { const hh = q.h; if (!G.stacks.includes(hh)) return false; const ddx = hh.x - q.x, ddy = hh.y - q.y, d = Math.hypot(ddx, ddy); q.v += dt * 520; const m = Math.min(d, q.v * dt); q.x += ddx / (d || 1) * m; q.y += ddy / (d || 1) * m; return d > 3 && t - q.t0 < 2; });
     if (goal && goal.bh && sp.bend) for (let j = 0; j < 4; j++) { const bp = sp.bend.pts, q = bp[Math.floor(Math.random() * bp.length * .6)];   // tiny glowing specks stream into the hole
       G.suckP.push({ x: q[0] + (Math.random() - .5) * 18, y: q[1] + (Math.random() - .5) * 18, v: 60 + Math.random() * 80, t0: t, h: goal, c: ['#FDC626', '#FFF4EA', '#F525C4', '#C792FF'][j] }); }
-    // Phill (Dec 7): about 5 s shorter than need x HOLE_FEED per hole
-    if (goal && goal.bh) { const per = goal.feedPer || (goal.feedPer = Math.max(1, (goal.need * HOLE_FEED - 5) / goal.need)); G.bhPer = per; goal.feed = (goal.feed || 0) + dt * P; while (goal.feed >= per && G.stacks.includes(goal)) { goal.feed -= per; gEnter(goal, { x: goal.x, y: goal.y, fast: false }, t); } }
+    // Phill (Dec 7, latest): back near the 1.2 s it was before "much much longer", a tad longer: HOLE_FEED 1.5 s per count
+    if (goal && goal.bh) { const per = HOLE_FEED; G.bhPer = per; goal.feed = (goal.feed || 0) + dt * P; while (goal.feed >= per && G.stacks.includes(goal)) { goal.feed -= per; gEnter(goal, { x: goal.x, y: goal.y, fast: false }, t); } }
     // burning: the first strong beam that hits a shape's wall heats that spot; stay within BURN_SPAN for BURN_SEC and it burns through
     const h = sp.hits.find((q) => q.k < 2 && clearable(q.o) && q.o !== goal);
     if (h) { const o = h.o, lx = h.x - o.x, ly = h.y - o.y;
@@ -811,17 +816,15 @@
       if (o.burn.p >= 1) { o.holes.push([o.burn.x, o.burn.y]); const bx = o.x + o.burn.x, by = o.y + o.burn.y; burst(bx, by, '#FFFFFF', t, 26); burst(bx, by, '#FFE14D', t, 18); o.holeFlash = t; o.burn = null;
         if (!T.muted) gHit(o, { banked: true }, t); } }
     for (const o of G.stacks) if (o.burn && o.burn.at < t - .2) o.burn = null;   // the laser moved off: it cools straight away
-    burnSound(t, G.stacks.find((o) => o.burn)); bhDrone(t, goal && goal.bh ? goal : null);
+    burnSound(t, G.stacks.find((o) => o.burn)); bhDrone(t, goal && goal.bh ? goal : null); if (goal && goal.bh && !T.muted) bhStream8(t); else G.bh8 = null;
   }
   // DIAMOND MELODY (Phill, Dec 7): shapes lit by a diamond's rainbow play music. The first lit shape plays the LEAD melody, the second
   // a HARMONY a diatonic third below it, the third an ARPEGGIO of the chord. All three are fixed parts written over the progression
   // (Cmaj7 Am7 Fmaj7 G6, 2 bars each, 8th-note grid on the BPM clock), so any part can drop out and the others carry on in time.
   // A role empties when its shape loses the light; the next newly lit shape takes the first empty role (ties: random).
-  const MEL_LEAD = [   // per chord: [8th step 0-15, midi, length in 8ths]
-    [[0, 76, 2], [2, 79, 2], [4, 83, 3], [7, 81, 1], [8, 79, 4], [12, 76, 2], [14, 74, 2]],
-    [[0, 72, 3], [3, 76, 1], [4, 79, 2], [6, 81, 2], [8, 79, 3], [11, 76, 1], [12, 72, 4]],
-    [[0, 77, 2], [2, 81, 2], [4, 84, 3], [7, 83, 1], [8, 81, 4], [12, 77, 2], [14, 76, 2]],
-    [[0, 74, 2], [2, 79, 2], [4, 83, 2], [6, 79, 2], [8, 76, 3], [11, 74, 1], [12, 71, 2], [14, 74, 2]]];
+  // Phill (Dec 7, later): lead in 1/4 notes, harmony the same rhythm (a third below), arp in 1/64 notes with a very short gate
+  const MEL_Q = [[76, 79, 83, 79, 81, 79, 76, 74], [72, 76, 79, 81, 79, 76, 72, 76], [77, 81, 84, 83, 81, 77, 76, 77], [74, 79, 83, 79, 76, 74, 71, 74]];
+  const MEL_LEAD = MEL_Q.map((row) => row.map((m, i) => [i * 2, m, 2]));   // per chord: [8th step 0-15, midi, length in 8ths]
   const CMAJ = [0, 2, 4, 5, 7, 9, 11], thirdBelow = (m) => { const pc = ((m % 12) + 12) % 12, i = CMAJ.indexOf(pc), j = i - 2, oct = Math.floor((m - pc) / 12); return j >= 0 ? oct * 12 + CMAJ[j] : (oct - 1) * 12 + CMAJ[j + 7]; };
   let melVerbNode = null;
   function melVerb() { if (melVerbNode && melVerbNode.context === ctx) return melVerbNode;
@@ -831,10 +834,10 @@
   function melNote(kind, m, at, len) {   // lead: bright detuned saws + vibrato; harmony: softer saw/triangle; arp: short plucky square
     if (!ctx || T.muted) return;
     const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), f = hz(m), end = at + len;
-    const lvl = kind === 'lead' ? .075 : kind === 'harm' ? .05 : .04, rel = kind === 'arp' ? .08 : .14;
+    const lvl = kind === 'lead' ? .075 : kind === 'harm' ? .05 : .035, rel = kind === 'arp' ? .012 : .14;
     lp.type = 'lowpass'; lp.Q.value = kind === 'arp' ? 4 : 1.5;
     lp.frequency.setValueAtTime(kind === 'arp' ? 3200 : 1400, at); lp.frequency.linearRampToValueAtTime(kind === 'lead' ? 3400 : kind === 'harm' ? 2000 : 900, at + Math.min(.12, len));
-    out.gain.setValueAtTime(0, at); out.gain.linearRampToValueAtTime(lvl, at + (kind === 'arp' ? .004 : .02)); out.gain.setTargetAtTime(lvl * (kind === 'arp' ? .25 : .7), at + .03, kind === 'arp' ? .06 : .2);
+    out.gain.setValueAtTime(0, at); out.gain.linearRampToValueAtTime(lvl, at + (kind === 'arp' ? .004 : .02)); if (kind !== 'arp') out.gain.setTargetAtTime(lvl * .7, at + .03, .2);
     out.gain.setTargetAtTime(0, end, rel / 3);
     const oscs = kind === 'lead' ? [['sawtooth', -7], ['sawtooth', 7], ['triangle', 0]] : kind === 'harm' ? [['sawtooth', -4], ['triangle', 4]] : [['square', 0]];
     const vib = ctx.createOscillator(), vg = ctx.createGain(); vib.frequency.value = 5.2; vg.gain.setValueAtTime(0, at); vg.gain.linearRampToValueAtTime(kind === 'arp' ? 0 : f * .006, at + Math.min(.35, len)); vib.connect(vg);
@@ -854,9 +857,14 @@
       for (const [s0, m, l] of MEL_LEAD[ci]) if (s0 === k) {
         if (R.lead) melNote('lead', m - gBend(R.lead), at, l * stepDur * .92);
         if (R.harm) melNote('harm', thirdBelow(m) - gBend(R.harm), at, l * stepDur * .92); }
-      if (R.arp) { const ch = GPROG[ci], tones = [...ch.iv, 12].map((iv) => 60 + ch.root + iv), seq = [0, 1, 2, 3, 4, 3, 2, 1], n = tones[seq[k % 8]]; melNote('arp', n - gBend(R.arp), at, stepDur * .8); }
       G.melNext++;
     }
+    // the arp: 1/64 notes (8 per 8th), up-down through the chord, each one a short blip
+    const a64 = stepDur / 8, now64 = Math.floor(Math.max(0, t - G.ct0) / a64);
+    if (!R.arp) G.arpNext = null; else {
+      if (G.arpNext == null || G.arpNext <= now64 || G.arpCt0 !== G.ct0) { G.arpNext = now64 + 1; G.arpCt0 = G.ct0; }
+      while (G.ct0 + G.arpNext * a64 < t + .1) { const at = G.ct0 + G.arpNext * a64, ci = Math.floor(G.arpNext / 128) % 4, ch = GPROG[ci], tones = [...ch.iv, 12].map((iv) => 60 + ch.root + iv), seq = [0, 1, 2, 3, 4, 3, 2, 1];
+        melNote('arp', tones[seq[G.arpNext % 8]] - gBend(R.arp), at, a64 * .3); G.arpNext++; } }
   }
   // BURN SOUND (Phill, Dec 7): while the laser burns a hole, metal welding (crackling arc hiss) over a sustained grimy reese bass:
   // detuned saws on the current chord's root, low octave, driven and low-passed, no wobble. It gets louder through the 3 burn phases.
