@@ -1105,11 +1105,11 @@
   // COLOUR BLAST clears every shape on screen. Losing the grid lets the colours fade back down.
   const CHECKER = !!window.SF_CHECKER, CK_MIN = 2, CK_RISE = 6;
   let ckFrame = -9;
+  // Phill (Dec 8): ONLY the barriers make the grid. Only the beam from its first barrier bounce onward counts (rec.snapAt).
   function ckSegs() { const sp = sightPath(), P = (sp && sp.pts) || [], out = [];
-    for (let i = 0; i < P.length - 1; i++) { const [x1, y1] = P[i], [x2, y2] = P[i + 1]; if (Math.hypot(x2 - x1, y2 - y1) > 12) out.push([x1, y1, x2, y2]); }
-    out.push(null);   // the diamonds' rainbow rays count too (a gap so they never count as neighbours of the beam)
-    for (const f of (sp && sp.fan) || []) if (Math.hypot(f.x2 - f.x1, f.y2 - f.y1) > 12) out.push([f.x1, f.y1, f.x2, f.y2]);
-    return out; }
+    if (!sp || sp.snapAt == null) return out;
+    for (let i = sp.snapAt; i < P.length - 1; i++) { const [x1, y1] = P[i], [x2, y2] = P[i + 1]; if (Math.hypot(x2 - x1, y2 - y1) > 12) out.push([x1, y1, x2, y2]); }
+    out.push(null); return out; }
   function ckCross(sg) { let n = 0;   // crossings between beams that aren't neighbours along the path
     for (let i = 0; i < sg.length; i++) for (let j = i + 2; j < sg.length; j++) { if (!sg[i] || !sg[j]) continue; const [a, b, c, d] = sg[i], [e, f, g2, h] = sg[j];
       const den = (c - a) * (h - f) - (d - b) * (g2 - e); if (Math.abs(den) < 1e-6) continue;
@@ -1130,7 +1130,7 @@
   // a beam only cuts a cell it (mostly) crosses, so cut-off beam ends don't slice cells into stripes.
   function ckCells() {
     const all = ckSegs(), cut = all.indexOf(null);
-    const sg = all.filter((q, i) => q && i !== 0 && i !== cut - 1 && Math.hypot(q[2] - q[0], q[3] - q[1]) >= 40);
+    const sg = all.filter((q, i) => q && i !== cut - 1 && Math.hypot(q[2] - q[0], q[3] - q[1]) >= 40);
     const bot = H - stripH(); let cells = [{ v: [[0, 0], [W, 0], [W, bot], [0, bot]], key: 1 }];
     for (let si = 0; si < sg.length; si++) { const [x1, y1, x2, y2] = sg[si], ex = x2 - x1, ey = y2 - y1, L = Math.hypot(ex, ey), nx = -ey / L, ny = ex / L, next = [];
       for (const c of cells) { const d = c.v.map(([x, y]) => (x - x1) * nx + (y - y1) * ny); if (!d.some((q) => q > .5) || !d.some((q) => q < -.5)) { next.push(c); continue; }
@@ -1257,7 +1257,7 @@
       if (maxB != null && k + 1 > maxB) return null;
       if (kind === 'side') vx = -vx; else if (kind === 'top') vy = -vy;
       else { const nx = seg[4], ny = seg[5], vn = vx * nx + vy * ny; if (vn < 0) { vx -= 2 * vn * nx; vy -= 2 * vn * ny; }
-        if (seg[6] && seg[6].snap) { const sp = Math.hypot(vx, vy), r2 = Math.SQRT1_2; let bd = null;   // barrier: the light leaves at exactly 45 degrees
+        if (seg[6] && seg[6].snap) { if (rec && rec.snapAt == null) rec.snapAt = rec.pts.length - 1; const sp = Math.hypot(vx, vy), r2 = Math.SQRT1_2; let bd = null;   // barrier: the light leaves at exactly 45 degrees
           for (const [ux, uy] of [[r2, r2], [r2, -r2], [-r2, r2], [-r2, -r2]]) { if (ux * nx + uy * ny < .05) continue; const dd = ux * vx + uy * vy; if (!bd || dd > bd[0]) bd = [dd, ux, uy]; }
           if (bd) { vx = bd[1] * sp; vy = bd[2] * sp; } }
         px += nx * .5; py += ny * .5; wy += ny * .5; }
