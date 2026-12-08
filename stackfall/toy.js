@@ -411,7 +411,7 @@
   // LASER VERSION (Phill, Dec 7: test page blackhole/laser.html sets window.STACK_LASER). No cannon balls: the laser itself clears
   // shapes. Light that gets in (through the opening, or a hole it burned) bounces around inside and runs the shape's clear timer.
   // Hitting a wall burns a hole if the laser stays in one spot (BURN_SPAN px) for BURN_SEC. The rainbow orb doubles laser power.
-  const HOLE_FEED = 1.5, LASER = !!window.STACK_LASER, BURN_SEC = 3, BURN_SPAN = 40, HOLE_W = 13, LIGHT_K = .5;   // LIGHT_K: seconds of light per ball the shape would need
+  const HOLE_FEED = 1.5, LASER = !!window.STACK_LASER, BURN_SEC = 1.5, BURN_SPAN = 40, HOLE_W = 17, LIGHT_K = .5;   // LIGHT_K: seconds of light per ball the shape would need
   const G = { on: false, over: false, stacks: [], cleared: 0, landed: 0, t0: 0, best: 0, spawnNext: 0, score: 0, boostUntil: 0, boostRate: 0, sweet: null, sweetNext: 0, groupsDone: 0 };
   try { G.best = +(localStorage.getItem(LASER ? 'bhd.toy.bestL' : 'bhd.toy.best2') || 0); } catch (e) {}   // best SCORE (bhd.toy.best was best stacks, before scoring)
   // Sustain (Phill): how long each ball sound rings. At the bottom every new hit on a shape cuts the last one off, so fast hits never
@@ -457,7 +457,11 @@
   // Harmony (Phill: every stack must work with the others). All shapes follow ONE shared progression, 2 bars per chord on the BPM clock,
   // so at any moment every shape is playing tones of the same chord. Each shape gets its own register (low / mid / high) so they
   // layer like a band instead of piling up in one octave. Progression: Cmaj7 - Am7 - Fmaj7 - G6 (all in C major).
-  const GPROG = [{ name: 'Cmaj7', root: 0, iv: [0, 4, 7, 11] }, { name: 'Am7', root: 9, iv: [0, 3, 7, 10] }, { name: 'Fmaj7', root: 5, iv: [0, 4, 7, 11] }, { name: 'G6', root: 7, iv: [0, 4, 7, 9] }];
+  const GPROG_L1 = [{ name: 'Cmaj7', root: 0, iv: [0, 4, 7, 11] }, { name: 'Am7', root: 9, iv: [0, 3, 7, 10] }, { name: 'Fmaj7', root: 5, iv: [0, 4, 7, 11] }, { name: 'G6', root: 7, iv: [0, 4, 7, 9] }];
+  // LEVEL 2 (Phill, Dec 8): a minor-key progression. A natural minor (Am7 Fmaj7 Dm7 Em7) shares C major's notes, so every melody,
+  // harmony-a-third-below and diamond voicing stays in key.
+  const GPROG_L2 = [{ name: 'Am7', root: 9, iv: [0, 3, 7, 10] }, { name: 'Fmaj7', root: 5, iv: [0, 4, 7, 11] }, { name: 'Dm7', root: 2, iv: [0, 3, 7, 10] }, { name: 'Em7', root: 4, iv: [0, 3, 7, 10] }];
+  let GPROG = GPROG_L1;
   const GROLES = [{ name: 'low', base: 48, pick: [0, 2] }, { name: 'mid', base: 60, pick: [0, 1, 2, 3] }, { name: 'high', base: 72, pick: [0, 1, 2, 3] }];
   const gChordDur = () => 8 * 60 / T.bpm;
   const holeUp = () => !!(G.sweet && G.sweet.hole && !G.sweet.hole.cleared && G.stacks.includes(G.sweet.hole));
@@ -511,7 +515,7 @@
   }
   // PRISM (Phill): a crystal. Balls bounce off it, but laser light goes in, fans out like a rainbow and leaves in many directions.
   // A shape held in that rainbow light for PRISM_SEC seconds clears. While the light fans out, a big reverb saw chord plays.
-  const PRISM_R = 30, PRISM_SEC = 3, PRISM_RAYS = 7, PRISM_FAN = 1.9;
+  const BLUE_CLEAR_X = 2, PRISM_R = 30, PRISM_SEC = 3, PRISM_RAYS = 7, PRISM_FAN = 1.9;
   // BLUE DIAMOND (Phill, Dec 6): only light coming OUT of a clear prism makes it refract (the cannon's own beam just bounces off).
   // It splits that light into even more beams (BLUE_RAYS), and while it fans, a richer chord plays: extended voicings
   // (9ths, 13ths, #11 on F) with bright harmonics and a slow shimmer.
@@ -532,6 +536,13 @@
     U: { v: [[-1, -1], [-.42, -1], [-.42, .3], [.42, .3], [.42, -1], [1, -1], [1, 1], [-1, 1]], lp: [0, .66] },
     chev: { v: [[0, -1], [1, .05], [1, 1], [0, .2], [-1, 1], [-1, .05]], lp: [0, -.2] },
     para: { v: [[-1, -.62], [.38, -.62], [1, .62], [-.38, .62]], lp: [0, .05] },
+    // level 2 shapes (Phill, Dec 8: new shapes). Only edges long enough for the opening can carry it.
+    house: { v: [[0, -1], [1, -.45], [1, 1], [-1, 1], [-1, -.45]], lp: [0, .3] },
+    arrow: { v: [[0, -1.05], [1.05, .05], [.5, .05], [.5, 1], [-.5, 1], [-.5, .05], [-1.05, .05]], lp: [0, .4] },
+    zed: { v: [[-1, -1], [.45, -1], [.45, -.15], [1, -.15], [1, 1], [-.45, 1], [-.45, .15], [-1, .15]], lp: [0, 0] },
+    bow: { v: [[-1, -1], [0, -.35], [1, -1], [1, 1], [0, .35], [-1, 1]], lp: [0, 0] },
+    kite: { v: [[0, -1], [.9, -.25], [0, 1.05], [-.9, -.25]], lp: [0, 0] },
+    trap: { v: [[-.55, -.8], [.55, -.8], [1, .8], [-1, .8]], lp: [0, .1] },
   };
   const FACE = { down: Math.PI / 2, up: -Math.PI / 2, left: Math.PI, right: 0 };
   const faceAng = (f) => typeof f === 'number' ? f : FACE[f] != null ? FACE[f] : FACE.down;
@@ -551,7 +562,7 @@
       const P1 = [mx - ux * G_DOOR / 2, my - uy * G_DOOR / 2], P2 = [mx + ux * G_DOOR / 2, my + uy * G_DOOR / 2]; segs.push([P, P1], [P2, Q]); doorSeg = [P1, P2]; doorN = [wind * uy, -wind * ux]; });
     return { v, segs, doorSeg, doorN, wind, lp: [def.lp[0] * R * .85, def.lp[1] * R * .85] };
   }
-  const REG = { tri: ['triangle', 3], sq: ['square', 4], pent: ['pentagon', 5], hex: ['hexagon', 6], circ: ['circle', 22] };
+  const REG = { tri: ['triangle', 3], sq: ['square', 4], pent: ['pentagon', 5], hex: ['hexagon', 6], circ: ['circle', 22], oct: ['octagon', 8] };
   function gPiece(x, y, kind, face, need, R) {   // one shape of a formation
     if (kind === 'prism') return makePrism(x, y); if (kind === 'blue') return makePrism(x, y, true);
     if (kind.startsWith('bump')) { const n = +kind.slice(4) || 4; return makeBumper(x, y, n, R * .8); }
@@ -581,6 +592,18 @@
     fortress: (d) => [{ x: .38, y: 0, k: 'bump3' }, { x: .62, y: 0, k: 'bump3' }, { x: .5, y: -120, k: RND(['U', 'T', 'hex']), f: 'up' }, { x: .12, y: -200, k: 'chev', f: 'left' }, { x: .88, y: -200, k: 'chev', f: 'right' }],
     prismCross: (d) => [{ x: .25, y: 0, k: 'prism' }, { x: .7, y: -110, k: RND(['L', 'T']), f: 'left', need: 3 + Math.round(d * 3) }, { x: .55, y: -260, k: 'hex', f: 'down', need: 3 + Math.round(d * 3) }, { x: .9, y: -250, k: 'bump4' }, { x: .45, y: -120, k: 'blue' }],
   };
+  // LEVEL 2 formations: the same ideas (wall banks, prism gardens, stairs, zigzags) built from the new shapes
+  const FORM2 = {
+    houseRow: (d) => [{ x: .2, y: 0, k: 'house', f: 'down' }, { x: .5, y: -40, k: 'oct', f: 'down' }, { x: .8, y: 0, k: 'house', f: 'down' }],
+    arrowGarden: (d) => [{ x: .5, y: 0, k: 'prism' }, { x: .2, y: -150, k: RND(['arrow', 'kite']), f: 'down', need: 2 + Math.round(d * 3) }, { x: .5, y: -220, k: 'trap', f: 'down', need: 2 + Math.round(d * 3) }, { x: .8, y: -150, k: RND(['oct', 'house']), f: 'down', need: 2 + Math.round(d * 3) }],
+    kitePair: (d) => [{ x: .15, y: 0, k: 'kite', f: 'left' }, { x: .85, y: -60, k: 'kite', f: 'right' }, { x: .5, y: -170, k: 'trap', f: 'down' }],
+    zedStairs: (d) => [{ x: .2, y: 0, k: 'zed', f: 'down' }, { x: .5, y: -100, k: 'oct', f: 'down' }, { x: .8, y: -200, k: 'zed', f: d < .4 ? 'down' : 'up' }],
+    bowWalls: (d) => [{ x: .14, y: 0, k: 'bow', f: 'left' }, { x: .86, y: -60, k: 'bow', f: 'right' }, { x: .5, y: -170, k: 'oct', f: 'down' }],
+    trapCross: (d) => [{ x: .25, y: 0, k: 'prism' }, { x: .7, y: -110, k: 'trap', f: 'left', need: 3 + Math.round(d * 3) }, { x: .55, y: -260, k: 'oct', f: 'down', need: 3 + Math.round(d * 3) }, { x: .9, y: -250, k: 'bump4' }, { x: .45, y: -120, k: 'blue' }],
+    octZig: (d) => [{ x: .25, y: 0, k: 'oct', f: 'right' }, { x: .75, y: -95, k: 'house', f: 'down' }, { x: .25, y: -190, k: 'kite', f: 'right' }, { x: .75, y: -285, k: 'oct', f: 'left' }],
+    arrowFunnel: (d) => [{ x: .28, y: 0, k: 'bump4' }, { x: .72, y: 0, k: 'bump4' }, { x: .5, y: -150, k: RND(['arrow', 'oct']), f: 'down' }, { x: .15, y: -230, k: 'trap', f: 'left' }],
+  };
+  const FORM_TABLE2 = [['houseRow', 0, 1, 2], ['arrowGarden', 0, 1, 2.2], ['kitePair', 0, 1, 2], ['zedStairs', 0, 1, 1.6], ['bowWalls', 0, 1, 1.6], ['trapCross', .2, 1, 1.3], ['octZig', .3, 1, 1.4], ['arrowFunnel', .2, 1, 1.4]];
   // [name, from difficulty, to difficulty, weight]
   const FORM_TABLE = [['wallBanks', 0, .7, 3], ['staircase', 0, .6, 2], ['prismGarden', 0, 1, 2.2], ['cornerPockets', .05, .9, 2], ['cupRow', .12, 1, 1.6],
     ['ceilingRow', .25, 1, 1.5], ['bumperFunnel', .2, 1, 1.5], ['diagonals', .3, 1, 1.4], ['zigzag', .45, 1, 1.4], ['fortress', .55, 1, 1.3], ['prismCross', .35, 1, 1.2]];
@@ -598,13 +621,13 @@
   }
   const NEED_X = 1;   // ball counts multiplier (Phill asked for +30% before the counting bug was found; set to 1.3 to bring it back)
   function gFormation(baseY) {
-    const d = gDiff(), pool = FORM_TABLE.filter(([n, a, b]) => d >= a && d <= b && n !== G.lastForm);
-    let pick = null; if (G.formNo < 3) pick = ['wallBanks', 'prismGarden', 'staircase'][G.formNo];   // the opening run: one bank, a prism, a staircase
+    const L2 = G.level === 2, FS = L2 ? FORM2 : FORM, d = gDiff(), pool = (L2 ? FORM_TABLE2 : FORM_TABLE).filter(([n, a, b]) => d >= a && d <= b && n !== G.lastForm);
+    let pick = null; if (G.formNo < 3) pick = (L2 ? ['houseRow', 'arrowGarden', 'kitePair'] : ['wallBanks', 'prismGarden', 'staircase'])[G.formNo];   // the opening run: one bank, a prism, a staircase
     if (G.forceForm) pick = G.forceForm;
     if (!pick) { let tot = pool.reduce((a, r) => a + r[3], 0), r = Math.random() * tot; for (const row of pool) { r -= row[3]; if (r <= 0) { pick = row[0]; break; } } pick = pick || pool[0][0]; }
     G.lastForm = pick; G.formNo++;
     const mirror = Math.random() < .5, flip = { left: 'right', right: 'left' }, Rf = Math.min(46, W * .115);
-    const pcs = FORM[pick](d), top = Math.min(...pcs.map((q) => q.y)), base = baseY != null ? baseY : -Rf - 20;
+    const pcs = FS[pick](d), top = Math.min(...pcs.map((q) => q.y)), base = baseY != null ? baseY : -Rf - 20;
     for (const q of pcs) {
       const x = clamp((mirror ? 1 - q.x : q.x) * W, Rf + EDGE_GAP, W - Rf - EDGE_GAP), f = mirror ? (typeof q.f === 'number' ? Math.PI - q.f : flip[q.f] || q.f) : q.f;
       // Phill: early shapes cleared before they were even fully in view, so the first minutes need a few more balls (+3, fading out by d = .4)
@@ -616,7 +639,7 @@
         const solids = G.stacks.filter((o) => o.solid || o.bumper || o.prism); let best = canHit(st, solids), bestSt = st; const orig = best;
         if (best < 1) for (const fa of [Math.PI / 2, Math.PI / 4, 3 * Math.PI / 4, 0, Math.PI, -Math.PI / 4, -3 * Math.PI / 4, -Math.PI / 2]) {
           gCount--; const alt = gPiece(x, py, q.k, fa, need, Rf), sc = canHit(alt, solids); if (sc > best) { best = sc; bestSt = alt; } if (best >= 1) break; }
-        if (best < 1) for (const k2 of ['pent', 'sq', 'hex']) for (const fa of [-Math.PI / 2, Math.PI, 0, -Math.PI / 4, -3 * Math.PI / 4]) {   // still not hittable everywhere: swap to a simpler shape
+        if (best < 1) for (const k2 of (L2 ? ['oct', 'trap', 'house'] : ['pent', 'sq', 'hex'])) for (const fa of [-Math.PI / 2, Math.PI, 0, -Math.PI / 4, -3 * Math.PI / 4]) {   // still not hittable everywhere: swap to a simpler shape
           if (best >= 1) break; gCount--; const alt = gPiece(x, py, k2, fa, need, Rf), sc = canHit(alt, solids); if (sc > best) { best = sc; bestSt = alt; } }
         st = bestSt; G.reach = (G.reach || []).concat([[q.k, orig, best]]).slice(-200);
       }
@@ -628,6 +651,20 @@
       if (pr && nb < (LASER ? 2 : 1) && Math.random() < (LASER ? .85 : .45)) placeBlue(pr); }   // often a blue diamond joins a clear one (laser version: more often, up to 2)
     return base + top - Rf;   // the formation's top edge
   }
+  // LEVELS (Phill, Dec 8): after L2_HOLES black holes, a quick break with no new shapes, then level 2: new shapes, minor key.
+  const L2_HOLES = 3, L2_BREAK = 5;
+  function setLevel(n, t) {
+    G.level = n; GPROG = n === 2 ? GPROG_L2 : GPROG_L1; MEL_Q = n === 2 ? MEL_Q2 : MEL_Q1; MEL_LEAD = melLead(MEL_Q);
+    G.formNo = 0; G.lastForm = null; G.ct0 = t; G.chord = -1; G.melNext = null; G.arpNext = null;
+  }
+  function levelBreak(t) {
+    G.lvlBreak = t + L2_BREAK; G.sweetNext = Math.max(G.sweetNext, G.lvlBreak + 20);
+    G.stacks = G.stacks.filter((s) => s.group || s.y + s.R > 0);   // the queue still hidden above the screen goes, so a real gap shows
+  }
+  function levelStep(t) {
+    if (G.lvlBreak && t >= G.lvlBreak) { G.lvlBreak = 0; setLevel(2, t); }
+    return !G.lvlBreak;   // false during the break: the director waits
+  }
   function gDirector(t) {   // a new formation once the last one has come fully in (plus a breath), and there's room
     const live = G.stacks.filter((o) => !o.solid && !o.bh).length, cap = (G.sparse ? 10 : 7) + Math.round(gDiff() * 3);
     const highest = Math.min(Infinity, ...G.stacks.map((o) => o.y - o.R));
@@ -637,7 +674,7 @@
   }
   function gStart() {
     G.custom = false; $('gExit').textContent = '✕ Toy';
-    G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.shieldUntil = 0; G.shieldNext = 0; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.clearLog = []; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; G.catchK = 1; G.melRoles = null; G.melNext = null; dronesStopAll(); lzPadOff(now()); $('gChord').textContent = GPROG[0].name;
+    G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.shieldUntil = 0; G.shieldNext = 0; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.clearLog = []; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; G.catchK = 1; G.melRoles = null; G.melNext = null; G.lvlBreak = 0; setLevel(+(new URLSearchParams(location.search).get('level') || window.SF_START_LEVEL) === 2 ? 2 : 1, now()); dronesStopAll(); lzPadOff(now()); $('gChord').textContent = GPROG[0].name;   // ?level=2 jumps straight to level 2 for testing
     T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true; $('toast').classList.remove('show');
     G.formNo = 0; G.lastForm = null; G.t0 = now();
     gFormation();   // Phill (Dec 7): shapes only ever cascade in from the top, the first ones too
@@ -689,7 +726,7 @@
   }
   // BLACK HOLE MELODY (Phill, Dec 6): each ball sucked in plays the next note of a little phrase. It leans on tensions over the
   // current chord (9ths, 11ths, 13ths, all in C major) so it stands apart from the shapes' chord tones. Bell-ish voice, long reverb.
-  const BH_TENS = { Cmaj7: [2, 9, 14], Am7: [2, 5, 11], Fmaj7: [7, 11, 14], G6: [2, 5, 10] };   // semitones above the chord root
+  const BH_TENS = { Cmaj7: [2, 9, 14], Am7: [2, 5, 11], Fmaj7: [7, 11, 14], G6: [2, 5, 10], Dm7: [2, 5, 9], Em7: [3, 5, 10] };   // semitones above the chord root
   const BH_PHRASE = ['t0', 't1', 'c1', 't2', 't1', 't0', 'c0', 't1'];                          // tension / chord-tone steps
   function bhMelody(t) {
     if (T.muted) return; const ch = GPROG[Math.max(0, G.chord)], tens = BH_TENS[ch.name] || [2, 9, 14], step = BH_PHRASE[(G.melIdx = (G.melIdx || 0) + 1) % BH_PHRASE.length];
@@ -829,8 +866,10 @@
   // (Cmaj7 Am7 Fmaj7 G6, 2 bars each, 8th-note grid on the BPM clock), so any part can drop out and the others carry on in time.
   // A role empties when its shape loses the light; the next newly lit shape takes the first empty role (ties: random).
   // Phill (Dec 7, later): lead in 1/4 notes, harmony the same rhythm (a third below), arp in 1/64 notes with a very short gate
-  const MEL_Q = [[76, 79, 83, 79, 81, 79, 76, 74], [72, 76, 79, 81, 79, 76, 72, 76], [77, 81, 84, 83, 81, 77, 76, 77], [74, 79, 83, 79, 76, 74, 71, 74]];
-  const MEL_LEAD = MEL_Q.map((row) => row.map((m, i) => [i * 2, m, 2]));   // per chord: [8th step 0-15, midi, length in 8ths]
+  const MEL_Q1 = [[76, 79, 83, 79, 81, 79, 76, 74], [72, 76, 79, 81, 79, 76, 72, 76], [77, 81, 84, 83, 81, 77, 76, 77], [74, 79, 83, 79, 76, 74, 71, 74]];
+  const MEL_Q2 = [[76, 72, 69, 72, 76, 79, 77, 76], [77, 76, 72, 69, 72, 76, 77, 81], [74, 77, 81, 77, 74, 72, 74, 77], [76, 79, 83, 79, 74, 71, 74, 76]];   // level 2, over Am7 Fmaj7 Dm7 Em7
+  const melLead = (q) => q.map((row) => row.map((m, i) => [i * 2, m, 2]));
+  let MEL_Q = MEL_Q1, MEL_LEAD = melLead(MEL_Q);   // per chord: [8th step 0-15, midi, length in 8ths]
   const CMAJ = [0, 2, 4, 5, 7, 9, 11], thirdBelow = (m) => { const pc = ((m % 12) + 12) % 12, i = CMAJ.indexOf(pc), j = i - 2, oct = Math.floor((m - pc) / 12); return j >= 0 ? oct * 12 + CMAJ[j] : (oct - 1) * 12 + CMAJ[j + 7]; };
   let melVerbNode = null;
   function melVerb() { if (melVerbNode && melVerbNode.context === ctx) return melVerbNode;
@@ -853,6 +892,7 @@
   }
   function diamondMelody(t, sp) {
     const lit = new Set(sp.fan.map((f) => f.hit).filter((o) => clearable(o) && G.stacks.includes(o))), R = G.melRoles || (G.melRoles = { lead: null, harm: null, arp: null });
+    const blueLit = new Set(sp.fan.filter((f) => f.blue).map((f) => f.hit));
     for (const k of ['lead', 'harm', 'arp']) if (R[k] && !lit.has(R[k])) R[k] = null;
     const fresh = [...lit].filter((o) => o !== R.lead && o !== R.harm && o !== R.arp).sort(() => Math.random() - .5);
     for (const k of ['lead', 'harm', 'arp']) if (!R[k] && fresh.length) R[k] = fresh.shift();
@@ -860,9 +900,12 @@
     if (G.melNext == null || G.melNext <= nowStep || G.melCt0 !== G.ct0) { G.melNext = nowStep + 1; G.melCt0 = G.ct0; }   // never play a backlog
     while (G.ct0 + G.melNext * stepDur < t + .1) {
       const at = G.ct0 + G.melNext * stepDur, st = G.melNext % 64, ci = st >> 4, k = st & 15;
-      for (const [s0, m, l] of MEL_LEAD[ci]) if (s0 === k) {
-        if (R.lead) melNote('lead', m - gBend(R.lead), at, l * stepDur * .92);
-        if (R.harm) melNote('harm', thirdBelow(m) - gBend(R.harm), at, l * stepDur * .92); }
+      // Phill (Dec 8): a shape lit by the BLUE diamond's rays plays its part twice as fast (8th notes through the same line)
+      const fastM = MEL_Q[ci][k % 8];
+      for (const [role, kind] of [[R.lead, 'lead'], [R.harm, 'harm']]) { if (!role) continue;
+        const pitch = (m) => (kind === 'harm' ? thirdBelow(m) : m) - gBend(role);
+        if (blueLit.has(role)) melNote(kind, pitch(fastM), at, stepDur * .9);
+        else for (const [s0, m, l] of MEL_LEAD[ci]) if (s0 === k) melNote(kind, pitch(m), at, l * stepDur * .92); }
       G.melNext++;
     }
     // the arp: 1/64 notes (8 per 8th), up-down through the chord, each one a short blip
@@ -914,8 +957,9 @@
     for (const s of G.stacks) { if (!clearable(s)) continue;
       // burned holes: a glowing ring in the wall
       for (const [hx, hy] of s.holes) { const x = s.x + hx, y = s.y + hy, fl = Math.max(0, 1 - (t - (s.holeFlash || -9)) / .6);
-        g.fillStyle = '#0B0118'; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); glowDot(x, y, 7 + 10 * fl, '#FFB347', .5 + .5 * fl);
-        g.strokeStyle = rgba('#FFE14D', .85); g.lineWidth = 2; g.beginPath(); g.arc(x, y, 6, 0, 7); g.stroke(); }
+        const hr = HOLE_W * .47;   // Phill (Dec 8): holes a bit bigger
+        g.fillStyle = '#0B0118'; g.beginPath(); g.arc(x, y, hr, 0, 7); g.fill(); glowDot(x, y, hr + 1 + 10 * fl, '#FFB347', .5 + .5 * fl);
+        g.strokeStyle = rgba('#FFE14D', .85); g.lineWidth = 2; g.beginPath(); g.arc(x, y, hr, 0, 7); g.stroke(); }
       // light inside: beams bouncing off the inner walls, and a soft glow
       if (s.entry && t - (s.lightAt || -9) < .12) { const pts = innerBeams(s);
         g.save(); g.beginPath(); s.verts.forEach(([vx, vy], i) => i ? g.lineTo(s.x + vx, s.y + vy) : g.moveTo(s.x + vx, s.y + vy)); g.closePath(); g.clip();
@@ -1037,8 +1081,9 @@
   }
   function prismStep(dt, t) {   // shapes held in the rainbow light clear after PRISM_SEC seconds of sustained touching
     const sp = G.on && !G.over ? sightPath() : null, lit = new Set(sp ? sp.fan.map((f) => f.hit).filter((o) => o && !o.solid && !o.bh) : []);
+    const blueLit = new Set(sp ? sp.fan.filter((f) => f.blue).map((f) => f.hit) : []);   // Phill (Dec 8): blue diamond light clears shapes faster
     for (const s of [...G.stacks]) { if (s.solid || s.bh) continue;
-      s.litOn = lit.has(s); if (s.litOn) { s.lit = (s.lit || 0) + dt; if (s.lit >= PRISM_SEC) { s.lit = 0; gClear(s, t); } } else s.lit = Math.max(0, (s.lit || 0) - dt * 3); }
+      s.litOn = lit.has(s); if (s.litOn) { s.lit = (s.lit || 0) + dt * (blueLit.has(s) ? BLUE_CLEAR_X : 1); if (s.lit >= PRISM_SEC) { s.lit = 0; gClear(s, t); } } else s.lit = Math.max(0, (s.lit || 0) - dt * 3); }
     // diamond timers: count down only while activated; at zero the diamond shatters
     const act = []; if (sp && sp.prism && sp.fan.length) act.push(sp.prism.o); if (sp && sp.blue) act.push(sp.blue);
     for (const o of act) { if (o.life == null) continue; o.life -= dt; if (o.life <= 0) { burst(o.x, o.y, o.blue ? '#3D9BFF' : '#BFF3FF', t, 22); G.stacks = G.stacks.filter((x) => x !== o); o.cleared = true; G.sightCache = null; } }
@@ -1065,7 +1110,7 @@
   }
   // the blue diamond's chord: extended voicings that fit the progression, additive harmonics (saw + sine partials) for a more
   // pronounced, singing tone, a brighter filter with a slow shimmer, lots of reverb. Glides when the chord changes.
-  const BLUE_EXT = { Cmaj7: [0, 7, 11, 14, 16, 21], Am7: [0, 7, 10, 14, 15, 17], Fmaj7: [0, 7, 11, 14, 16, 18], G6: [0, 7, 10, 14, 16, 21] };
+  const BLUE_EXT = { Cmaj7: [0, 7, 11, 14, 16, 21], Am7: [0, 7, 10, 14, 15, 17], Fmaj7: [0, 7, 11, 14, 16, 18], G6: [0, 7, 10, 14, 16, 21], Dm7: [0, 7, 10, 14, 15, 17], Em7: [0, 7, 10, 15, 17, 19] };
   let bluePad = null;
   function blueNotes() { const ch = GPROG[Math.max(0, G.chord)], r = 48 + ch.root - (ch.root > 6 ? 12 : 0); return (BLUE_EXT[ch.name] || [0, 7, 11, 14, 16, 21]).map((iv, i) => r + iv + (i ? 12 : 0)); }
   function bluePadStep(on, t) {
@@ -1210,9 +1255,11 @@
   // THE CLUSTER (Phill, Dec 6): the black hole sits inside a ring of solid shapes with only ONE way through (the gap).
   // The gap faces up or up-sideways (Phill: harder), so the only way in is a tricky bank off the ceiling.
   const CL_R = 30, CL_GAP = 52, SUCK_IN = BH_R + CL_R + 8 - CL_R * .2, SUCK_MOUTH = BH_R + 2 * CL_R + 14;   // suction: anywhere inside the ring, or in the gap's mouth
-  function clusterRing(hx, hy) {
-    const d = gDiff(), rr = BH_R + CL_R + 8, ga = (CL_GAP + 22 * (1 - d)) / rr + .55, side = Math.random() < .5;   // early holes: a wider gap
-    const up = .45 + Math.random() * (Math.PI / 2 - .45) * (.35 + .65 * d), gapA = side ? -up : -Math.PI + up;   // gap on the top or upper sides; early ones lean sideways (easier)
+  // Phill (Dec 8): vary it. Some holes (EASY_HOLE share) get a wider gap that faces almost sideways, so it's easier to reach.
+  const EASY_HOLE = .4;
+  function clusterRing(hx, hy, easy) {
+    const d = gDiff(), rr = BH_R + CL_R + 8, ga = (CL_GAP + 22 * (1 - d) + (easy ? 26 : 0)) / rr + .55, side = Math.random() < .5;   // early holes: a wider gap
+    const up = easy ? .12 + Math.random() * .3 : .45 + Math.random() * (Math.PI / 2 - .45) * (.35 + .65 * d), gapA = side ? -up : -Math.PI + up;   // gap on the top or upper sides; early ones lean sideways (easier)
     const m = Math.ceil((2 * Math.PI - ga) * rr / 36) + 1, step = (2 * Math.PI - ga) / (m - 1), pieces = [];
     for (let k = 0; k < m; k++) { const a = gapA + ga / 2 + k * step, nn = [4, 5, 6][Math.floor(Math.random() * 3)], rot = Math.random() * 2 * Math.PI, v = [];
       for (let q = 0; q < nn; q++) { const b = rot + 2 * Math.PI * q / nn; v.push([Math.cos(b) * CL_R, Math.sin(b) * CL_R]); }
@@ -1224,9 +1271,10 @@
   const BH_RINGS = true, CL_OUT = BH_R + 2 * CL_R + 8, RING_R = [CL_OUT + 36, CL_OUT + 22, CL_OUT + 8];   // outer -> inner
   function sweetDesign() {
     const cy = H - 46, t0 = performance.now(), reach = BH_R + 2 * CL_R + 10;
+    const easy = Math.random() < EASY_HOLE;
     for (let attempt = 0; attempt < 4000 && performance.now() - t0 < 120; attempt++) {
       const hole = { x: reach + 4 + Math.random() * (W - 2 * reach - 8), y: HOLE_Y + reach - BH_R + 40, R: BH_R, bh: true, segs: [], dc: [0, 0], doorN: [0, 1] };
-      const ring = clusterRing(hole.x, hole.y), shapes = ring.pieces;
+      const ring = clusterRing(hole.x, hole.y, easy), shapes = ring.pieces;
       const cx = W * (.12 + Math.random() * .76), c = { x: cx, y: cy };
       // one way through: from the hole outward, only directions inside the gap get out
       const segs = shapes.flatMap((o) => absSegs(o, BALL_R + 1)); let out = 0, leak = false;
@@ -1238,7 +1286,7 @@
       // no straight shot from (almost) anywhere on the rail
       const open = (dy) => { const sg = shapes.flatMap((o) => absSegs(Object.assign({}, o, { y: o.y + dy }), BALL_R + 1)); let n0 = 0, n1 = 0;
         for (let x = RAIL_PAD; x <= W - RAIL_PAD; x += 12) { n0++; const dx = hole.x - x, dyy = hole.y + dy - cy, L = Math.hypot(dx, dyy); if (!rayHit(x, cy, dx / L, dyy / L, sg, L - BH_R * .5)) n1++; } return n1 / n0; };
-      if (open(0) > .12 || open(130) > .12 || open(260) > .12) continue;
+      const lim = easy ? .3 : .12; if (open(0) > lim || open(130) > lim || open(260) > lim) continue;
       if (!solveShots(c, shapes, hole, gFall() / ORB_SPEED * 1.0, 2).length) continue;
       { const L = shapes.map((o) => Object.assign({}, o, { y: o.y + 130 })); if (!solveShots(c, L, Object.assign({}, hole, { y: hole.y + 130 }), gFall() / ORB_SPEED, 2).length) continue; }   // and still once it has fallen a bit   // a real line in with at most 2 bounces (rainbow balls get 2)
       return { cx, hole, shapes, gapA: ring.gapA, ga: ring.ga };
@@ -1282,7 +1330,7 @@
   function sweetCheck(grp, t) { if (grp === G.sweet && grp.hole && grp.hole.cleared) sweetEnd(true, t); }
   function sweetEnd(won, t) {
     const sw = G.sweet; if (!sw) return; G.sweet = null; G.sweetNext = t + 9 + Math.random() * 6; G.fast = false; G.orb = null;   // super fast lasts until the black hole is done
-    if (won) { G.sweetsCleared++; gBoost(G_SWEET_BOOST); }
+    if (won) { G.sweetsCleared++; gBoost(G_SWEET_BOOST); if (!G.custom && G.level === 1 && G.sweetsCleared >= L2_HOLES) levelBreak(t); }
     for (const m of sw.members) m.group = null;   // leftovers carry on as ordinary shapes
   }
   // clearing the black hole clears every shape below it
@@ -1544,7 +1592,7 @@
     // keep new shapes coming from the top (held back while a sweet-spot group is still sliding in, so nothing lands in its paths)
     // Phill: black holes shouldn't arrive alone. Shapes keep coming while the hole is on its way; they only pause for the last
     // stretch before it lands (or if its spot stays busy too long), and start again right behind it.
-    if (!G.custom) gDirector(t);   // never paused now: black holes join the queue instead of waiting for room
+    if (!G.custom && levelStep(t)) gDirector(t);   // never paused now (except the quick break before level 2): black holes join the queue instead of waiting for room
     if (G.custom && !G.over && !G.stacks.some((s) => !s.solid || s.bh)) return gOver(t, true);   // the cascade is done
     if (Math.floor(t * 4) !== G.hudTick) { G.hudTick = Math.floor(t * 4); gHud(); }
     // balls: small sub-steps so they can't skip through thin walls (more when they're super fast)
@@ -1966,5 +2014,5 @@
     $('gExit').textContent = '✕ Build';
   }
   $('bPlay').onclick = () => bPlay();
-  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece };
+  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece, sweetEnd, setLevel, levelBreak, FORM2, clusterRing };
 })();
