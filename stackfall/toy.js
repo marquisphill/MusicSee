@@ -534,10 +534,14 @@
     Object.assign(st, { gx: true, x, y, R, n, shape: 'barrier', kind, verts: v, segs, doorSeg: [[0, 0], [0, 0]], doorN: [0, 1], dc: [0, 0], need: 0, got: 0, role: 0, solid: true, bumper: true, barrier: true, snap: true });
     gSetChord(st); return st;
   }
-  function drawBarrier(s, t) {
-    g.save(); g.lineCap = 'round'; g.lineWidth = 4; g.strokeStyle = rgba('#7CFFCB', .9); g.shadowColor = '#7CFFCB'; g.shadowBlur = 14;
-    g.beginPath(); for (const [P, Q] of s.segs) { g.moveTo(s.x + P[0], s.y + P[1]); g.lineTo(s.x + Q[0], s.y + Q[1]); } g.stroke();
-    g.shadowBlur = 0; g.lineWidth = 1.2; g.strokeStyle = rgba('#FFFFFF', .8); g.stroke(); g.restore();
+  function drawBarrier(s, t) {   // Phill (Dec 8): rainbow colours running along the barrier like chase lights
+    g.save(); g.lineCap = 'round'; let along = 0;
+    for (const [P, Q] of s.segs) { const L = Math.hypot(Q[0] - P[0], Q[1] - P[1]), n = Math.max(2, Math.round(L / 6));
+      for (let i = 0; i < n; i++) { const u0 = i / n, u1 = (i + 1) / n, d = along + L * (u0 + u1) / 2, hue = ((d * 4 - t * 420) % 360 + 360) % 360;
+        const x0 = s.x + P[0] + (Q[0] - P[0]) * u0, y0 = s.y + P[1] + (Q[1] - P[1]) * u0, x1 = s.x + P[0] + (Q[0] - P[0]) * u1, y1 = s.y + P[1] + (Q[1] - P[1]) * u1;
+        const col = `hsl(${hue},100%,62%)`; g.strokeStyle = col; g.shadowColor = col; g.shadowBlur = 12; g.lineWidth = 4.5; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); }
+      along += L; }
+    g.shadowBlur = 0; g.lineWidth = 1.2; g.strokeStyle = rgba('#FFFFFF', .75); g.beginPath(); for (const [P, Q] of s.segs) { g.moveTo(s.x + P[0], s.y + P[1]); g.lineTo(s.x + Q[0], s.y + Q[1]); } g.stroke(); g.restore();
   }
   // PRISM (Phill): a crystal. Balls bounce off it, but laser light goes in, fans out like a rainbow and leaves in many directions.
   // A shape held in that rainbow light for PRISM_SEC seconds clears. While the light fans out, a big reverb saw chord plays.
