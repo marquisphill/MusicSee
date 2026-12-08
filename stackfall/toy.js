@@ -1293,7 +1293,7 @@
       if (maxB != null && k + 1 > maxB) return null;
       if (kind === 'side') vx = -vx; else if (kind === 'top') vy = -vy;
       else { const nx = seg[4], ny = seg[5], vn = vx * nx + vy * ny; if (vn < 0) { vx -= 2 * vn * nx; vy -= 2 * vn * ny; }
-        if (seg[6] && seg[6].snap && rec && rec.snapAt == null) rec.snapAt = rec.pts.length - 1;
+        if (seg[6] && seg[6].snap && rec && rec.snapAt == null) { rec.snapAt = rec.pts.length - 1; rec.snapSeg = seg; }
         if (seg[6] && seg[6].snap && !REAL_MIRROR) { const sp = Math.hypot(vx, vy), r2 = Math.SQRT1_2; let bd = null;   // barrier: the light leaves at exactly 45 degrees
           for (const [ux, uy] of [[r2, r2], [r2, -r2], [-r2, r2], [-r2, -r2]]) { if (ux * nx + uy * ny < .05) continue; const dd = ux * vx + uy * vy; if (!bd || dd > bd[0]) bd = [dd, ux, uy]; }
           if (bd) { vx = bd[1] * sp; vy = bd[2] * sp; } }
@@ -2006,7 +2006,7 @@
     g.strokeStyle = rgba('#AC4FFB', moving ? .55 : .25); g.lineWidth = 1; g.setLineDash([2, 8]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
     g.fillStyle = rgba('#FDE8B9', moving ? .5 : .28); g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('◀ slide to move ▶', 12, y + 8);
     if (firing && !firing.key) { g.strokeStyle = rgba('#FDE8B9', .45); g.lineWidth = 1.5; g.beginPath(); g.arc(firing.x, firing.y, 18, 0, 7); g.stroke(); }
-    drawShield(t); drawSight(t); drawFoldSliders();
+    drawShield(t); drawSight(t); drawHitAngle(); drawFoldSliders();
   }
   function drawCannon(t) {
     drawStrip(t);
@@ -2017,18 +2017,23 @@
     g.beginPath(); g.arc(0, 0, 24, 0, 7); g.fill(); g.stroke(); g.shadowBlur = 0;
     g.fillStyle = on ? '#FDE8B9' : '#FD80C3'; g.beginPath(); g.arc(0, 0, 7 + (on ? Math.sin(t * 40) * 1.5 : 0), 0, 7); g.fill();
     g.restore();
-    if (CHECKER) drawDegMeter(c, ang);
   }
-  // DEGREE METER (Phill, Dec 8; checker test): a little protractor round the cannon. 0 deg = right, 90 = straight up, 180 = left.
-  // Ticks every 22.5 deg (the line barriers' angles); the readout sits on the side away from the barrel.
-  function drawDegMeter(c, ang) {
-    const deg = -ang * 180 / Math.PI, r = 54; g.save(); g.lineCap = 'round';
-    g.strokeStyle = rgba('#7CFFCB', .25); g.lineWidth = 2; g.beginPath(); g.arc(c.x, c.y, r, Math.PI, 2 * Math.PI); g.stroke();
-    for (let d = 0; d <= 180; d += 22.5) { const a = -d * Math.PI / 180, big = d % 45 === 0, r0 = r - (big ? 6 : 4);
-      g.strokeStyle = rgba('#7CFFCB', big ? .7 : .45); g.lineWidth = big ? 2 : 1.4; g.beginPath(); g.moveTo(c.x + Math.cos(a) * r0, c.y + Math.sin(a) * r0); g.lineTo(c.x + Math.cos(a) * (r + 1), c.y + Math.sin(a) * (r + 1)); g.stroke(); }
-    g.fillStyle = '#FFFFFF'; g.beginPath(); g.arc(c.x + Math.cos(ang) * r, c.y + Math.sin(ang) * r, 3, 0, 7); g.fill();
-    const tx = c.x + (deg > 90 ? 76 : -76); g.font = '700 13px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = rgba('#0B0118', .7); g.fillRect(tx - 25, c.y - 30, 50, 20); g.fillStyle = '#7CFFCB'; g.fillText(deg.toFixed(1) + '°', tx, c.y - 20);
+  // ANGLE READOUT (Phill, Dec 8; checker test): where the beam meets a barrier line, a small arc between the incoming beam and the
+  // line, with the angle in degrees right next to that point. It turns bright when the bounce leaves at 45 deg (the grid lights).
+  function drawHitAngle() {
+    if (!CHECKER || !G.on || G.over) return; const sp = sightPath(); if (!sp || sp.snapAt == null || !sp.snapSeg) return;
+    const P = sp.pts, H0 = P[sp.snapAt], A0 = P[sp.snapAt - 1], B0 = P[sp.snapAt + 1]; if (!H0 || !A0) return;
+    const sg = sp.snapSeg, lx = sg[2] - sg[0], ly = sg[3] - sg[1], lL = Math.hypot(lx, ly), bx = A0[0] - H0[0], by = A0[1] - H0[1], bL = Math.hypot(bx, by);
+    if (lL < 1 || bL < 1) return;
+    let ux = lx / lL, uy = ly / lL; const vx = bx / bL, vy = by / bL; if (ux * vx + uy * vy < 0) { ux = -ux; uy = -uy; }   // the half of the line on the beam's side
+    const deg = Math.acos(Math.min(1, ux * vx + uy * vy)) * 180 / Math.PI;
+    let good = false; if (B0) { const a = Math.atan2(Math.abs(B0[1] - H0[1]), Math.abs(B0[0] - H0[0])); good = Math.abs(a - Math.PI / 4) <= MIRROR_TOL; }
+    const a1 = Math.atan2(uy, ux), a2 = Math.atan2(vy, vx); let da = a2 - a1; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+    const col = good ? '#7CFFCB' : '#FDE8B9', r = 24; g.save(); g.lineCap = 'round';
+    g.strokeStyle = rgba(col, .85); g.lineWidth = 2; g.beginPath(); g.arc(H0[0], H0[1], r, a1, a1 + da, da < 0); g.stroke();
+    const mid = a1 + da / 2, tx = H0[0] + Math.cos(mid) * (r + 22), ty = H0[1] + Math.sin(mid) * (r + 14);
+    g.font = '700 13px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = rgba('#0B0118', .7); g.fillRect(tx - 24, ty - 10, 48, 20); g.fillStyle = col; g.fillText(deg.toFixed(1) + '°', tx, ty);
     g.textAlign = 'left'; g.restore();
   }
   function frame() {
