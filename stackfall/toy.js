@@ -513,6 +513,36 @@
     Object.assign(st, { gx: true, x, y, R, n, shape: 'bumper', verts: v, segs: v.map((P, q) => [P, v[(q + 1) % n]]), doorSeg: [[0, 0], [0, 0]], doorN: [0, 1], dc: [0, 0], need: 0, got: 0, role: 0, solid: true, bumper2: true });
     gSetChord(st); return st;
   }
+  // BARRIERS (Phill, Dec 8; checker test version only): shapes missing a side. Not clearable, never kill; light bounces off both
+  // faces. Their walls SQUARE the light: it always leaves at exactly 45 degrees, so with the side walls and ceiling the beams form a
+  // grid of perfect squares (sitting on their corners). Kinds to try: open square, open triangle, open hexagon, corner (L).
+  // Phill (Dec 8): a bunch of kinds to test: open triangle/square/pentagon/hexagon/octagon, corner, open arc, two parallel bars.
+  const BARRIER_SHAPES = ['bHex', 'bSq', 'bTri', 'bL', 'bPent', 'bOct', 'bArc', 'bBars'];
+  // Phill (Dec 8, later): try plain single LINES instead. Fixed angles from flat (mirrored at random), short to long.
+  const LINE_KINDS = { lFlat: [0, 1], lTilt22: [22.5, 1], lDiag45: [45, 1], lTilt67: [67.5, 1], lUp: [90, 1], lLong: [0, 1.7] };
+  LINE_KINDS.lLongUp = [90, 1.7];
+  const BARRIER_KINDS = ['lLong', 'lLongUp'];   // Phill (Dec 8): long flat and upright lines only (easiest true 45: hit them at 45)
+  function makeBarrier(x, y, kind, fa, R) {
+    if (LINE_KINDS[kind]) { const [deg, len] = LINE_KINDS[kind], a = (Math.random() < .5 ? 1 : -1) * deg * Math.PI / 180, L = R * 1.15 * len, P = [-Math.cos(a) * L, -Math.sin(a) * L], Q = [Math.cos(a) * L, Math.sin(a) * L];
+      const st = makeStack({ col: '#7CFFCB', sound: G.sound, dir: 'up' });
+      Object.assign(st, { gx: true, x, y, R: L, n: 2, shape: 'barrier', kind, verts: [P, Q], segs: [[P, Q]], doorSeg: [[0, 0], [0, 0]], doorN: [0, 1], dc: [0, 0], need: 0, got: 0, role: 0, solid: true, bumper: true, barrier: true, snap: true });
+      gSetChord(st); return st; }
+    const n = { bTri: 3, bPent: 5, bHex: 6, bOct: 8, bArc: 12 }[kind] || 4, v = [];
+    for (let q = 0; q < n; q++) { const a = fa + Math.PI / n + 2 * Math.PI * q / n; v.push([Math.cos(a) * R, Math.sin(a) * R]); }   // edge n-1 -> 0 faces fa: that's the open side
+    const gone = kind === 'bL' ? [n - 1, n - 2] : kind === 'bArc' ? [n - 1, 0, n - 2] : kind === 'bBars' ? [n - 1, 1] : [n - 1], segs = v.map((P, q) => [P, v[(q + 1) % n]]).filter((_, q) => !gone.includes(q));
+    const st = makeStack({ col: '#7CFFCB', sound: G.sound, dir: 'up' });
+    Object.assign(st, { gx: true, x, y, R, n, shape: 'barrier', kind, verts: v, segs, doorSeg: [[0, 0], [0, 0]], doorN: [0, 1], dc: [0, 0], need: 0, got: 0, role: 0, solid: true, bumper: true, barrier: true, snap: true });
+    gSetChord(st); return st;
+  }
+  function drawBarrier(s, t) {   // Phill (Dec 8): rainbow colours running along the barrier like chase lights
+    g.save(); g.lineCap = 'round'; let along = 0;
+    for (const [P, Q] of s.segs) { const L = Math.hypot(Q[0] - P[0], Q[1] - P[1]), n = Math.max(2, Math.round(L / 6));
+      for (let i = 0; i < n; i++) { const u0 = i / n, u1 = (i + 1) / n, d = along + L * (u0 + u1) / 2, hue = ((d * 4 - t * 420) % 360 + 360) % 360;
+        const x0 = s.x + P[0] + (Q[0] - P[0]) * u0, y0 = s.y + P[1] + (Q[1] - P[1]) * u0, x1 = s.x + P[0] + (Q[0] - P[0]) * u1, y1 = s.y + P[1] + (Q[1] - P[1]) * u1;
+        const col = `hsl(${hue},100%,62%)`; g.strokeStyle = col; g.shadowColor = col; g.shadowBlur = 12; g.lineWidth = 4.5; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); }
+      along += L; }
+    g.shadowBlur = 0; g.lineWidth = 1.2; g.strokeStyle = rgba('#FFFFFF', .75); g.beginPath(); for (const [P, Q] of s.segs) { g.moveTo(s.x + P[0], s.y + P[1]); g.lineTo(s.x + Q[0], s.y + Q[1]); } g.stroke(); g.restore();
+  }
   // PRISM (Phill): a crystal. Balls bounce off it, but laser light goes in, fans out like a rainbow and leaves in many directions.
   // A shape held in that rainbow light for PRISM_SEC seconds clears. While the light fans out, a big reverb saw chord plays.
   const BLUE_CLEAR_X = 2, PRISM_R = 30, PRISM_SEC = 3, PRISM_RAYS = 7, PRISM_FAN = 1.9;
@@ -621,6 +651,7 @@
   }
   const NEED_X = 1;   // ball counts multiplier (Phill asked for +30% before the counting bug was found; set to 1.3 to bring it back)
   function gFormation(baseY) {
+    if (CHECKER) return barrierRow(baseY);   // Phill (Dec 8): the checker test is ONLY barriers, coming down in rows, one kind after another
     const L2 = G.level === 2, FS = L2 ? FORM2 : FORM, d = gDiff(), pool = (L2 ? FORM_TABLE2 : FORM_TABLE).filter(([n, a, b]) => d >= a && d <= b && n !== G.lastForm);
     let pick = null; if (G.formNo < 3) pick = (L2 ? ['houseRow', 'arrowGarden', 'kitePair'] : ['wallBanks', 'prismGarden', 'staircase'])[G.formNo];   // the opening run: one bank, a prism, a staircase
     if (G.forceForm) pick = G.forceForm;
@@ -647,6 +678,9 @@
     }
     if (LASER && Math.random() < .55 && G.stacks.filter((o) => o.prism && !o.blue).length < 3) {   // Phill (laser version): more diamonds
       for (let tr = 0; tr < 8; tr++) { const x = W * (.15 + Math.random() * .7), y = base + top * Math.random() - 30; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - y) < o.R + 60)) continue; G.stacks.push(makePrism(x, y)); break; } }
+    if (LASER && L2 && G.stacks.filter((o) => o.barrier).length < 2 && Math.random() < .6) {   // Phill (Dec 8): level 2 brings the grid-making line barriers (up to 2), cycling flat / upright
+      for (let tr = 0; tr < 10; tr++) { const x = W * (.18 + Math.random() * .64), y = base + top - 40 - tr * 30, R = Rf * .72; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - y) < o.R + R * 2 + 10)) continue;   // just above the formation
+        G.stacks.push(makeBarrier(x, y, BARRIER_KINDS[(G.barNo = (G.barNo || 0) + 1) % BARRIER_KINDS.length], Math.PI / 2 + (Math.random() - .5) * 1.2, R)); break; } }
     { const prs = G.stacks.filter((o) => o.prism && !o.blue), pr = prs[Math.floor(Math.random() * prs.length)], nb = G.stacks.filter((o) => o.blue).length;
       if (pr && nb < (LASER ? 2 : 1) && Math.random() < (LASER ? .85 : .45)) placeBlue(pr); }   // often a blue diamond joins a clear one (laser version: more often, up to 2)
     return base + top - Rf;   // the formation's top edge
@@ -664,6 +698,12 @@
   function levelStep(t) {
     if (G.lvlBreak && t >= G.lvlBreak) { G.lvlBreak = 0; setLevel(2, t); }
     return !G.lvlBreak;   // false during the break: the director waits
+  }
+  function barrierRow(baseY) {   // Phill (Dec 8): one at a time, scattered, with lots of room around each so nothing gets in the way
+    const Rf = Math.min(46, W * .115), R = Rf * .72, y = (baseY != null ? baseY : -Rf - 20) - 230, side = (G.barSide = !G.barSide);
+    const xf = side ? .2 + Math.random() * .3 : .5 + Math.random() * .3, k = BARRIER_KINDS[(G.barNo = (G.barNo || 0) + 1) % BARRIER_KINDS.length];
+    G.stacks.push(makeBarrier(W * xf, y, k, Math.PI / 2 + (Math.random() - .5) * 1.4, R));
+    return y - R;
   }
   function gDirector(t) {   // a new formation once the last one has come fully in (plus a breath), and there's room
     const live = G.stacks.filter((o) => !o.solid && !o.bh).length, cap = (G.sparse ? 10 : 7) + Math.round(gDiff() * 3);
@@ -808,7 +848,8 @@
   }
   function bhResolve(t) {   // the melody's ending: lands on the home chord's root with its 3rd, ringing out in the reverb
     const ch = GPROG[0], root = 72 + ch.root;
-    [[root + 4, 0], [root, .16], [root + 12, .32]].forEach(([m, d]) => {
+    [[root + ch.iv[1], 0], [root, .16], [root + 12, .32]].forEach(   // Phill (Dec 8): the home chord's own 3rd (minor in level 2), so it's in key
+    ([m, d]) => {
       const out = ctx.createGain(), wet = ctx.createGain(); out.connect(master); out.connect(wet); wet.gain.value = .6; wet.connect(bhVerb()); bhVerb().connect(master);
       const w = t + d; out.gain.setValueAtTime(0, w); out.gain.linearRampToValueAtTime(.17, w + .006); out.gain.exponentialRampToValueAtTime(.0005, w + 2.2);
       for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .35], [3.01, 'sine', .12]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(w); o.stop(w + 2.3); } });
@@ -1079,6 +1120,90 @@
     }
     if (blueHit) { rec.blue = blueHit.o; prismFan(rec, world, blueHit); }
   }
+  // CHECKERBOARD (Phill, Dec 8): in the main game it's part of LEVEL 2 (ckLive). checker.html (window.SF_CHECKER) is the barriers-only test page.
+  // When the laser's bounces cross each other and make a grid of diamond/square cells, every cell fills with its own random colour,
+  // faded and far away at first. Keep the grid up and the colours get brighter (G.ck 0 -> 1 over CK_RISE s); at full brightness a
+  // COLOUR BLAST clears every shape on screen. Losing the grid lets the colours fade back down.
+  const CHECKER = !!window.SF_CHECKER, ckLive = () => CHECKER || (LASER && G.level === 2), CK_MIN = 1, CK_RISE = 3, MIRROR_TOL = 5 * Math.PI / 180;
+  let REAL_MIRROR = true;   // Phill (Dec 8): accurate physics. Lines reflect like real mirrors; false = the old 45-degree snap
+  let ckFrame = -9;
+  // Phill (Dec 8): ONLY the barriers make the grid. Only the beam from its first barrier bounce onward counts (rec.snapAt).
+  function ckSegs() { const sp = sightPath(), P = (sp && sp.pts) || [], out = [];
+    if (!sp || sp.snapAt == null) return out;
+    if (REAL_MIRROR && P[sp.snapAt + 1]) {   // real mirrors: the grid only lights when the light leaves the line within MIRROR_TOL of 45 degrees
+      const [x1, y1] = P[sp.snapAt], [x2, y2] = P[sp.snapAt + 1], a = Math.atan2(Math.abs(y2 - y1), Math.abs(x2 - x1)); if (Math.abs(a - Math.PI / 4) > MIRROR_TOL) return out; }
+    for (let i = sp.snapAt; i < P.length - 1; i++) { const [x1, y1] = P[i], [x2, y2] = P[i + 1]; if (Math.hypot(x2 - x1, y2 - y1) > 12) out.push([x1, y1, x2, y2]); }
+    out.push(null); return out; }
+  function ckCross(sg) { let n = 0;   // crossings between beams that aren't neighbours along the path
+    for (let i = 0; i < sg.length; i++) for (let j = i + 2; j < sg.length; j++) { if (!sg[i] || !sg[j]) continue; const [a, b, c, d] = sg[i], [e, f, g2, h] = sg[j];
+      const den = (c - a) * (h - f) - (d - b) * (g2 - e); if (Math.abs(den) < 1e-6) continue;
+      const u = ((e - a) * (h - f) - (f - b) * (g2 - e)) / den, v = ((e - a) * (d - b) - (f - b) * (c - a)) / den; if (u > 0 && u < 1 && v > 0 && v < 1) n++; }
+    return n; }
+  function checkerStep(dt, t) {
+    if (!ckLive() || !G.on || G.over) { G.ck = 0; G.ckOn = false; return; }
+    const n = ckCross(ckSegs()); G.ckOn = n >= CK_MIN;
+    G.ck = G.ckOn ? Math.min(1, (G.ck || 0) + dt / CK_RISE * (1 + Math.min(1, (n - CK_MIN) * .1))) : Math.max(0, (G.ck || 0) - dt / 2.5);
+    if (G.ck >= 1) colorBlast(t);
+  }
+  // COLOUR BLAST SOUND (Phill, Dec 8: a cool sound in line with the game): a noise riser sweeps up into a big upward strum of the
+  // current chord over three octaves (detuned saws + triangle, like the prism pads), a deep sub drop on the root, and a long reverb tail.
+  function blastSound(t) {
+    if (!ctx || T.muted) return; const ch = GPROG[Math.max(0, G.chord)] || GPROG[0], root = 48 + ch.root - (ch.root > 6 ? 12 : 0), hit = t + .32;
+    { const len = Math.floor(ctx.sampleRate * .45), nb = ctx.createBuffer(1, len, ctx.sampleRate), d = nb.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const nz = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), ng = ctx.createGain(); nz.buffer = nb; bp.type = 'bandpass'; bp.Q.value = 2.5;
+      bp.frequency.setValueAtTime(300, t); bp.frequency.exponentialRampToValueAtTime(7000, hit); ng.gain.setValueAtTime(0, t); ng.gain.linearRampToValueAtTime(.12, hit - .02); ng.gain.linearRampToValueAtTime(0, hit + .05);
+      nz.connect(bp); bp.connect(ng); ng.connect(master); const w = ctx.createGain(); w.gain.value = .5; ng.connect(w); w.connect(melVerb()); nz.start(t); nz.stop(hit + .1); }
+    const notes = []; for (let o = 0; o < 3; o++) for (const iv of ch.iv) notes.push(root + 12 + o * 12 + iv); notes.push(root + 48);
+    notes.forEach((m, i) => { const at = hit + i * .028, out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), lvl = .045 * (1 - i / notes.length * .5);
+      lp.type = 'lowpass'; lp.frequency.setValueAtTime(5200, at); lp.frequency.exponentialRampToValueAtTime(900, at + 2.4);
+      out.gain.setValueAtTime(0, at); out.gain.linearRampToValueAtTime(lvl, at + .01); out.gain.exponentialRampToValueAtTime(.0005, at + 2.8);
+      for (const [type, det] of [['sawtooth', -9], ['sawtooth', 9], ['triangle', 0]]) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = hz(m); o.detune.value = det; o.connect(lp); o.start(at); o.stop(at + 3); }
+      lp.connect(out); out.connect(master); out.connect(wet); wet.gain.value = .7; wet.connect(melVerb()); });
+    { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(hz(root), hit); o.frequency.exponentialRampToValueAtTime(hz(root - 12), hit + .9);
+      og.gain.setValueAtTime(0, hit); og.gain.linearRampToValueAtTime(.3, hit + .01); og.gain.exponentialRampToValueAtTime(.0005, hit + 1.4); o.connect(og); og.connect(master); o.start(hit); o.stop(hit + 1.5); }
+  }
+  function colorBlast(t) {
+    blastSound(t);
+    G.ck = 0; G.blastAt = t; G.blastCells = ckCells();
+    for (const s of [...G.stacks]) { if (!clearable(s) || s.bh || s.y + s.R < 0) continue; burst(s.x, s.y, `hsl(${Math.random() * 360},95%,62%)`, t, 18); gClear(s, t); }
+    for (const s of [...G.stacks]) { if (!s.barrier || s.y + s.R < 0) continue;   // Phill (Dec 8): the barriers on screen go too, in rainbow bursts along their length
+      for (const [P, Q] of s.segs) for (let u = 0; u <= 1; u += .25) burst(s.x + P[0] + (Q[0] - P[0]) * u, s.y + P[1] + (Q[1] - P[1]) * u, `hsl(${(u * 300 + t * 200) % 360},100%,62%)`, t, 10);
+      G.stacks = G.stacks.filter((x) => x !== s); s.cleared = true; }
+    G.sightCache = null;
+  }
+  // Cells as real polygons (Phill, Dec 8: smooth edges, not pixels). Start with the play area and cut it along each beam;
+  // a beam only cuts a cell it (mostly) crosses, so cut-off beam ends don't slice cells into stripes.
+  function ckCells() {
+    const all = ckSegs(), cut = all.indexOf(null);
+    const sg = all.filter((q, i) => q && i !== cut - 1 && Math.hypot(q[2] - q[0], q[3] - q[1]) >= 40);
+    const bot = H - stripH(); let cells = [{ v: [[0, 0], [W, 0], [W, bot], [0, bot]], key: 1 }];
+    for (let si = 0; si < sg.length; si++) { const [x1, y1, x2, y2] = sg[si], ex = x2 - x1, ey = y2 - y1, L = Math.hypot(ex, ey), nx = -ey / L, ny = ex / L, next = [];
+      for (const c of cells) { const d = c.v.map(([x, y]) => (x - x1) * nx + (y - y1) * ny); if (!d.some((q) => q > .5) || !d.some((q) => q < -.5)) { next.push(c); continue; }
+        const A = [], B = [], chord = [];
+        for (let i = 0; i < c.v.length; i++) { const j = (i + 1) % c.v.length, P = c.v[i], Q = c.v[j];
+          (d[i] >= 0 ? A : B).push(P);
+          if ((d[i] >= 0) !== (d[j] >= 0)) { const u = d[i] / (d[i] - d[j]), X = [P[0] + (Q[0] - P[0]) * u, P[1] + (Q[1] - P[1]) * u]; A.push(X); B.push(X); chord.push(X); } }
+        if (chord.length !== 2) { next.push(c); continue; }
+        const tp = chord.map(([x, y]) => ((x - x1) * ex + (y - y1) * ey) / (L * L)), lo = Math.max(0, Math.min(...tp)), hi = Math.min(1, Math.max(...tp)), span = Math.abs(tp[1] - tp[0]);
+        if (span < 1e-6 || (hi - lo) / span < .6) { next.push(c); continue; }   // the beam covers too little of this cell to cut it
+        next.push({ v: A, key: (c.key * 31 + si * 2 + 1) >>> 0 }, { v: B, key: (c.key * 31 + si * 2 + 2) >>> 0 }); }
+      cells = next; }
+    // only closed cells: a beam above and below the cell's middle
+    return cells.filter((c) => { const cx = c.v.reduce((a, p) => a + p[0], 0) / c.v.length, cy = c.v.reduce((a, p) => a + p[1], 0) / c.v.length; let up = 0, dn = 0;
+      for (const [x1, y1, x2, y2] of sg) { if ((cx < x1) === (cx < x2)) continue; const yy = y1 + (y2 - y1) * (cx - x1) / (x2 - x1); if (yy < cy) up++; else dn++; }
+      return up && dn; }).map((c) => ({ v: c.v, col: `hsl(${(Math.imul(c.key, 2654435761) >>> 0) % 360},90%,58%)` }));
+  }
+  function ckFill(cells) { for (const c of cells) { g.fillStyle = c.col; g.beginPath(); c.v.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill(); } }
+  function drawChecker(t) {
+    if (!ckLive()) return;
+    const bl = Math.max(0, 1 - (t - (G.blastAt || -9)) / .9);
+    if (bl > 0 && G.blastCells) { g.save(); g.globalAlpha = bl; ckFill(G.blastCells); g.fillStyle = rgba('#FFFFFF', bl * .35); g.fillRect(0, 0, W, H); g.restore(); }
+    if (!G.ckOn && !(G.ck > 0)) return;
+    if (G.frameNo - ckFrame >= 2 || !G.ckCells) { ckFrame = G.frameNo; G.ckCells = ckCells(); }   // recut every other frame
+    const k = G.ck || 0; g.save(); g.globalAlpha = (G.ckOn ? 1 : .6) * (.08 + .55 * Math.pow(k, 1.1));   // Phill (Dec 8): dimmer in the background; stays dim longer, brightens near the blast
+    g.filter = k < .95 ? `blur(${(1 - k) * 2.5}px) saturate(${.35 + .85 * k}) brightness(${.6 + .4 * k})` : 'none';   // far away (soft, dull) -> close (sharp, vivid)
+    ckFill(G.ckCells); g.restore();
+  }
   function prismStep(dt, t) {   // shapes held in the rainbow light clear after PRISM_SEC seconds of sustained touching
     const sp = G.on && !G.over ? sightPath() : null, lit = new Set(sp ? sp.fan.map((f) => f.hit).filter((o) => o && !o.solid && !o.bh) : []);
     const blueLit = new Set(sp ? sp.fan.filter((f) => f.blue).map((f) => f.hit) : []);   // Phill (Dec 8): blue diamond light clears shapes faster
@@ -1135,6 +1260,7 @@
   const beamAlpha = (i) => i === 0 ? 1 : i === 1 ? .62 : Math.max(.025, .2 * Math.pow(.86, i - 2));   // 1st strongest, 2nd strong, then faint and fading
   function traceWorld(stacks, hole) { const segs = [], doors = [];
     for (const o of stacks) { if (o === hole) continue; segs.push(...absSegs(o, LASER ? 1.5 : BALL_R));
+      if (o.barrier) segs.push(...absSegs(o, -(LASER ? 1.5 : BALL_R)).map((q) => [q[0], q[1], q[2], q[3], -q[4], -q[5], q[6]]));   // open shapes: the inside faces bounce too
       if (!o.solid && !o.bh && !o.bumper && o.doorSeg) doors.push([o.x + o.doorSeg[0][0], o.y + o.doorSeg[0][1], o.x + o.doorSeg[1][0], o.y + o.doorSeg[1][1], o]); }
     return { segs, doors }; }
   function traceShot(a, c, f, { segs, doors }, hole, rec, maxB) {   // maxB: bounces allowed before it's gone (rainbow balls: 2)
@@ -1175,7 +1301,12 @@
       if (!first) first = [px, wy];
       if (maxB != null && k + 1 > maxB) return null;
       if (kind === 'side') vx = -vx; else if (kind === 'top') vy = -vy;
-      else { const nx = seg[4], ny = seg[5], vn = vx * nx + vy * ny; if (vn < 0) { vx -= 2 * vn * nx; vy -= 2 * vn * ny; } px += nx * .5; py += ny * .5; wy += ny * .5; }
+      else { const nx = seg[4], ny = seg[5], vn = vx * nx + vy * ny; if (vn < 0) { vx -= 2 * vn * nx; vy -= 2 * vn * ny; }
+        if (seg[6] && seg[6].snap && rec && rec.snapAt == null) { rec.snapAt = rec.pts.length - 1; rec.snapSeg = seg; }
+        if (seg[6] && seg[6].snap && !REAL_MIRROR) { const sp = Math.hypot(vx, vy), r2 = Math.SQRT1_2; let bd = null;   // barrier: the light leaves at exactly 45 degrees
+          for (const [ux, uy] of [[r2, r2], [r2, -r2], [-r2, r2], [-r2, -r2]]) { if (ux * nx + uy * ny < .05) continue; const dd = ux * vx + uy * vy; if (!bd || dd > bd[0]) bd = [dd, ux, uy]; }
+          if (bd) { vx = bd[1] * sp; vy = bd[2] * sp; } }
+        px += nx * .5; py += ny * .5; wy += ny * .5; }
     }
     return null;
   }
@@ -1311,7 +1442,7 @@
   }
   function sweetStep(fall, t) {
     const sw = G.sweet;
-    if (!sw) { if (t > G.sweetNext && G.cleared >= 2) sweetStart(t); return; }
+    if (!sw) { if (t > G.sweetNext && G.cleared >= 2 && !CHECKER) sweetStart(t); return; }   // checker test: no black holes
     sw.onRail = Math.abs(cannon().x - sw.rx) < SW_TOL;
     sw.held = sw.onRail ? sw.held + fall / Math.max(1e-6, gFall()) : 0;
     if (sw.phase === 'zone') {   // Phill: the hole must come soon after the rainbow orb, so the orb waits until the hole's spot is clear
@@ -1552,12 +1683,12 @@
   function gUpdate(dt, t) {
     schedule(); if (G.over) { sparksStep(dt, t); return; }
     G.frameNo = (G.frameNo || 0) + 1;
-    gHarmony(t); gZone(dt, t); gMelt(dt); laserMusic(t); prismStep(dt, t); if (LASER) laserStep(dt, t);
+    gHarmony(t); gZone(dt, t); gMelt(dt); laserMusic(t); prismStep(dt, t); checkerStep(dt, t); if (LASER) laserStep(dt, t);
     // Phill (Dec 7): no empty stretches, and shapes only ever cascade. While there's little to clear in view and nothing is near the
     // pitch-down zone, the whole cascade glides a little faster (eased, up to 2.2x) until the screen has enough again.
     if (!G.custom) {
       const fieldBot = H - stripH() - 90, clr = G.stacks.filter((o) => !o.solid && !o.bh), nView = clr.filter((o) => o.y > 60 && o.y < fieldBot).length;
-      const low = Math.max(-1e9, ...clr.map((o) => o.y + o.R)); G.sparse = nView < 4 + Math.round(2 * gDiff()); const want = G.sparse && t - G.t0 > 20 && low < Math.min(zoneTop() - 150, 70 + (fieldBot - 70) * .55) ? 2.2 : 1;   // never in the easy opening, never pushing shapes toward the zone   // sparse also lets a deeper queue build up out of sight
+      const low = Math.max(-1e9, ...clr.map((o) => o.y + o.R)); G.sparse = nView < 4 + Math.round(2 * gDiff()); const want = G.sparse && (t - G.t0 > 20 || CHECKER) && low < Math.min(zoneTop() - 150, 70 + (fieldBot - 70) * .55) ? 2.2 : 1;   // never in the easy opening, never pushing shapes toward the zone   // sparse also lets a deeper queue build up out of sight
       G.catchK = (G.catchK || 1) + (want - (G.catchK || 1)) * Math.min(1, dt * (want > 1 ? 1.2 : 3));
     } else G.catchK = 1;
     const c = cannon(), fall = gFall() * dt * G.catchK;
@@ -1574,7 +1705,7 @@
       const sparse = inView.length < 3 || !inView.some((o) => o.y < 70 + (fieldBot - 70) * .4);
       const hidden = G.stacks.filter((o) => !o.group && o.y + o.R < 0);
       const shown = G.stacks.filter((o) => !o.group ? o.y + o.R >= 0 : false), cluster = G.stacks.some((o) => o.group && o.y - o.R < 0);
-      if (sparse && hidden.length && !cluster) {   // the hidden queue moves as one block and stops 70 px behind whatever is entering
+      if (sparse && hidden.length && !cluster && !CHECKER) {   // the hidden queue moves as one block and stops 70 px behind whatever is entering
         const lo = Math.max(...hidden.map((o) => o.y + o.R)), roof = Math.min(0, ...shown.map((o) => o.y - o.R - 70)), add = Math.min(fall * 7, roof - lo);
         if (add > 0) for (const o of hidden) o.y += add;
       }
@@ -1734,7 +1865,7 @@
     g.fillStyle = '#100122'; g.fillRect(0, 0, W, H);
     const vg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, 'rgba(74,14,109,.35)'); vg.addColorStop(1, 'rgba(16,1,34,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
     if (B.on) { bDraw(t); return; }
-    if (G.on) { if (!G.over) drawZone(t); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); if (LASER) drawLaserFx(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
+    if (G.on) { if (!G.over) drawZone(t); drawChecker(t); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.barrier ? drawBarrier : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); if (LASER) drawLaserFx(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
     g.globalCompositeOperation = 'lighter';
     for (const b of T.balls) {
       if (b.inside) { const s = b.inside, act = G.on ? (t - (b.hitAt || -9) < .12 ? {} : null) : s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = G.on ? 9 : s.hold - (t - b.tin);
@@ -1884,7 +2015,7 @@
     g.strokeStyle = rgba('#AC4FFB', moving ? .55 : .25); g.lineWidth = 1; g.setLineDash([2, 8]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
     g.fillStyle = rgba('#FDE8B9', moving ? .5 : .28); g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('◀ slide to move ▶', 12, y + 8);
     if (firing && !firing.key) { g.strokeStyle = rgba('#FDE8B9', .45); g.lineWidth = 1.5; g.beginPath(); g.arc(firing.x, firing.y, 18, 0, 7); g.stroke(); }
-    drawShield(t); drawSight(t); drawFoldSliders();
+    drawShield(t); drawSight(t); drawHitAngle(); drawFoldSliders();
   }
   function drawCannon(t) {
     drawStrip(t);
@@ -1895,6 +2026,24 @@
     g.beginPath(); g.arc(0, 0, 24, 0, 7); g.fill(); g.stroke(); g.shadowBlur = 0;
     g.fillStyle = on ? '#FDE8B9' : '#FD80C3'; g.beginPath(); g.arc(0, 0, 7 + (on ? Math.sin(t * 40) * 1.5 : 0), 0, 7); g.fill();
     g.restore();
+  }
+  // ANGLE READOUT (Phill, Dec 8; checker test): where the beam meets a barrier line, a small arc between the incoming beam and the
+  // line, with the angle in degrees right next to that point. It turns bright when the bounce leaves at 45 deg (the grid lights).
+  function drawHitAngle() {
+    if (!ckLive() || !G.on || G.over) return; const sp = sightPath(); if (!sp || sp.snapAt == null || !sp.snapSeg) return;
+    const P = sp.pts, H0 = P[sp.snapAt], A0 = P[sp.snapAt - 1], B0 = P[sp.snapAt + 1]; if (!H0 || !A0) return;
+    const sg = sp.snapSeg, lx = sg[2] - sg[0], ly = sg[3] - sg[1], lL = Math.hypot(lx, ly), bx = A0[0] - H0[0], by = A0[1] - H0[1], bL = Math.hypot(bx, by);
+    if (lL < 1 || bL < 1) return;
+    let ux = lx / lL, uy = ly / lL; const vx = bx / bL, vy = by / bL; if (ux * vx + uy * vy < 0) { ux = -ux; uy = -uy; }   // the half of the line on the beam's side
+    const deg = Math.acos(Math.min(1, ux * vx + uy * vy)) * 180 / Math.PI;
+    let good = false; if (B0) { const a = Math.atan2(Math.abs(B0[1] - H0[1]), Math.abs(B0[0] - H0[0])); good = Math.abs(a - Math.PI / 4) <= MIRROR_TOL; }
+    const a1 = Math.atan2(uy, ux), a2 = Math.atan2(vy, vx); let da = a2 - a1; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+    const col = good ? '#7CFFCB' : '#FDE8B9', r = 24; g.save(); g.lineCap = 'round';
+    g.strokeStyle = rgba(col, .85); g.lineWidth = 2; g.beginPath(); g.arc(H0[0], H0[1], r, a1, a1 + da, da < 0); g.stroke();
+    const mid = a1 + da / 2, tx = H0[0] + Math.cos(mid) * (r + 22), ty = H0[1] + Math.sin(mid) * (r + 14);
+    g.font = '700 13px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = rgba('#0B0118', .7); g.fillRect(tx - 24, ty - 10, 48, 20); g.fillStyle = col; g.fillText(deg.toFixed(1) + '°', tx, ty);
+    g.textAlign = 'left'; g.restore();
   }
   function frame() {
     const tt = performance.now() / 1000, dt = Math.min(.05, tt - last); last = tt;
@@ -1950,7 +2099,7 @@
     g.restore();
     for (const p of B.pieces) { const c = bStacks(p), [sx, sy] = bScreen(p), dx = sx - c.ox, dy = sy - c.oy;
       if (sy < -200 || sy > H + 200) continue;
-      for (const s of c.list) { const x0 = s.x, y0 = s.y; s.x += dx; s.y += dy; (s.bh ? drawHole : s.prism ? drawPrism : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); s.x = x0; s.y = y0; }
+      for (const s of c.list) { const x0 = s.x, y0 = s.y; s.x += dx; s.y += dy; (s.bh ? drawHole : s.prism ? drawPrism : s.barrier ? drawBarrier : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); s.x = x0; s.y = y0; }
       if (B.sel === p) { g.save(); g.strokeStyle = '#FDC626'; g.lineWidth = 2; g.setLineDash([5, 5]); g.beginPath(); g.arc(sx, sy, bHitR(p) + 6, 0, 7); g.stroke(); g.restore(); } }
   }
   const bHitR = (p) => p.k === 'hole' ? BH_R + 2 * CL_R + 8 : isDia(p.k) ? PRISM_R * 1.2 : bR();
@@ -2014,5 +2163,5 @@
     $('gExit').textContent = '✕ Build';
   }
   $('bPlay').onclick = () => bPlay();
-  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece, sweetEnd, setLevel, levelBreak, FORM2, clusterRing };
+  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece, sweetEnd, setLevel, levelBreak, FORM2, clusterRing, colorBlast, makeBarrier };
 })();
