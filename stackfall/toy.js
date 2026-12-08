@@ -1119,7 +1119,7 @@
   // When the laser's bounces cross each other and make a grid of diamond/square cells, every cell fills with its own random colour,
   // faded and far away at first. Keep the grid up and the colours get brighter (G.ck 0 -> 1 over CK_RISE s); at full brightness a
   // COLOUR BLAST clears every shape on screen. Losing the grid lets the colours fade back down.
-  const CHECKER = !!window.SF_CHECKER, CK_MIN = 2, CK_RISE = 6, MIRROR_TOL = 5 * Math.PI / 180;
+  const CHECKER = !!window.SF_CHECKER, CK_MIN = 1, CK_RISE = 3, MIRROR_TOL = 5 * Math.PI / 180;
   let REAL_MIRROR = true;   // Phill (Dec 8): accurate physics. Lines reflect like real mirrors; false = the old 45-degree snap
   let ckFrame = -9;
   // Phill (Dec 8): ONLY the barriers make the grid. Only the beam from its first barrier bounce onward counts (rec.snapAt).
@@ -1192,7 +1192,7 @@
     if (bl > 0 && G.blastCells) { g.save(); g.globalAlpha = bl; ckFill(G.blastCells); g.fillStyle = rgba('#FFFFFF', bl * .35); g.fillRect(0, 0, W, H); g.restore(); }
     if (!G.ckOn && !(G.ck > 0)) return;
     if (G.frameNo - ckFrame >= 2 || !G.ckCells) { ckFrame = G.frameNo; G.ckCells = ckCells(); }   // recut every other frame
-    const k = G.ck || 0; g.save(); g.globalAlpha = (G.ckOn ? 1 : .6) * (.035 + .6 * Math.pow(k, 1.7));   // Phill (Dec 8): dimmer in the background; stays dim longer, brightens near the blast
+    const k = G.ck || 0; g.save(); g.globalAlpha = (G.ckOn ? 1 : .6) * (.08 + .55 * Math.pow(k, 1.1));   // Phill (Dec 8): dimmer in the background; stays dim longer, brightens near the blast
     g.filter = k < .95 ? `blur(${(1 - k) * 2.5}px) saturate(${.35 + .85 * k}) brightness(${.6 + .4 * k})` : 'none';   // far away (soft, dull) -> close (sharp, vivid)
     ckFill(G.ckCells); g.restore();
   }
