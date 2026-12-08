@@ -678,8 +678,8 @@
     }
     if (LASER && Math.random() < .55 && G.stacks.filter((o) => o.prism && !o.blue).length < 3) {   // Phill (laser version): more diamonds
       for (let tr = 0; tr < 8; tr++) { const x = W * (.15 + Math.random() * .7), y = base + top * Math.random() - 30; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - y) < o.R + 60)) continue; G.stacks.push(makePrism(x, y)); break; } }
-    if (CHECKER && L2 && G.stacks.filter((o) => o.barrier).length < 4) {   // Phill: lots of them to test (one per formation, up to 4)   // checker test: a barrier, cycling through the kinds
-      for (let tr = 0; tr < 10; tr++) { const x = W * (.18 + Math.random() * .64), y = base + top * Math.random() - 30, R = Rf * .72; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - y) < o.R + R + 14)) continue;
+    if (LASER && L2 && G.stacks.filter((o) => o.barrier).length < 2 && Math.random() < .6) {   // Phill (Dec 8): level 2 brings the grid-making line barriers (up to 2), cycling flat / upright
+      for (let tr = 0; tr < 10; tr++) { const x = W * (.18 + Math.random() * .64), y = base + top - 40 - tr * 30, R = Rf * .72; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - y) < o.R + R * 2 + 10)) continue;   // just above the formation
         G.stacks.push(makeBarrier(x, y, BARRIER_KINDS[(G.barNo = (G.barNo || 0) + 1) % BARRIER_KINDS.length], Math.PI / 2 + (Math.random() - .5) * 1.2, R)); break; } }
     { const prs = G.stacks.filter((o) => o.prism && !o.blue), pr = prs[Math.floor(Math.random() * prs.length)], nb = G.stacks.filter((o) => o.blue).length;
       if (pr && nb < (LASER ? 2 : 1) && Math.random() < (LASER ? .85 : .45)) placeBlue(pr); }   // often a blue diamond joins a clear one (laser version: more often, up to 2)
@@ -848,7 +848,8 @@
   }
   function bhResolve(t) {   // the melody's ending: lands on the home chord's root with its 3rd, ringing out in the reverb
     const ch = GPROG[0], root = 72 + ch.root;
-    [[root + 4, 0], [root, .16], [root + 12, .32]].forEach(([m, d]) => {
+    [[root + ch.iv[1], 0], [root, .16], [root + 12, .32]].forEach(   // Phill (Dec 8): the home chord's own 3rd (minor in level 2), so it's in key
+    ([m, d]) => {
       const out = ctx.createGain(), wet = ctx.createGain(); out.connect(master); out.connect(wet); wet.gain.value = .6; wet.connect(bhVerb()); bhVerb().connect(master);
       const w = t + d; out.gain.setValueAtTime(0, w); out.gain.linearRampToValueAtTime(.17, w + .006); out.gain.exponentialRampToValueAtTime(.0005, w + 2.2);
       for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .35], [3.01, 'sine', .12]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(w); o.stop(w + 2.3); } });
@@ -1119,11 +1120,11 @@
     }
     if (blueHit) { rec.blue = blueHit.o; prismFan(rec, world, blueHit); }
   }
-  // CHECKERBOARD (Phill, Dec 8; TEST VERSION ONLY: checker.html sets window.SF_CHECKER; level 2 only).
+  // CHECKERBOARD (Phill, Dec 8): in the main game it's part of LEVEL 2 (ckLive). checker.html (window.SF_CHECKER) is the barriers-only test page.
   // When the laser's bounces cross each other and make a grid of diamond/square cells, every cell fills with its own random colour,
   // faded and far away at first. Keep the grid up and the colours get brighter (G.ck 0 -> 1 over CK_RISE s); at full brightness a
   // COLOUR BLAST clears every shape on screen. Losing the grid lets the colours fade back down.
-  const CHECKER = !!window.SF_CHECKER, CK_MIN = 1, CK_RISE = 3, MIRROR_TOL = 5 * Math.PI / 180;
+  const CHECKER = !!window.SF_CHECKER, ckLive = () => CHECKER || (LASER && G.level === 2), CK_MIN = 1, CK_RISE = 3, MIRROR_TOL = 5 * Math.PI / 180;
   let REAL_MIRROR = true;   // Phill (Dec 8): accurate physics. Lines reflect like real mirrors; false = the old 45-degree snap
   let ckFrame = -9;
   // Phill (Dec 8): ONLY the barriers make the grid. Only the beam from its first barrier bounce onward counts (rec.snapAt).
@@ -1139,7 +1140,7 @@
       const u = ((e - a) * (h - f) - (f - b) * (g2 - e)) / den, v = ((e - a) * (d - b) - (f - b) * (c - a)) / den; if (u > 0 && u < 1 && v > 0 && v < 1) n++; }
     return n; }
   function checkerStep(dt, t) {
-    if (!CHECKER || !G.on || G.over) { G.ck = 0; G.ckOn = false; return; }
+    if (!ckLive() || !G.on || G.over) { G.ck = 0; G.ckOn = false; return; }
     const n = ckCross(ckSegs()); G.ckOn = n >= CK_MIN;
     G.ck = G.ckOn ? Math.min(1, (G.ck || 0) + dt / CK_RISE * (1 + Math.min(1, (n - CK_MIN) * .1))) : Math.max(0, (G.ck || 0) - dt / 2.5);
     if (G.ck >= 1) colorBlast(t);
@@ -1194,7 +1195,7 @@
   }
   function ckFill(cells) { for (const c of cells) { g.fillStyle = c.col; g.beginPath(); c.v.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill(); } }
   function drawChecker(t) {
-    if (!CHECKER) return;
+    if (!ckLive()) return;
     const bl = Math.max(0, 1 - (t - (G.blastAt || -9)) / .9);
     if (bl > 0 && G.blastCells) { g.save(); g.globalAlpha = bl; ckFill(G.blastCells); g.fillStyle = rgba('#FFFFFF', bl * .35); g.fillRect(0, 0, W, H); g.restore(); }
     if (!G.ckOn && !(G.ck > 0)) return;
@@ -2029,7 +2030,7 @@
   // ANGLE READOUT (Phill, Dec 8; checker test): where the beam meets a barrier line, a small arc between the incoming beam and the
   // line, with the angle in degrees right next to that point. It turns bright when the bounce leaves at 45 deg (the grid lights).
   function drawHitAngle() {
-    if (!CHECKER || !G.on || G.over) return; const sp = sightPath(); if (!sp || sp.snapAt == null || !sp.snapSeg) return;
+    if (!ckLive() || !G.on || G.over) return; const sp = sightPath(); if (!sp || sp.snapAt == null || !sp.snapSeg) return;
     const P = sp.pts, H0 = P[sp.snapAt], A0 = P[sp.snapAt - 1], B0 = P[sp.snapAt + 1]; if (!H0 || !A0) return;
     const sg = sp.snapSeg, lx = sg[2] - sg[0], ly = sg[3] - sg[1], lL = Math.hypot(lx, ly), bx = A0[0] - H0[0], by = A0[1] - H0[1], bL = Math.hypot(bx, by);
     if (lL < 1 || bL < 1) return;
