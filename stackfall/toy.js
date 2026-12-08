@@ -1079,6 +1079,62 @@
     }
     if (blueHit) { rec.blue = blueHit.o; prismFan(rec, world, blueHit); }
   }
+  // CHECKERBOARD (Phill, Dec 8; TEST VERSION ONLY: checker.html sets window.SF_CHECKER; level 2 only).
+  // When the laser's bounces cross each other and make a grid of diamond/square cells, every cell fills with its own random colour,
+  // faded and far away at first. Keep the grid up and the colours get brighter (G.ck 0 -> 1 over CK_RISE s); at full brightness a
+  // COLOUR BLAST clears every shape on screen. Losing the grid lets the colours fade back down.
+  const CHECKER = !!window.SF_CHECKER, CK_MIN = 2, CK_RISE = 6, CK_CELL = 5;
+  let ckCv = null, ckCx = null, ckFrame = -9;
+  function ckSegs() { const sp = sightPath(), P = (sp && sp.pts) || [], out = [];
+    for (let i = 0; i < P.length - 1; i++) { const [x1, y1] = P[i], [x2, y2] = P[i + 1]; if (Math.hypot(x2 - x1, y2 - y1) > 12) out.push([x1, y1, x2, y2]); }
+    out.push(null);   // the diamonds' rainbow rays count too (a gap so they never count as neighbours of the beam)
+    for (const f of (sp && sp.fan) || []) if (Math.hypot(f.x2 - f.x1, f.y2 - f.y1) > 12) out.push([f.x1, f.y1, f.x2, f.y2]);
+    return out; }
+  function ckCross(sg) { let n = 0;   // crossings between beams that aren't neighbours along the path
+    for (let i = 0; i < sg.length; i++) for (let j = i + 2; j < sg.length; j++) { if (!sg[i] || !sg[j]) continue; const [a, b, c, d] = sg[i], [e, f, g2, h] = sg[j];
+      const den = (c - a) * (h - f) - (d - b) * (g2 - e); if (Math.abs(den) < 1e-6) continue;
+      const u = ((e - a) * (h - f) - (f - b) * (g2 - e)) / den, v = ((e - a) * (d - b) - (f - b) * (c - a)) / den; if (u > 0 && u < 1 && v > 0 && v < 1) n++; }
+    return n; }
+  function checkerStep(dt, t) {
+    if (!CHECKER || G.level !== 2 || !G.on || G.over) { G.ck = 0; G.ckOn = false; return; }
+    const n = ckCross(ckSegs()); G.ckOn = n >= CK_MIN;
+    G.ck = G.ckOn ? Math.min(1, (G.ck || 0) + dt / CK_RISE * (1 + Math.min(1, (n - CK_MIN) * .1))) : Math.max(0, (G.ck || 0) - dt / 2.5);
+    if (G.ck >= 1) colorBlast(t);
+  }
+  function colorBlast(t) {
+    G.ck = 0; G.blastAt = t; G.blastImg = ckCv ? (() => { const c = document.createElement('canvas'); c.width = ckCv.width; c.height = ckCv.height; c.getContext('2d').drawImage(ckCv, 0, 0); return c; })() : null;
+    for (const s of [...G.stacks]) { if (!clearable(s) || s.bh || s.y + s.R < 0) continue; burst(s.x, s.y, `hsl(${Math.random() * 360},95%,62%)`, t, 18); gClear(s, t); }
+    G.sightCache = null;
+  }
+  function ckPaint() {   // one colour per cell: a cell is everything with the same beams above and below it
+    const all = ckSegs(), cut = all.indexOf(null);   // for colouring: skip the barrel's first beam, the beam's cut-off end and short bits (they split cells into stripes)
+    const sg = all.map((q, i) => !q || i === 0 || i === cut - 1 || Math.hypot(q[2] - q[0], q[3] - q[1]) < 60 ? null : q), cw = Math.ceil(W / CK_CELL), ch = Math.ceil((H - stripH()) / CK_CELL);
+    if (!ckCv) { ckCv = document.createElement('canvas'); ckCx = ckCv.getContext('2d'); }
+    if (ckCv.width !== cw || ckCv.height !== ch) { ckCv.width = cw; ckCv.height = ch; }
+    const img = ckCx.createImageData(cw, ch), D = img.data, col = new Map();
+    for (let py = 0; py < ch; py++) { const y = (py + .5) * CK_CELL;
+      for (let px = 0; px < cw; px++) { const x = (px + .5) * CK_CELL; let a1 = 1e9, a2 = 1e9, ia1 = -1, ia2 = -1, b1 = 1e9, b2 = 1e9, ib1 = -1, ib2 = -1;
+        // a cell = the two nearest beams above and the two nearest below (a diamond's two top edges are the two nearest above everywhere in it)
+        for (let i = 0; i < sg.length; i++) { if (!sg[i]) continue; const [x1, y1, x2, y2] = sg[i]; if ((x < x1) === (x < x2)) continue;
+          const yy = y1 + (y2 - y1) * (x - x1) / (x2 - x1), dd = Math.abs(yy - y);
+          if (yy < y) { if (dd < a1) { a2 = a1; ia2 = ia1; a1 = dd; ia1 = i; } else if (dd < a2) { a2 = dd; ia2 = i; } }
+          else { if (dd < b1) { b2 = b1; ib2 = ib1; b1 = dd; ib1 = i; } else if (dd < b2) { b2 = dd; ib2 = i; } } }
+        if (ia1 < 0 || ib1 < 0) continue;   // only closed cells, between beams above and below
+        const h = (Math.min(ia1, ia2) * 97 + Math.max(ia1, ia2)) * 9409 + Math.min(ib1, ib2) * 97 + Math.max(ib1, ib2) + 7; let c = col.get(h);
+        if (!c) { const hue = (Math.imul(h, 2654435761) >>> 0) % 360, s2 = .9, l = .58, a = s2 * Math.min(l, 1 - l), f = (n) => { const k = (n + hue / 30) % 12; return 255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))); }; c = [f(0), f(8), f(4)]; col.set(h, c); }
+        const o = (py * cw + px) * 4; D[o] = c[0]; D[o + 1] = c[1]; D[o + 2] = c[2]; D[o + 3] = 255; } }
+    ckCx.putImageData(img, 0, 0);
+  }
+  function drawChecker(t) {
+    if (!CHECKER || G.level !== 2) return;
+    const bl = Math.max(0, 1 - (t - (G.blastAt || -9)) / .9);
+    if (bl > 0 && G.blastImg) { g.save(); g.globalAlpha = bl; g.imageSmoothingEnabled = true; g.drawImage(G.blastImg, 0, 0, G.blastImg.width * CK_CELL, G.blastImg.height * CK_CELL); g.fillStyle = rgba('#FFFFFF', bl * .35); g.fillRect(0, 0, W, H); g.restore(); }
+    if (!G.ckOn && !(G.ck > 0)) return;
+    if (G.frameNo - ckFrame >= 2) { ckFrame = G.frameNo; ckPaint(); }   // repaint every other frame
+    const k = G.ck || 0; g.save(); g.globalAlpha = (G.ckOn ? 1 : .6) * (.1 + .62 * k); g.imageSmoothingEnabled = true;
+    g.filter = k < .95 ? `blur(${(1 - k) * 2.5}px) saturate(${.5 + .7 * k})` : 'none';   // far away (soft, dull) -> close (sharp, vivid)
+    g.drawImage(ckCv, 0, 0, ckCv.width * CK_CELL, ckCv.height * CK_CELL); g.restore();
+  }
   function prismStep(dt, t) {   // shapes held in the rainbow light clear after PRISM_SEC seconds of sustained touching
     const sp = G.on && !G.over ? sightPath() : null, lit = new Set(sp ? sp.fan.map((f) => f.hit).filter((o) => o && !o.solid && !o.bh) : []);
     const blueLit = new Set(sp ? sp.fan.filter((f) => f.blue).map((f) => f.hit) : []);   // Phill (Dec 8): blue diamond light clears shapes faster
@@ -1552,7 +1608,7 @@
   function gUpdate(dt, t) {
     schedule(); if (G.over) { sparksStep(dt, t); return; }
     G.frameNo = (G.frameNo || 0) + 1;
-    gHarmony(t); gZone(dt, t); gMelt(dt); laserMusic(t); prismStep(dt, t); if (LASER) laserStep(dt, t);
+    gHarmony(t); gZone(dt, t); gMelt(dt); laserMusic(t); prismStep(dt, t); checkerStep(dt, t); if (LASER) laserStep(dt, t);
     // Phill (Dec 7): no empty stretches, and shapes only ever cascade. While there's little to clear in view and nothing is near the
     // pitch-down zone, the whole cascade glides a little faster (eased, up to 2.2x) until the screen has enough again.
     if (!G.custom) {
@@ -1734,7 +1790,7 @@
     g.fillStyle = '#100122'; g.fillRect(0, 0, W, H);
     const vg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, 'rgba(74,14,109,.35)'); vg.addColorStop(1, 'rgba(16,1,34,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
     if (B.on) { bDraw(t); return; }
-    if (G.on) { if (!G.over) drawZone(t); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); if (LASER) drawLaserFx(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
+    if (G.on) { if (!G.over) drawZone(t); drawChecker(t); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); if (LASER) drawLaserFx(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
     g.globalCompositeOperation = 'lighter';
     for (const b of T.balls) {
       if (b.inside) { const s = b.inside, act = G.on ? (t - (b.hitAt || -9) < .12 ? {} : null) : s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = G.on ? 9 : s.hold - (t - b.tin);
@@ -2014,5 +2070,5 @@
     $('gExit').textContent = '✕ Build';
   }
   $('bPlay').onclick = () => bPlay();
-  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece, sweetEnd, setLevel, levelBreak, FORM2, clusterRing };
+  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece, sweetEnd, setLevel, levelBreak, FORM2, clusterRing, colorBlast };
 })();
