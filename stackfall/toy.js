@@ -1165,6 +1165,9 @@
     blastSound(t);
     G.ck = 0; G.blastAt = t; G.blastCells = ckCells();
     for (const s of [...G.stacks]) { if (!clearable(s) || s.bh || s.y + s.R < 0) continue; burst(s.x, s.y, `hsl(${Math.random() * 360},95%,62%)`, t, 18); gClear(s, t); }
+    for (const s of [...G.stacks]) { if (!s.barrier || s.y + s.R < 0) continue;   // Phill (Dec 8): the barriers on screen go too, in rainbow bursts along their length
+      for (const [P, Q] of s.segs) for (let u = 0; u <= 1; u += .25) burst(s.x + P[0] + (Q[0] - P[0]) * u, s.y + P[1] + (Q[1] - P[1]) * u, `hsl(${(u * 300 + t * 200) % 360},100%,62%)`, t, 10);
+      G.stacks = G.stacks.filter((x) => x !== s); s.cleared = true; }
     G.sightCache = null;
   }
   // Cells as real polygons (Phill, Dec 8: smooth edges, not pixels). Start with the play area and cut it along each beam;
