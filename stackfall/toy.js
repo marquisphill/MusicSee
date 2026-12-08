@@ -639,6 +639,7 @@
   }
   const NEED_X = 1;   // ball counts multiplier (Phill asked for +30% before the counting bug was found; set to 1.3 to bring it back)
   function gFormation(baseY) {
+    if (CHECKER) return barrierRow(baseY);   // Phill (Dec 8): the checker test is ONLY barriers, coming down in rows, one kind after another
     const L2 = G.level === 2, FS = L2 ? FORM2 : FORM, d = gDiff(), pool = (L2 ? FORM_TABLE2 : FORM_TABLE).filter(([n, a, b]) => d >= a && d <= b && n !== G.lastForm);
     let pick = null; if (G.formNo < 3) pick = (L2 ? ['houseRow', 'arrowGarden', 'kitePair'] : ['wallBanks', 'prismGarden', 'staircase'])[G.formNo];   // the opening run: one bank, a prism, a staircase
     if (G.forceForm) pick = G.forceForm;
@@ -685,6 +686,12 @@
   function levelStep(t) {
     if (G.lvlBreak && t >= G.lvlBreak) { G.lvlBreak = 0; setLevel(2, t); }
     return !G.lvlBreak;   // false during the break: the director waits
+  }
+  function barrierRow(baseY) {
+    const Rf = Math.min(46, W * .115), R = Rf * .72, base = baseY != null ? baseY : -Rf - 20, xs = [.27, .73];
+    for (const xf of xs) { const k = BARRIER_KINDS[(G.barNo = (G.barNo || 0) + 1) % BARRIER_KINDS.length];
+      G.stacks.push(makeBarrier(W * xf + (Math.random() - .5) * 30, base - Math.random() * 20, k, Math.PI / 2 + (Math.random() - .5) * .8, R)); }
+    return base - 20 - R - 110;   // a gap before the next row
   }
   function gDirector(t) {   // a new formation once the last one has come fully in (plus a breath), and there's room
     const live = G.stacks.filter((o) => !o.solid && !o.bh).length, cap = (G.sparse ? 10 : 7) + Math.round(gDiff() * 3);
@@ -1117,7 +1124,7 @@
       const u = ((e - a) * (h - f) - (f - b) * (g2 - e)) / den, v = ((e - a) * (d - b) - (f - b) * (c - a)) / den; if (u > 0 && u < 1 && v > 0 && v < 1) n++; }
     return n; }
   function checkerStep(dt, t) {
-    if (!CHECKER || G.level !== 2 || !G.on || G.over) { G.ck = 0; G.ckOn = false; return; }
+    if (!CHECKER || !G.on || G.over) { G.ck = 0; G.ckOn = false; return; }
     const n = ckCross(ckSegs()); G.ckOn = n >= CK_MIN;
     G.ck = G.ckOn ? Math.min(1, (G.ck || 0) + dt / CK_RISE * (1 + Math.min(1, (n - CK_MIN) * .1))) : Math.max(0, (G.ck || 0) - dt / 2.5);
     if (G.ck >= 1) colorBlast(t);
@@ -1151,7 +1158,7 @@
   }
   function ckFill(cells) { for (const c of cells) { g.fillStyle = c.col; g.beginPath(); c.v.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill(); } }
   function drawChecker(t) {
-    if (!CHECKER || G.level !== 2) return;
+    if (!CHECKER) return;
     const bl = Math.max(0, 1 - (t - (G.blastAt || -9)) / .9);
     if (bl > 0 && G.blastCells) { g.save(); g.globalAlpha = bl; ckFill(G.blastCells); g.fillStyle = rgba('#FFFFFF', bl * .35); g.fillRect(0, 0, W, H); g.restore(); }
     if (!G.ckOn && !(G.ck > 0)) return;
@@ -1397,7 +1404,7 @@
   }
   function sweetStep(fall, t) {
     const sw = G.sweet;
-    if (!sw) { if (t > G.sweetNext && G.cleared >= 2) sweetStart(t); return; }
+    if (!sw) { if (t > G.sweetNext && G.cleared >= 2 && !CHECKER) sweetStart(t); return; }   // checker test: no black holes
     sw.onRail = Math.abs(cannon().x - sw.rx) < SW_TOL;
     sw.held = sw.onRail ? sw.held + fall / Math.max(1e-6, gFall()) : 0;
     if (sw.phase === 'zone') {   // Phill: the hole must come soon after the rainbow orb, so the orb waits until the hole's spot is clear
