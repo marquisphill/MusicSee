@@ -687,11 +687,11 @@
     if (G.lvlBreak && t >= G.lvlBreak) { G.lvlBreak = 0; setLevel(2, t); }
     return !G.lvlBreak;   // false during the break: the director waits
   }
-  function barrierRow(baseY) {
-    const Rf = Math.min(46, W * .115), R = Rf * .72, base = baseY != null ? baseY : -Rf - 20, xs = [.27, .73];
-    for (const xf of xs) { const k = BARRIER_KINDS[(G.barNo = (G.barNo || 0) + 1) % BARRIER_KINDS.length];
-      G.stacks.push(makeBarrier(W * xf + (Math.random() - .5) * 30, base - Math.random() * 20, k, Math.PI / 2 + (Math.random() - .5) * .8, R)); }
-    return base - 20 - R - 110;   // a gap before the next row
+  function barrierRow(baseY) {   // Phill (Dec 8): one at a time, scattered, with lots of room around each so nothing gets in the way
+    const Rf = Math.min(46, W * .115), R = Rf * .72, y = (baseY != null ? baseY : -Rf - 20) - 230, side = (G.barSide = !G.barSide);
+    const xf = side ? .2 + Math.random() * .3 : .5 + Math.random() * .3, k = BARRIER_KINDS[(G.barNo = (G.barNo || 0) + 1) % BARRIER_KINDS.length];
+    G.stacks.push(makeBarrier(W * xf, y, k, Math.PI / 2 + (Math.random() - .5) * 1.4, R));
+    return y - R;
   }
   function gDirector(t) {   // a new formation once the last one has come fully in (plus a breath), and there's room
     const live = G.stacks.filter((o) => !o.solid && !o.bh).length, cap = (G.sparse ? 10 : 7) + Math.round(gDiff() * 3);
@@ -1650,7 +1650,7 @@
     // pitch-down zone, the whole cascade glides a little faster (eased, up to 2.2x) until the screen has enough again.
     if (!G.custom) {
       const fieldBot = H - stripH() - 90, clr = G.stacks.filter((o) => !o.solid && !o.bh), nView = clr.filter((o) => o.y > 60 && o.y < fieldBot).length;
-      const low = Math.max(-1e9, ...clr.map((o) => o.y + o.R)); G.sparse = nView < 4 + Math.round(2 * gDiff()); const want = G.sparse && t - G.t0 > 20 && low < Math.min(zoneTop() - 150, 70 + (fieldBot - 70) * .55) ? 2.2 : 1;   // never in the easy opening, never pushing shapes toward the zone   // sparse also lets a deeper queue build up out of sight
+      const low = Math.max(-1e9, ...clr.map((o) => o.y + o.R)); G.sparse = nView < 4 + Math.round(2 * gDiff()); const want = G.sparse && (t - G.t0 > 20 || CHECKER) && low < Math.min(zoneTop() - 150, 70 + (fieldBot - 70) * .55) ? 2.2 : 1;   // never in the easy opening, never pushing shapes toward the zone   // sparse also lets a deeper queue build up out of sight
       G.catchK = (G.catchK || 1) + (want - (G.catchK || 1)) * Math.min(1, dt * (want > 1 ? 1.2 : 3));
     } else G.catchK = 1;
     const c = cannon(), fall = gFall() * dt * G.catchK;
@@ -1667,7 +1667,7 @@
       const sparse = inView.length < 3 || !inView.some((o) => o.y < 70 + (fieldBot - 70) * .4);
       const hidden = G.stacks.filter((o) => !o.group && o.y + o.R < 0);
       const shown = G.stacks.filter((o) => !o.group ? o.y + o.R >= 0 : false), cluster = G.stacks.some((o) => o.group && o.y - o.R < 0);
-      if (sparse && hidden.length && !cluster) {   // the hidden queue moves as one block and stops 70 px behind whatever is entering
+      if (sparse && hidden.length && !cluster && !CHECKER) {   // the hidden queue moves as one block and stops 70 px behind whatever is entering
         const lo = Math.max(...hidden.map((o) => o.y + o.R)), roof = Math.min(0, ...shown.map((o) => o.y - o.R - 70)), add = Math.min(fall * 7, roof - lo);
         if (add > 0) for (const o of hidden) o.y += add;
       }
