@@ -247,6 +247,10 @@
     const k = Math.min(1, Math.abs(dx) / AIM_ACCEL_PX), gain = AIM_SLOW + (AIM_FAST - AIM_SLOW) * k * k;
     setAimAng(aimAng + dx * gain);
   }
+  // Phill (Dec 8): on slab phones the laser aims straight at the finger (no trackpad feel): touch anywhere above the rail strip and
+  // the barrel points through the finger, and keeps tracking it however fast it moves. Moving the cannon is unchanged.
+  const slabDirect = () => !foldMode();
+  function aimAtFinger(x, y) { const c = cannon(); setAimAng(Math.atan2(Math.min(y, c.y - 20) - c.y, x - c.x)); }
   function pointAt() { if (AIM_PAD || !firing || firing.key) return; const c = cannon(); setAimAng(Math.atan2(Math.min(firing.y, c.y - 20) - c.y, firing.x - c.x)); }
   function controlsStep(dt) { railX += (railTarget - railX) * Math.min(1, dt * 14); pointAt(); sweetControls(); }   // the cannon glides
   cv.addEventListener('pointerdown', (e) => {
@@ -254,6 +258,7 @@
     const hit = G.on || e.clientY >= H - stripH() ? null : [...T.stacks].reverse().find((s) => inRect(stackRect(s), e.clientX, e.clientY, 10));
     if (hit && !drag) { drag = { id: e.pointerId, s: hit, ox: e.clientX - hit.x * W, oy: e.clientY - hit.y * H, sx: e.clientX, sy: e.clientY, moved: false }; cv.setPointerCapture(e.pointerId); return; }
     pads.set(e.pointerId, { x: e.clientX, y: e.clientY, ax: e.clientY < H - stripH() ? e.clientX : null }); cv.setPointerCapture(e.pointerId); padsChanged();
+    if (slabDirect() && e.clientY < H - stripH()) aimAtFinger(e.clientX, e.clientY);
   });
   cv.addEventListener('pointermove', (e) => {
     if (drag && drag.id === e.pointerId) {
@@ -261,7 +266,8 @@
       if (drag.moved) { drag.s.x = clamp((e.clientX - drag.ox) / W, .05, .95); drag.s.y = clamp((e.clientY - drag.oy) / H, .1, .95); }
     }
     const p = pads.get(e.pointerId); if (p) {
-      if (AIM_PAD) { if (e.clientY < H - stripH()) padAim(p, e.clientX); else p.ax = null; }   // trackpad aim only above the strip
+      if (slabDirect()) { if (e.clientY < H - stripH()) aimAtFinger(e.clientX, e.clientY); }   // slab: aim right at the finger
+      else if (AIM_PAD) { if (e.clientY < H - stripH()) padAim(p, e.clientX); else p.ax = null; }   // trackpad aim only above the strip
       p.x = e.clientX; p.y = e.clientY; padsChanged(); }
   });
   const up = (e) => {
@@ -1787,7 +1793,10 @@
   // sit just above the rail strip: LEFT moves the cannon along the rail, RIGHT aims it. Each is no longer than half of a split
   // keyboard (Gboard style). Drag the handle (or touch the track) and it follows the thumb; the handles also follow the cannon
   // and aim when they change some other way. Shown only on a near-square, wide screen (an unfolded foldable).
-  const foldMode = () => W >= 600 && W / H > .72 && W / H < 1.45;
+  // Phill (Dec 8): the 🔊 menu can turn the foldable's sliders on for a slab phone too (testing; bhd.sf.sliders)
+  let sliderPref = false; try { sliderPref = localStorage.getItem('bhd.sf.sliders') === '1'; } catch (e) {}
+  const foldMode = () => sliderPref || (W >= 600 && W / H > .72 && W / H < 1.45);
+  { const cb = $('gSliders'); if (cb) { cb.checked = sliderPref; cb.onchange = () => { sliderPref = cb.checked; try { localStorage.setItem('bhd.sf.sliders', sliderPref ? '1' : '0'); } catch (e) {} }; } }
   function foldSliders() {
     const len = Math.min(W * .27, 280), y = H - stripH() - 62;
     return [{ id: 'move', x0: W * .18 - len / 2, x1: W * .18 + len / 2, y }, { id: 'aim', x0: W * .8 - len / 2, x1: W * .8 + len / 2, y }];
