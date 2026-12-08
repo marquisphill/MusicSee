@@ -516,11 +516,12 @@
   // BARRIERS (Phill, Dec 8; checker test version only): shapes missing a side. Not clearable, never kill; light bounces off both
   // faces. Their walls SQUARE the light: it always leaves at exactly 45 degrees, so with the side walls and ceiling the beams form a
   // grid of perfect squares (sitting on their corners). Kinds to try: open square, open triangle, open hexagon, corner (L).
-  const BARRIER_KINDS = ['bSq', 'bTri', 'bHex', 'bL'];
+  // Phill (Dec 8): a bunch of kinds to test: open triangle/square/pentagon/hexagon/octagon, corner, open arc, two parallel bars.
+  const BARRIER_KINDS = ['bHex', 'bSq', 'bTri', 'bL', 'bPent', 'bOct', 'bArc', 'bBars'];
   function makeBarrier(x, y, kind, fa, R) {
-    const n = kind === 'bTri' ? 3 : kind === 'bHex' ? 6 : 4, v = [];
+    const n = { bTri: 3, bPent: 5, bHex: 6, bOct: 8, bArc: 12 }[kind] || 4, v = [];
     for (let q = 0; q < n; q++) { const a = fa + Math.PI / n + 2 * Math.PI * q / n; v.push([Math.cos(a) * R, Math.sin(a) * R]); }   // edge n-1 -> 0 faces fa: that's the open side
-    const gone = kind === 'bL' ? [n - 1, n - 2] : [n - 1], segs = v.map((P, q) => [P, v[(q + 1) % n]]).filter((_, q) => !gone.includes(q));
+    const gone = kind === 'bL' ? [n - 1, n - 2] : kind === 'bArc' ? [n - 1, 0, n - 2] : kind === 'bBars' ? [n - 1, 1] : [n - 1], segs = v.map((P, q) => [P, v[(q + 1) % n]]).filter((_, q) => !gone.includes(q));
     const st = makeStack({ col: '#7CFFCB', sound: G.sound, dir: 'up' });
     Object.assign(st, { gx: true, x, y, R, n, shape: 'barrier', kind, verts: v, segs, doorSeg: [[0, 0], [0, 0]], doorN: [0, 1], dc: [0, 0], need: 0, got: 0, role: 0, solid: true, bumper: true, barrier: true, snap: true });
     gSetChord(st); return st;
@@ -664,7 +665,7 @@
     }
     if (LASER && Math.random() < .55 && G.stacks.filter((o) => o.prism && !o.blue).length < 3) {   // Phill (laser version): more diamonds
       for (let tr = 0; tr < 8; tr++) { const x = W * (.15 + Math.random() * .7), y = base + top * Math.random() - 30; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - y) < o.R + 60)) continue; G.stacks.push(makePrism(x, y)); break; } }
-    if (CHECKER && L2 && G.stacks.filter((o) => o.barrier).length < 2 && Math.random() < .7) {   // checker test: a barrier, cycling through the kinds
+    if (CHECKER && L2 && G.stacks.filter((o) => o.barrier).length < 4) {   // Phill: lots of them to test (one per formation, up to 4)   // checker test: a barrier, cycling through the kinds
       for (let tr = 0; tr < 10; tr++) { const x = W * (.18 + Math.random() * .64), y = base + top * Math.random() - 30, R = Rf * .72; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - y) < o.R + R + 14)) continue;
         G.stacks.push(makeBarrier(x, y, BARRIER_KINDS[(G.barNo = (G.barNo || 0) + 1) % BARRIER_KINDS.length], Math.PI / 2 + (Math.random() - .5) * 1.2, R)); break; } }
     { const prs = G.stacks.filter((o) => o.prism && !o.blue), pr = prs[Math.floor(Math.random() * prs.length)], nb = G.stacks.filter((o) => o.blue).length;
