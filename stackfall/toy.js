@@ -517,8 +517,15 @@
   // faces. Their walls SQUARE the light: it always leaves at exactly 45 degrees, so with the side walls and ceiling the beams form a
   // grid of perfect squares (sitting on their corners). Kinds to try: open square, open triangle, open hexagon, corner (L).
   // Phill (Dec 8): a bunch of kinds to test: open triangle/square/pentagon/hexagon/octagon, corner, open arc, two parallel bars.
-  const BARRIER_KINDS = ['bHex', 'bSq', 'bTri', 'bL', 'bPent', 'bOct', 'bArc', 'bBars'];
+  const BARRIER_SHAPES = ['bHex', 'bSq', 'bTri', 'bL', 'bPent', 'bOct', 'bArc', 'bBars'];
+  // Phill (Dec 8, later): try plain single LINES instead. Fixed angles from flat (mirrored at random), short to long.
+  const LINE_KINDS = { lFlat: [0, 1], lTilt22: [22.5, 1], lDiag45: [45, 1], lTilt67: [67.5, 1], lUp: [90, 1], lLong: [0, 1.7] };
+  const BARRIER_KINDS = Object.keys(LINE_KINDS);
   function makeBarrier(x, y, kind, fa, R) {
+    if (LINE_KINDS[kind]) { const [deg, len] = LINE_KINDS[kind], a = (Math.random() < .5 ? 1 : -1) * deg * Math.PI / 180, L = R * 1.15 * len, P = [-Math.cos(a) * L, -Math.sin(a) * L], Q = [Math.cos(a) * L, Math.sin(a) * L];
+      const st = makeStack({ col: '#7CFFCB', sound: G.sound, dir: 'up' });
+      Object.assign(st, { gx: true, x, y, R: L, n: 2, shape: 'barrier', kind, verts: [P, Q], segs: [[P, Q]], doorSeg: [[0, 0], [0, 0]], doorN: [0, 1], dc: [0, 0], need: 0, got: 0, role: 0, solid: true, bumper: true, barrier: true, snap: true });
+      gSetChord(st); return st; }
     const n = { bTri: 3, bPent: 5, bHex: 6, bOct: 8, bArc: 12 }[kind] || 4, v = [];
     for (let q = 0; q < n; q++) { const a = fa + Math.PI / n + 2 * Math.PI * q / n; v.push([Math.cos(a) * R, Math.sin(a) * R]); }   // edge n-1 -> 0 faces fa: that's the open side
     const gone = kind === 'bL' ? [n - 1, n - 2] : kind === 'bArc' ? [n - 1, 0, n - 2] : kind === 'bBars' ? [n - 1, 1] : [n - 1], segs = v.map((P, q) => [P, v[(q + 1) % n]]).filter((_, q) => !gone.includes(q));
@@ -1129,7 +1136,25 @@
     G.ck = G.ckOn ? Math.min(1, (G.ck || 0) + dt / CK_RISE * (1 + Math.min(1, (n - CK_MIN) * .1))) : Math.max(0, (G.ck || 0) - dt / 2.5);
     if (G.ck >= 1) colorBlast(t);
   }
+  // COLOUR BLAST SOUND (Phill, Dec 8: a cool sound in line with the game): a noise riser sweeps up into a big upward strum of the
+  // current chord over three octaves (detuned saws + triangle, like the prism pads), a deep sub drop on the root, and a long reverb tail.
+  function blastSound(t) {
+    if (!ctx || T.muted) return; const ch = GPROG[Math.max(0, G.chord)] || GPROG[0], root = 48 + ch.root - (ch.root > 6 ? 12 : 0), hit = t + .32;
+    { const len = Math.floor(ctx.sampleRate * .45), nb = ctx.createBuffer(1, len, ctx.sampleRate), d = nb.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const nz = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), ng = ctx.createGain(); nz.buffer = nb; bp.type = 'bandpass'; bp.Q.value = 2.5;
+      bp.frequency.setValueAtTime(300, t); bp.frequency.exponentialRampToValueAtTime(7000, hit); ng.gain.setValueAtTime(0, t); ng.gain.linearRampToValueAtTime(.12, hit - .02); ng.gain.linearRampToValueAtTime(0, hit + .05);
+      nz.connect(bp); bp.connect(ng); ng.connect(master); const w = ctx.createGain(); w.gain.value = .5; ng.connect(w); w.connect(melVerb()); nz.start(t); nz.stop(hit + .1); }
+    const notes = []; for (let o = 0; o < 3; o++) for (const iv of ch.iv) notes.push(root + 12 + o * 12 + iv); notes.push(root + 48);
+    notes.forEach((m, i) => { const at = hit + i * .028, out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), lvl = .045 * (1 - i / notes.length * .5);
+      lp.type = 'lowpass'; lp.frequency.setValueAtTime(5200, at); lp.frequency.exponentialRampToValueAtTime(900, at + 2.4);
+      out.gain.setValueAtTime(0, at); out.gain.linearRampToValueAtTime(lvl, at + .01); out.gain.exponentialRampToValueAtTime(.0005, at + 2.8);
+      for (const [type, det] of [['sawtooth', -9], ['sawtooth', 9], ['triangle', 0]]) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = hz(m); o.detune.value = det; o.connect(lp); o.start(at); o.stop(at + 3); }
+      lp.connect(out); out.connect(master); out.connect(wet); wet.gain.value = .7; wet.connect(melVerb()); });
+    { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(hz(root), hit); o.frequency.exponentialRampToValueAtTime(hz(root - 12), hit + .9);
+      og.gain.setValueAtTime(0, hit); og.gain.linearRampToValueAtTime(.3, hit + .01); og.gain.exponentialRampToValueAtTime(.0005, hit + 1.4); o.connect(og); og.connect(master); o.start(hit); o.stop(hit + 1.5); }
+  }
   function colorBlast(t) {
+    blastSound(t);
     G.ck = 0; G.blastAt = t; G.blastCells = ckCells();
     for (const s of [...G.stacks]) { if (!clearable(s) || s.bh || s.y + s.R < 0) continue; burst(s.x, s.y, `hsl(${Math.random() * 360},95%,62%)`, t, 18); gClear(s, t); }
     G.sightCache = null;
