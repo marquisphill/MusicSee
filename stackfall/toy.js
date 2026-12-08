@@ -520,7 +520,8 @@
   const BARRIER_SHAPES = ['bHex', 'bSq', 'bTri', 'bL', 'bPent', 'bOct', 'bArc', 'bBars'];
   // Phill (Dec 8, later): try plain single LINES instead. Fixed angles from flat (mirrored at random), short to long.
   const LINE_KINDS = { lFlat: [0, 1], lTilt22: [22.5, 1], lDiag45: [45, 1], lTilt67: [67.5, 1], lUp: [90, 1], lLong: [0, 1.7] };
-  const BARRIER_KINDS = Object.keys(LINE_KINDS);
+  LINE_KINDS.lLongUp = [90, 1.7];
+  const BARRIER_KINDS = ['lLong', 'lLongUp'];   // Phill (Dec 8): long flat and upright lines only (easiest true 45: hit them at 45)
   function makeBarrier(x, y, kind, fa, R) {
     if (LINE_KINDS[kind]) { const [deg, len] = LINE_KINDS[kind], a = (Math.random() < .5 ? 1 : -1) * deg * Math.PI / 180, L = R * 1.15 * len, P = [-Math.cos(a) * L, -Math.sin(a) * L], Q = [Math.cos(a) * L, Math.sin(a) * L];
       const st = makeStack({ col: '#7CFFCB', sound: G.sound, dir: 'up' });
