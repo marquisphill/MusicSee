@@ -665,7 +665,7 @@
     if (LASER && Math.random() < .55 && G.stacks.filter((o) => o.prism && !o.blue).length < 3) {   // Phill (laser version): more diamonds
       for (let tr = 0; tr < 8; tr++) { const x = W * (.15 + Math.random() * .7), y = base + top * Math.random() - 30; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - y) < o.R + 60)) continue; G.stacks.push(makePrism(x, y)); break; } }
     if (CHECKER && L2 && G.stacks.filter((o) => o.barrier).length < 2 && Math.random() < .7) {   // checker test: a barrier, cycling through the kinds
-      for (let tr = 0; tr < 10; tr++) { const x = W * (.18 + Math.random() * .64), y = base + top * Math.random() - 30, R = Rf * .95; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - y) < o.R + R + 14)) continue;
+      for (let tr = 0; tr < 10; tr++) { const x = W * (.18 + Math.random() * .64), y = base + top * Math.random() - 30, R = Rf * .72; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - y) < o.R + R + 14)) continue;
         G.stacks.push(makeBarrier(x, y, BARRIER_KINDS[(G.barNo = (G.barNo || 0) + 1) % BARRIER_KINDS.length], Math.PI / 2 + (Math.random() - .5) * 1.2, R)); break; } }
     { const prs = G.stacks.filter((o) => o.prism && !o.blue), pr = prs[Math.floor(Math.random() * prs.length)], nb = G.stacks.filter((o) => o.blue).length;
       if (pr && nb < (LASER ? 2 : 1) && Math.random() < (LASER ? .85 : .45)) placeBlue(pr); }   // often a blue diamond joins a clear one (laser version: more often, up to 2)
