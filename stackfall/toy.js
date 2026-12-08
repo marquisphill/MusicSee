@@ -2017,6 +2017,19 @@
     g.beginPath(); g.arc(0, 0, 24, 0, 7); g.fill(); g.stroke(); g.shadowBlur = 0;
     g.fillStyle = on ? '#FDE8B9' : '#FD80C3'; g.beginPath(); g.arc(0, 0, 7 + (on ? Math.sin(t * 40) * 1.5 : 0), 0, 7); g.fill();
     g.restore();
+    if (CHECKER) drawDegMeter(c, ang);
+  }
+  // DEGREE METER (Phill, Dec 8; checker test): a little protractor round the cannon. 0 deg = right, 90 = straight up, 180 = left.
+  // Ticks every 22.5 deg (the line barriers' angles); the readout sits on the side away from the barrel.
+  function drawDegMeter(c, ang) {
+    const deg = -ang * 180 / Math.PI, r = 54; g.save(); g.lineCap = 'round';
+    g.strokeStyle = rgba('#7CFFCB', .25); g.lineWidth = 2; g.beginPath(); g.arc(c.x, c.y, r, Math.PI, 2 * Math.PI); g.stroke();
+    for (let d = 0; d <= 180; d += 22.5) { const a = -d * Math.PI / 180, big = d % 45 === 0, r0 = r - (big ? 6 : 4);
+      g.strokeStyle = rgba('#7CFFCB', big ? .7 : .45); g.lineWidth = big ? 2 : 1.4; g.beginPath(); g.moveTo(c.x + Math.cos(a) * r0, c.y + Math.sin(a) * r0); g.lineTo(c.x + Math.cos(a) * (r + 1), c.y + Math.sin(a) * (r + 1)); g.stroke(); }
+    g.fillStyle = '#FFFFFF'; g.beginPath(); g.arc(c.x + Math.cos(ang) * r, c.y + Math.sin(ang) * r, 3, 0, 7); g.fill();
+    const tx = c.x + (deg > 90 ? 76 : -76); g.font = '700 13px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = rgba('#0B0118', .7); g.fillRect(tx - 25, c.y - 30, 50, 20); g.fillStyle = '#7CFFCB'; g.fillText(deg.toFixed(1) + '°', tx, c.y - 20);
+    g.textAlign = 'left'; g.restore();
   }
   function frame() {
     const tt = performance.now() / 1000, dt = Math.min(.05, tt - last); last = tt;
