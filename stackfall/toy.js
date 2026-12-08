@@ -1131,8 +1131,8 @@
     if (bl > 0 && G.blastImg) { g.save(); g.globalAlpha = bl; g.imageSmoothingEnabled = true; g.drawImage(G.blastImg, 0, 0, G.blastImg.width * CK_CELL, G.blastImg.height * CK_CELL); g.fillStyle = rgba('#FFFFFF', bl * .35); g.fillRect(0, 0, W, H); g.restore(); }
     if (!G.ckOn && !(G.ck > 0)) return;
     if (G.frameNo - ckFrame >= 2) { ckFrame = G.frameNo; ckPaint(); }   // repaint every other frame
-    const k = G.ck || 0; g.save(); g.globalAlpha = (G.ckOn ? 1 : .6) * (.1 + .62 * k); g.imageSmoothingEnabled = true;
-    g.filter = k < .95 ? `blur(${(1 - k) * 2.5}px) saturate(${.5 + .7 * k})` : 'none';   // far away (soft, dull) -> close (sharp, vivid)
+    const k = G.ck || 0; g.save(); g.globalAlpha = (G.ckOn ? 1 : .6) * (.035 + .6 * Math.pow(k, 1.7));   // Phill (Dec 8): dimmer in the background; stays dim longer, brightens near the blast g.imageSmoothingEnabled = true;
+    g.filter = k < .95 ? `blur(${(1 - k) * 2.5}px) saturate(${.35 + .85 * k}) brightness(${.6 + .4 * k})` : 'none';   // far away (soft, dull) -> close (sharp, vivid)
     g.drawImage(ckCv, 0, 0, ckCv.width * CK_CELL, ckCv.height * CK_CELL); g.restore();
   }
   function prismStep(dt, t) {   // shapes held in the rainbow light clear after PRISM_SEC seconds of sustained touching
