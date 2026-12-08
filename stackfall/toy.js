@@ -1118,11 +1118,14 @@
   // When the laser's bounces cross each other and make a grid of diamond/square cells, every cell fills with its own random colour,
   // faded and far away at first. Keep the grid up and the colours get brighter (G.ck 0 -> 1 over CK_RISE s); at full brightness a
   // COLOUR BLAST clears every shape on screen. Losing the grid lets the colours fade back down.
-  const CHECKER = !!window.SF_CHECKER, CK_MIN = 2, CK_RISE = 6;
+  const CHECKER = !!window.SF_CHECKER, CK_MIN = 2, CK_RISE = 6, MIRROR_TOL = 5 * Math.PI / 180;
+  let REAL_MIRROR = true;   // Phill (Dec 8): accurate physics. Lines reflect like real mirrors; false = the old 45-degree snap
   let ckFrame = -9;
   // Phill (Dec 8): ONLY the barriers make the grid. Only the beam from its first barrier bounce onward counts (rec.snapAt).
   function ckSegs() { const sp = sightPath(), P = (sp && sp.pts) || [], out = [];
     if (!sp || sp.snapAt == null) return out;
+    if (REAL_MIRROR && P[sp.snapAt + 1]) {   // real mirrors: the grid only lights when the light leaves the line within MIRROR_TOL of 45 degrees
+      const [x1, y1] = P[sp.snapAt], [x2, y2] = P[sp.snapAt + 1], a = Math.atan2(Math.abs(y2 - y1), Math.abs(x2 - x1)); if (Math.abs(a - Math.PI / 4) > MIRROR_TOL) return out; }
     for (let i = sp.snapAt; i < P.length - 1; i++) { const [x1, y1] = P[i], [x2, y2] = P[i + 1]; if (Math.hypot(x2 - x1, y2 - y1) > 12) out.push([x1, y1, x2, y2]); }
     out.push(null); return out; }
   function ckCross(sg) { let n = 0;   // crossings between beams that aren't neighbours along the path
@@ -1290,7 +1293,8 @@
       if (maxB != null && k + 1 > maxB) return null;
       if (kind === 'side') vx = -vx; else if (kind === 'top') vy = -vy;
       else { const nx = seg[4], ny = seg[5], vn = vx * nx + vy * ny; if (vn < 0) { vx -= 2 * vn * nx; vy -= 2 * vn * ny; }
-        if (seg[6] && seg[6].snap) { if (rec && rec.snapAt == null) rec.snapAt = rec.pts.length - 1; const sp = Math.hypot(vx, vy), r2 = Math.SQRT1_2; let bd = null;   // barrier: the light leaves at exactly 45 degrees
+        if (seg[6] && seg[6].snap && rec && rec.snapAt == null) rec.snapAt = rec.pts.length - 1;
+        if (seg[6] && seg[6].snap && !REAL_MIRROR) { const sp = Math.hypot(vx, vy), r2 = Math.SQRT1_2; let bd = null;   // barrier: the light leaves at exactly 45 degrees
           for (const [ux, uy] of [[r2, r2], [r2, -r2], [-r2, r2], [-r2, -r2]]) { if (ux * nx + uy * ny < .05) continue; const dd = ux * vx + uy * vy; if (!bd || dd > bd[0]) bd = [dd, ux, uy]; }
           if (bd) { vx = bd[1] * sp; vy = bd[2] * sp; } }
         px += nx * .5; py += ny * .5; wy += ny * .5; }
