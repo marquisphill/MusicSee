@@ -513,6 +513,23 @@
     Object.assign(st, { gx: true, x, y, R, n, shape: 'bumper', verts: v, segs: v.map((P, q) => [P, v[(q + 1) % n]]), doorSeg: [[0, 0], [0, 0]], doorN: [0, 1], dc: [0, 0], need: 0, got: 0, role: 0, solid: true, bumper2: true });
     gSetChord(st); return st;
   }
+  // BARRIERS (Phill, Dec 8; checker test version only): shapes missing a side. Not clearable, never kill; light bounces off both
+  // faces. Their walls SQUARE the light: it always leaves at exactly 45 degrees, so with the side walls and ceiling the beams form a
+  // grid of perfect squares (sitting on their corners). Kinds to try: open square, open triangle, open hexagon, corner (L).
+  const BARRIER_KINDS = ['bSq', 'bTri', 'bHex', 'bL'];
+  function makeBarrier(x, y, kind, fa, R) {
+    const n = kind === 'bTri' ? 3 : kind === 'bHex' ? 6 : 4, v = [];
+    for (let q = 0; q < n; q++) { const a = fa + Math.PI / n + 2 * Math.PI * q / n; v.push([Math.cos(a) * R, Math.sin(a) * R]); }   // edge n-1 -> 0 faces fa: that's the open side
+    const gone = kind === 'bL' ? [n - 1, n - 2] : [n - 1], segs = v.map((P, q) => [P, v[(q + 1) % n]]).filter((_, q) => !gone.includes(q));
+    const st = makeStack({ col: '#7CFFCB', sound: G.sound, dir: 'up' });
+    Object.assign(st, { gx: true, x, y, R, n, shape: 'barrier', kind, verts: v, segs, doorSeg: [[0, 0], [0, 0]], doorN: [0, 1], dc: [0, 0], need: 0, got: 0, role: 0, solid: true, bumper: true, barrier: true, snap: true });
+    gSetChord(st); return st;
+  }
+  function drawBarrier(s, t) {
+    g.save(); g.lineCap = 'round'; g.lineWidth = 4; g.strokeStyle = rgba('#7CFFCB', .9); g.shadowColor = '#7CFFCB'; g.shadowBlur = 14;
+    g.beginPath(); for (const [P, Q] of s.segs) { g.moveTo(s.x + P[0], s.y + P[1]); g.lineTo(s.x + Q[0], s.y + Q[1]); } g.stroke();
+    g.shadowBlur = 0; g.lineWidth = 1.2; g.strokeStyle = rgba('#FFFFFF', .8); g.stroke(); g.restore();
+  }
   // PRISM (Phill): a crystal. Balls bounce off it, but laser light goes in, fans out like a rainbow and leaves in many directions.
   // A shape held in that rainbow light for PRISM_SEC seconds clears. While the light fans out, a big reverb saw chord plays.
   const BLUE_CLEAR_X = 2, PRISM_R = 30, PRISM_SEC = 3, PRISM_RAYS = 7, PRISM_FAN = 1.9;
@@ -647,6 +664,9 @@
     }
     if (LASER && Math.random() < .55 && G.stacks.filter((o) => o.prism && !o.blue).length < 3) {   // Phill (laser version): more diamonds
       for (let tr = 0; tr < 8; tr++) { const x = W * (.15 + Math.random() * .7), y = base + top * Math.random() - 30; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - y) < o.R + 60)) continue; G.stacks.push(makePrism(x, y)); break; } }
+    if (CHECKER && L2 && G.stacks.filter((o) => o.barrier).length < 2 && Math.random() < .7) {   // checker test: a barrier, cycling through the kinds
+      for (let tr = 0; tr < 10; tr++) { const x = W * (.18 + Math.random() * .64), y = base + top * Math.random() - 30, R = Rf * .95; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - y) < o.R + R + 14)) continue;
+        G.stacks.push(makeBarrier(x, y, BARRIER_KINDS[(G.barNo = (G.barNo || 0) + 1) % BARRIER_KINDS.length], Math.PI / 2 + (Math.random() - .5) * 1.2, R)); break; } }
     { const prs = G.stacks.filter((o) => o.prism && !o.blue), pr = prs[Math.floor(Math.random() * prs.length)], nb = G.stacks.filter((o) => o.blue).length;
       if (pr && nb < (LASER ? 2 : 1) && Math.random() < (LASER ? .85 : .45)) placeBlue(pr); }   // often a blue diamond joins a clear one (laser version: more often, up to 2)
     return base + top - Rf;   // the formation's top edge
@@ -1083,8 +1103,8 @@
   // When the laser's bounces cross each other and make a grid of diamond/square cells, every cell fills with its own random colour,
   // faded and far away at first. Keep the grid up and the colours get brighter (G.ck 0 -> 1 over CK_RISE s); at full brightness a
   // COLOUR BLAST clears every shape on screen. Losing the grid lets the colours fade back down.
-  const CHECKER = !!window.SF_CHECKER, CK_MIN = 2, CK_RISE = 6, CK_CELL = 5;
-  let ckCv = null, ckCx = null, ckFrame = -9;
+  const CHECKER = !!window.SF_CHECKER, CK_MIN = 2, CK_RISE = 6;
+  let ckFrame = -9;
   function ckSegs() { const sp = sightPath(), P = (sp && sp.pts) || [], out = [];
     for (let i = 0; i < P.length - 1; i++) { const [x1, y1] = P[i], [x2, y2] = P[i + 1]; if (Math.hypot(x2 - x1, y2 - y1) > 12) out.push([x1, y1, x2, y2]); }
     out.push(null);   // the diamonds' rainbow rays count too (a gap so they never count as neighbours of the beam)
@@ -1102,38 +1122,42 @@
     if (G.ck >= 1) colorBlast(t);
   }
   function colorBlast(t) {
-    G.ck = 0; G.blastAt = t; G.blastImg = ckCv ? (() => { const c = document.createElement('canvas'); c.width = ckCv.width; c.height = ckCv.height; c.getContext('2d').drawImage(ckCv, 0, 0); return c; })() : null;
+    G.ck = 0; G.blastAt = t; G.blastCells = ckCells();
     for (const s of [...G.stacks]) { if (!clearable(s) || s.bh || s.y + s.R < 0) continue; burst(s.x, s.y, `hsl(${Math.random() * 360},95%,62%)`, t, 18); gClear(s, t); }
     G.sightCache = null;
   }
-  function ckPaint() {   // one colour per cell: a cell is everything with the same beams above and below it
-    const all = ckSegs(), cut = all.indexOf(null);   // for colouring: skip the barrel's first beam, the beam's cut-off end and short bits (they split cells into stripes)
-    const sg = all.map((q, i) => !q || i === 0 || i === cut - 1 || Math.hypot(q[2] - q[0], q[3] - q[1]) < 60 ? null : q), cw = Math.ceil(W / CK_CELL), ch = Math.ceil((H - stripH()) / CK_CELL);
-    if (!ckCv) { ckCv = document.createElement('canvas'); ckCx = ckCv.getContext('2d'); }
-    if (ckCv.width !== cw || ckCv.height !== ch) { ckCv.width = cw; ckCv.height = ch; }
-    const img = ckCx.createImageData(cw, ch), D = img.data, col = new Map();
-    for (let py = 0; py < ch; py++) { const y = (py + .5) * CK_CELL;
-      for (let px = 0; px < cw; px++) { const x = (px + .5) * CK_CELL; let a1 = 1e9, a2 = 1e9, ia1 = -1, ia2 = -1, b1 = 1e9, b2 = 1e9, ib1 = -1, ib2 = -1;
-        // a cell = the two nearest beams above and the two nearest below (a diamond's two top edges are the two nearest above everywhere in it)
-        for (let i = 0; i < sg.length; i++) { if (!sg[i]) continue; const [x1, y1, x2, y2] = sg[i]; if ((x < x1) === (x < x2)) continue;
-          const yy = y1 + (y2 - y1) * (x - x1) / (x2 - x1), dd = Math.abs(yy - y);
-          if (yy < y) { if (dd < a1) { a2 = a1; ia2 = ia1; a1 = dd; ia1 = i; } else if (dd < a2) { a2 = dd; ia2 = i; } }
-          else { if (dd < b1) { b2 = b1; ib2 = ib1; b1 = dd; ib1 = i; } else if (dd < b2) { b2 = dd; ib2 = i; } } }
-        if (ia1 < 0 || ib1 < 0) continue;   // only closed cells, between beams above and below
-        const h = (Math.min(ia1, ia2) * 97 + Math.max(ia1, ia2)) * 9409 + Math.min(ib1, ib2) * 97 + Math.max(ib1, ib2) + 7; let c = col.get(h);
-        if (!c) { const hue = (Math.imul(h, 2654435761) >>> 0) % 360, s2 = .9, l = .58, a = s2 * Math.min(l, 1 - l), f = (n) => { const k = (n + hue / 30) % 12; return 255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))); }; c = [f(0), f(8), f(4)]; col.set(h, c); }
-        const o = (py * cw + px) * 4; D[o] = c[0]; D[o + 1] = c[1]; D[o + 2] = c[2]; D[o + 3] = 255; } }
-    ckCx.putImageData(img, 0, 0);
+  // Cells as real polygons (Phill, Dec 8: smooth edges, not pixels). Start with the play area and cut it along each beam;
+  // a beam only cuts a cell it (mostly) crosses, so cut-off beam ends don't slice cells into stripes.
+  function ckCells() {
+    const all = ckSegs(), cut = all.indexOf(null);
+    const sg = all.filter((q, i) => q && i !== 0 && i !== cut - 1 && Math.hypot(q[2] - q[0], q[3] - q[1]) >= 40);
+    const bot = H - stripH(); let cells = [{ v: [[0, 0], [W, 0], [W, bot], [0, bot]], key: 1 }];
+    for (let si = 0; si < sg.length; si++) { const [x1, y1, x2, y2] = sg[si], ex = x2 - x1, ey = y2 - y1, L = Math.hypot(ex, ey), nx = -ey / L, ny = ex / L, next = [];
+      for (const c of cells) { const d = c.v.map(([x, y]) => (x - x1) * nx + (y - y1) * ny); if (!d.some((q) => q > .5) || !d.some((q) => q < -.5)) { next.push(c); continue; }
+        const A = [], B = [], chord = [];
+        for (let i = 0; i < c.v.length; i++) { const j = (i + 1) % c.v.length, P = c.v[i], Q = c.v[j];
+          (d[i] >= 0 ? A : B).push(P);
+          if ((d[i] >= 0) !== (d[j] >= 0)) { const u = d[i] / (d[i] - d[j]), X = [P[0] + (Q[0] - P[0]) * u, P[1] + (Q[1] - P[1]) * u]; A.push(X); B.push(X); chord.push(X); } }
+        if (chord.length !== 2) { next.push(c); continue; }
+        const tp = chord.map(([x, y]) => ((x - x1) * ex + (y - y1) * ey) / (L * L)), lo = Math.max(0, Math.min(...tp)), hi = Math.min(1, Math.max(...tp)), span = Math.abs(tp[1] - tp[0]);
+        if (span < 1e-6 || (hi - lo) / span < .6) { next.push(c); continue; }   // the beam covers too little of this cell to cut it
+        next.push({ v: A, key: (c.key * 31 + si * 2 + 1) >>> 0 }, { v: B, key: (c.key * 31 + si * 2 + 2) >>> 0 }); }
+      cells = next; }
+    // only closed cells: a beam above and below the cell's middle
+    return cells.filter((c) => { const cx = c.v.reduce((a, p) => a + p[0], 0) / c.v.length, cy = c.v.reduce((a, p) => a + p[1], 0) / c.v.length; let up = 0, dn = 0;
+      for (const [x1, y1, x2, y2] of sg) { if ((cx < x1) === (cx < x2)) continue; const yy = y1 + (y2 - y1) * (cx - x1) / (x2 - x1); if (yy < cy) up++; else dn++; }
+      return up && dn; }).map((c) => ({ v: c.v, col: `hsl(${(Math.imul(c.key, 2654435761) >>> 0) % 360},90%,58%)` }));
   }
+  function ckFill(cells) { for (const c of cells) { g.fillStyle = c.col; g.beginPath(); c.v.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill(); } }
   function drawChecker(t) {
     if (!CHECKER || G.level !== 2) return;
     const bl = Math.max(0, 1 - (t - (G.blastAt || -9)) / .9);
-    if (bl > 0 && G.blastImg) { g.save(); g.globalAlpha = bl; g.imageSmoothingEnabled = true; g.drawImage(G.blastImg, 0, 0, G.blastImg.width * CK_CELL, G.blastImg.height * CK_CELL); g.fillStyle = rgba('#FFFFFF', bl * .35); g.fillRect(0, 0, W, H); g.restore(); }
+    if (bl > 0 && G.blastCells) { g.save(); g.globalAlpha = bl; ckFill(G.blastCells); g.fillStyle = rgba('#FFFFFF', bl * .35); g.fillRect(0, 0, W, H); g.restore(); }
     if (!G.ckOn && !(G.ck > 0)) return;
-    if (G.frameNo - ckFrame >= 2) { ckFrame = G.frameNo; ckPaint(); }   // repaint every other frame
-    const k = G.ck || 0; g.save(); g.globalAlpha = (G.ckOn ? 1 : .6) * (.035 + .6 * Math.pow(k, 1.7));   // Phill (Dec 8): dimmer in the background; stays dim longer, brightens near the blast g.imageSmoothingEnabled = true;
+    if (G.frameNo - ckFrame >= 2 || !G.ckCells) { ckFrame = G.frameNo; G.ckCells = ckCells(); }   // recut every other frame
+    const k = G.ck || 0; g.save(); g.globalAlpha = (G.ckOn ? 1 : .6) * (.035 + .6 * Math.pow(k, 1.7));   // Phill (Dec 8): dimmer in the background; stays dim longer, brightens near the blast
     g.filter = k < .95 ? `blur(${(1 - k) * 2.5}px) saturate(${.35 + .85 * k}) brightness(${.6 + .4 * k})` : 'none';   // far away (soft, dull) -> close (sharp, vivid)
-    g.drawImage(ckCv, 0, 0, ckCv.width * CK_CELL, ckCv.height * CK_CELL); g.restore();
+    ckFill(G.ckCells); g.restore();
   }
   function prismStep(dt, t) {   // shapes held in the rainbow light clear after PRISM_SEC seconds of sustained touching
     const sp = G.on && !G.over ? sightPath() : null, lit = new Set(sp ? sp.fan.map((f) => f.hit).filter((o) => o && !o.solid && !o.bh) : []);
@@ -1191,6 +1215,7 @@
   const beamAlpha = (i) => i === 0 ? 1 : i === 1 ? .62 : Math.max(.025, .2 * Math.pow(.86, i - 2));   // 1st strongest, 2nd strong, then faint and fading
   function traceWorld(stacks, hole) { const segs = [], doors = [];
     for (const o of stacks) { if (o === hole) continue; segs.push(...absSegs(o, LASER ? 1.5 : BALL_R));
+      if (o.barrier) segs.push(...absSegs(o, -(LASER ? 1.5 : BALL_R)).map((q) => [q[0], q[1], q[2], q[3], -q[4], -q[5], q[6]]));   // open shapes: the inside faces bounce too
       if (!o.solid && !o.bh && !o.bumper && o.doorSeg) doors.push([o.x + o.doorSeg[0][0], o.y + o.doorSeg[0][1], o.x + o.doorSeg[1][0], o.y + o.doorSeg[1][1], o]); }
     return { segs, doors }; }
   function traceShot(a, c, f, { segs, doors }, hole, rec, maxB) {   // maxB: bounces allowed before it's gone (rainbow balls: 2)
@@ -1231,7 +1256,11 @@
       if (!first) first = [px, wy];
       if (maxB != null && k + 1 > maxB) return null;
       if (kind === 'side') vx = -vx; else if (kind === 'top') vy = -vy;
-      else { const nx = seg[4], ny = seg[5], vn = vx * nx + vy * ny; if (vn < 0) { vx -= 2 * vn * nx; vy -= 2 * vn * ny; } px += nx * .5; py += ny * .5; wy += ny * .5; }
+      else { const nx = seg[4], ny = seg[5], vn = vx * nx + vy * ny; if (vn < 0) { vx -= 2 * vn * nx; vy -= 2 * vn * ny; }
+        if (seg[6] && seg[6].snap) { const sp = Math.hypot(vx, vy), r2 = Math.SQRT1_2; let bd = null;   // barrier: the light leaves at exactly 45 degrees
+          for (const [ux, uy] of [[r2, r2], [r2, -r2], [-r2, r2], [-r2, -r2]]) { if (ux * nx + uy * ny < .05) continue; const dd = ux * vx + uy * vy; if (!bd || dd > bd[0]) bd = [dd, ux, uy]; }
+          if (bd) { vx = bd[1] * sp; vy = bd[2] * sp; } }
+        px += nx * .5; py += ny * .5; wy += ny * .5; }
     }
     return null;
   }
@@ -1790,7 +1819,7 @@
     g.fillStyle = '#100122'; g.fillRect(0, 0, W, H);
     const vg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, 'rgba(74,14,109,.35)'); vg.addColorStop(1, 'rgba(16,1,34,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
     if (B.on) { bDraw(t); return; }
-    if (G.on) { if (!G.over) drawZone(t); drawChecker(t); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); if (LASER) drawLaserFx(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
+    if (G.on) { if (!G.over) drawZone(t); drawChecker(t); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.barrier ? drawBarrier : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); if (LASER) drawLaserFx(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
     g.globalCompositeOperation = 'lighter';
     for (const b of T.balls) {
       if (b.inside) { const s = b.inside, act = G.on ? (t - (b.hitAt || -9) < .12 ? {} : null) : s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = G.on ? 9 : s.hold - (t - b.tin);
@@ -2006,7 +2035,7 @@
     g.restore();
     for (const p of B.pieces) { const c = bStacks(p), [sx, sy] = bScreen(p), dx = sx - c.ox, dy = sy - c.oy;
       if (sy < -200 || sy > H + 200) continue;
-      for (const s of c.list) { const x0 = s.x, y0 = s.y; s.x += dx; s.y += dy; (s.bh ? drawHole : s.prism ? drawPrism : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); s.x = x0; s.y = y0; }
+      for (const s of c.list) { const x0 = s.x, y0 = s.y; s.x += dx; s.y += dy; (s.bh ? drawHole : s.prism ? drawPrism : s.barrier ? drawBarrier : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); s.x = x0; s.y = y0; }
       if (B.sel === p) { g.save(); g.strokeStyle = '#FDC626'; g.lineWidth = 2; g.setLineDash([5, 5]); g.beginPath(); g.arc(sx, sy, bHitR(p) + 6, 0, 7); g.stroke(); g.restore(); } }
   }
   const bHitR = (p) => p.k === 'hole' ? BH_R + 2 * CL_R + 8 : isDia(p.k) ? PRISM_R * 1.2 : bR();
@@ -2070,5 +2099,5 @@
     $('gExit').textContent = '✕ Build';
   }
   $('bPlay').onclick = () => bPlay();
-  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece, sweetEnd, setLevel, levelBreak, FORM2, clusterRing, colorBlast };
+  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece, sweetEnd, setLevel, levelBreak, FORM2, clusterRing, colorBlast, makeBarrier };
 })();
