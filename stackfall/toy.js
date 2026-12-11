@@ -1434,7 +1434,7 @@
     // a little hold so a beam flickering on an edge doesn't restart the chord (that was the harsh stab)
     if (sp && sp.fan.length > 0 && G.stacks.includes(sp.prism && sp.prism.o)) G.prOnAt = t; if (sp && sp.blue && G.stacks.includes(sp.blue)) G.blueOnAt = t;
     const prOn = t - (G.prOnAt || -9) < .35, blueOn = t - (G.blueOnAt || -9) < .35;
-    prismPadStep(prOn, t); if (prPad) prPad.out.gain.setTargetAtTime(blueOn ? PR_GAIN * .4 : PR_GAIN, t, .3);   // the clear prism steps back while the blue one sings bluePadStep(blueOn, t);
+    pullPadStep(pullOn() && sp && sp.pull ? sp.pull : 0, t); prismPadStep(prOn, t); if (prPad) prPad.out.gain.setTargetAtTime(blueOn ? PR_GAIN * .4 : PR_GAIN, t, .3);   // the clear prism steps back while the blue one sings bluePadStep(blueOn, t);
   }
   // the prism's chord: big detuned saws, wide voicing of the current chord, lots of reverb; glides when the chord changes
   const hold = (prm, t) => { if (prm.cancelAndHoldAtTime) prm.cancelAndHoldAtTime(t); else { const v = prm.value; prm.cancelScheduledValues(t); prm.setValueAtTime(v, t); } };   // no jump when a chord lets go
@@ -1479,6 +1479,26 @@
       bluePad = { out, oscs, lfo, key: notes.join() }; return; }
     if (bluePad.key !== notes.join()) { bluePad.key = notes.join(); for (const p of bluePad.oscs) p.o.frequency.setTargetAtTime(hz(notes[p.i]) * p.mul, t, .25); }
   }
+  // DUO 4 pull (Phill, Dec 11): the mouth of every opening catches light like the black hole's gap does (that mouth reaches a cluster-ring
+  // thickness, CL_R, past the gap, so here it reaches PULL_EXTRA px past the opening's half-width, in front of it) and bends it into the middle.
+  // Shape corners nudge passing light away by up to REP_A when it passes within REP_W px. While the main beam is pulled, a warm pad in the
+  // current chord swells: the closer the straight line would have passed to the opening's centre, the louder and brighter (still subtle).
+  const PULL_EXTRA = 30, REP_W = 10, REP_A = .06, PULL_GAIN = .055; let pullPad = null;
+  const pullOn = () => aimMode === 'blocksDuo4' && foldMode();
+  function pullPadStep(lv, t) {
+    if (!ctx || T.muted || G.paused || !G.on) lv = 0;
+    if (!lv) { if (pullPad) { const p = pullPad; if (!p.off) { p.off = true; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, .5); p.stopAt = t + 3; } if (t > p.stopAt) { for (const o of p.oscs) o.o.stop(); pullPad = null; } } return; }
+    const ch = GPROG[Math.max(0, G.chord)], r = 48 + ch.root - (ch.root > 6 ? 12 : 0), notes = [r, r + 12, r + 12 + ch.iv[1], r + 12 + ch.iv[2], r + 24 + ch.iv[3]];
+    if (pullPad && pullPad.off) { for (const o of pullPad.oscs) o.o.stop(t + .1); pullPad = null; }
+    if (!pullPad) { const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), vib = ctx.createOscillator(), vg = ctx.createGain();
+      lp.type = 'lowpass'; lp.frequency.value = 500; lp.Q.value = .3; lp.connect(out); out.connect(master); wet.gain.value = 1.1; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
+      vib.frequency.value = .3; vg.gain.value = 6; vib.connect(vg); vib.start(t); out.gain.setValueAtTime(0, t);
+      const oscs = []; notes.forEach((m, i) => { for (const [type, det, g0] of [['sine', -5, .5], ['triangle', 5, .35]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.detune.value = det; vg.connect(o.detune);
+        o.frequency.value = hz(m); og.gain.value = g0 / (1 + i * .3); o.connect(og); og.connect(lp); o.start(t); oscs.push({ o, i }); } });
+      oscs.push({ o: vib, i: -1 }); pullPad = { out, lp, oscs, key: '' }; }
+    if (pullPad.key !== notes.join()) { pullPad.key = notes.join(); for (const p of pullPad.oscs) if (p.i >= 0) p.o.frequency.setTargetAtTime(hz(notes[p.i]), t, .3); }
+    pullPad.out.gain.setTargetAtTime(PULL_GAIN * Math.pow(lv, 1.4), t, .25); pullPad.lp.frequency.setTargetAtTime(450 + 1500 * lv, t, .25);
+  }
   const beamAlpha = (i) => i === 0 ? 1 : i === 1 ? .62 : Math.max(.025, .2 * Math.pow(.86, i - 2));   // 1st strongest, 2nd strong, then faint and fading
   function traceWorld(stacks, hole) { const segs = [], doors = [];
     for (const o of stacks) { if (o === hole) continue; segs.push(...absSegs(o, LASER ? 1.5 : BALL_R));
@@ -1487,6 +1507,7 @@
     return { segs, doors }; }
   function traceShot(a, c, f, { segs, doors }, hole, rec, maxB) {   // maxB: bounces allowed before it's gone (rainbow balls: 2)
     let px = c.x + Math.cos(a) * 40, py = c.y + Math.sin(a) * 40, wy = py, vx = Math.cos(a) * ballSpeed(), vy = Math.sin(a) * ballSpeed(), tt = 0, first = null;
+    let repN = 0, repLast = null;
     const hr = hole ? (hole.gapA != null ? SUCK_IN : hole.R * .85) : 0;   // a hole in its cluster catches anything that gets inside the ring (suction)
     if (rec) rec.pts.push([px, py]);
     for (let k = 0; k < (rec ? (G.fast && !LASER ? 3 : LASER_BOUNCES + 1) : 9); k++) {   // Phill: up to 30 bounces, fading (rainbow balls: their 2)
@@ -1503,6 +1524,22 @@
         if (disc >= 0) { const tA = Math.max(.5, -B - Math.sqrt(disc)), tB = -B + Math.sqrt(disc);
           for (let q = 0; q <= 10 && tB > tA; q++) { const d2 = tA + (tB - tA) * q / 10, sx = px + dx * d2, sy = py + dy * d2, an = Math.atan2(sy - hole.y, sx - hole.x);
             if (Math.abs(Math.atan2(Math.sin(an - hole.gapA), Math.cos(an - hole.gapA))) < hole.ga / 2 + .08) { if (d2 / rs < best) { best = d2 / rs; kind = 'suck'; } break; } } } }
+      if (rec && LASER && pullOn()) {   // DUO 4 (Phill, Dec 11): openings pull the light in like the black hole's mouth; shape corners push it away a little
+        let pb = null; for (const dr of doors) { const o = dr[4]; if (!o.doorN) continue; const mx = (dr[0] + dr[2]) / 2, my = (dr[1] + dr[3]) / 2, nx = o.doorN[0], ny = o.doorN[1];
+          if (dx * nx + dy * ny > .2) continue;   // only light heading into the opening
+          const Rs = Math.hypot(dr[2] - dr[0], dr[3] - dr[1]) / 2 + PULL_EXTRA, ox = px - mx, oy = py - my, B = ox * dx + oy * dy, disc = B * B - (ox * ox + oy * oy - Rs * Rs); if (disc < 0) continue;
+          const sIn = Math.max(.5, -B - Math.sqrt(disc)), sOut = -B + Math.sqrt(disc); if (sOut <= .5) continue;
+          for (let q = 0; q <= 8; q++) { const s2 = sIn + (sOut - sIn) * q / 8, ex = px + dx * s2, ey = py + dy * s2; if ((ex - mx) * nx + (ey - my) * ny < -2) continue;   // in front of the opening
+            if (s2 / rs < best && (!pb || s2 < pb.s)) pb = { s: s2, o, mx, my, nx, ny, close: clamp(1 - Math.abs(ox * dy - oy * dx) / Rs, 0, 1) }; break; } }
+        let rp = null; if (repN < 6) for (const sg of segs) { const o = sg[6]; if (!o || o.barrier || o.bh) continue;
+          for (const [ex, ey] of [[sg[0], sg[1]], [sg[2], sg[3]]]) { const s2 = (ex - px) * dx + (ey - py) * dy; if (s2 < 2 || s2 / rs >= best || (pb && s2 >= pb.s) || (rp && s2 >= rp.s)) continue;
+            const perp = (ex - px) * dy - (ey - py) * dx; if (Math.abs(perp) < REP_W && !(repLast && repLast[0] === ex && repLast[1] === ey)) rp = { s: s2, ex, ey, perp }; } }
+        if (rp) { px += dx * rp.s; py += dy * rp.s; wy = py; rec.pts.push([px, py]); repN++; repLast = [rp.ex, rp.ey];   // bend away from the corner, more the closer it passes
+          const ang = Math.sign(rp.perp) * REP_A * (1 - Math.abs(rp.perp) / REP_W), c2 = Math.cos(ang), s3 = Math.sin(ang), sp = Math.hypot(vx, vy), ux = dx * c2 - dy * s3, uy = dx * s3 + dy * c2; vx = ux * sp; vy = uy * sp; k--; continue; }
+        if (pb) { px += dx * pb.s; py += dy * pb.s; rec.pts.push([px, py]);
+          const dist = Math.hypot(pb.mx - px, pb.my - py), cx = px + dx * dist * .6, cy = py + dy * dist * .6, bp = [];
+          for (let q = 0; q <= 12; q++) { const u = q / 12, w = 1 - u; bp.push([w * w * px + 2 * w * u * cx + u * u * pb.mx, w * w * py + 2 * w * u * cy + u * u * pb.my]); }
+          rec.bend = { k, pts: bp }; rec.goal = { s: pb.o }; rec.entry = { x: pb.mx, y: pb.my, dx: -pb.nx, dy: -pb.ny }; if (k === 0) rec.pull = pb.close; return null; } }
       if (!kind || tt + best > BALL_LIFE - .3) { if (rec) { const tl = Math.max(0, BALL_LIFE - .3 - tt); rec.pts.push([px + rx * tl, py + ry * tl]); } return null; }
       px += rx * best; py += ry * best; wy += vy * best; tt += best;
       if (rec) { let qx = px, qy = py;   // draw the bounce ON the wall (the ball's centre turns BALL_R away from it)
@@ -2215,8 +2252,8 @@
   // are a further CAL_SLOW finer, easing to normal by CAL_V1 px/s.
   // FLOAT (Phill, Dec 11): no visible pads. Right half of the screen aims, left half moves the cannon; wherever a thumb lands is its centre,
   // and aim uses the calibrated curve around that spot. For recording where his thumbs go naturally.
-  const floatOn = () => (aimMode === 'float' || aimMode === 'raw' || aimMode === 'custom' || aimMode === 'custom2' || isOrbs() || aimMode === 'floatFit' || aimMode === 'blocksFloat' || aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3' || aimMode === 'reticle') && foldMode(), floatC = new Map();
-  const fitFloat = () => aimMode === 'floatFit' || aimMode === 'blocksFloat' || aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3', fitScrub = () => aimMode === 'scrubFit' || aimMode === 'blocksSlider', blocksOn = () => foldMode() && (aimMode === 'blocksFloat' || aimMode === 'blocksSlider' || aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3');
+  const floatOn = () => (aimMode === 'float' || aimMode === 'raw' || aimMode === 'custom' || aimMode === 'custom2' || isOrbs() || aimMode === 'floatFit' || aimMode === 'blocksFloat' || aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'reticle') && foldMode(), floatC = new Map();
+  const fitFloat = () => aimMode === 'floatFit' || aimMode === 'blocksFloat' || aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4', fitScrub = () => aimMode === 'scrubFit' || aimMode === 'blocksSlider', blocksOn = () => foldMode() && (aimMode === 'blocksFloat' || aimMode === 'blocksSlider' || aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4');
   function isOrbs() { return aimMode === 'orbs' || aimMode === 'orbsFit'; }
   // FLOATING BALLS (Phill, Dec 11): two balls the thumbs push around (no jump on touch; each ball moves with the thumb's motion).
   // Phill: the LEFT ball aims (slides on a horizontal track; calibrated no-pad speed curve). The RIGHT ball IS the cannon: the right thumb
@@ -2416,7 +2453,7 @@
     if (floatOn()) { const dx = e.clientX - lx;
       const fc = floatC.get(e.pointerId), ly = fc.ly ?? e.clientY, dy = e.clientY - ly; fc.ly = e.clientY;
       if (aimMode === 'reticle' && sl.id === 'aim') { xhInit(); const k = XH_GAIN * fitK(e.pointerId, Math.hypot(dx, dy) * (dx + dy >= 0 ? 1 : -1), e.timeStamp); xh.x += dx * k; xh.y += dy * k; xhAim(); return; }
-      if (aimMode === 'blocksDuo3' && sl.id === 'move') {   // DUO 3 (Phill, Dec 11): duo, plus the LEFT thumb can steer the aim. His cannon thumb slid
+      if ((aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4') && sl.id === 'move') {   // DUO 3 (Phill, Dec 11): duo, plus the LEFT thumb can steer the aim. His cannon thumb slid
         // along a line tilted ~MOVE_ROT (his recordings), so motion along it slides exactly as before; a push across it (beyond DUO_DEAD x the
         // along part) turns the aim at DUO3_K of the right thumb's rate, FIT speeds: up = aim right, down = aim left.
         const ca = Math.cos(MOVE_ROT), sa = Math.sin(MOVE_ROT), along = dx * ca + dy * sa, across = dx * sa - dy * ca, ac = Math.sign(across) * Math.max(0, Math.abs(across) - DUO_DEAD * Math.abs(along));
@@ -2430,7 +2467,7 @@
         const ms = foldSliders().find((q) => q.id === 'move');
         railTarget = clamp(railTarget + dx / (ms.x1 - ms.x0) * (W - 2 * RAIL_PAD) / W * Math.max(.8, fitK('s' + e.pointerId, dx, e.timeStamp)), 0, 1);
         if (dy) setAimAng(AIM_MIN + clamp(foldVal(sl) + dy * DUO2_K / (sl.x1 - sl.x0) * fitK(e.pointerId, dy, e.timeStamp), 0, 1) * (AIM_MAX - AIM_MIN)); return; }
-      if ((aimMode === 'blocksDuo' || aimMode === 'blocksDuo3') && sl.id === 'aim') {   // DUO (Phill, Dec 11): right thumb aims AND slides. In his no-calibration run the aim
+      if ((aimMode === 'blocksDuo' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4') && sl.id === 'aim') {   // DUO (Phill, Dec 11): right thumb aims AND slides. In his no-calibration run the aim
         // thumb swept a line tilted DUO_ROT (down to the right), so motion along that line aims (FIT speeds) and only a deliberate push across
         // it (beyond DUO_DEAD x the along part, so normal aim strokes don't wobble the cannon) slides the cannon: up/right = right, down/left = left.
         const ca = Math.cos(DUO_ROT), sa = Math.sin(DUO_ROT), along = dx * ca + dy * sa, across = dx * sa - dy * ca, ac = Math.sign(across) * Math.max(0, Math.abs(across) - DUO_DEAD * Math.abs(along));
@@ -2520,7 +2557,7 @@
       const gr = g.createLinearGradient(0, T, 0, Bt); gr.addColorStop(0, 'hsla(' + hue + ',90%,70%,' + (on ? .16 : .09) + ')'); gr.addColorStop(1, 'hsla(' + hue + ',90%,55%,' + (on ? .26 : .16) + ')');
       g.fillStyle = gr; g.fill(); g.lineWidth = on ? 2.2 : 1.4; g.strokeStyle = 'hsla(' + hue + ',100%,80%,' + (on ? .6 : .35) + ')'; g.stroke();
       g.save(); g.clip();   // ---- texture inside this block
-      if (side < 0 && aimMode === 'blocksDuo3') { g.setLineDash([14, 10]); g.lineDashOffset = -blk.rot * 140 - t0 * 4;   // this thumb can turn the aim too: faint contour arcs
+      if (side < 0 && (aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4')) { g.setLineDash([14, 10]); g.lineDashOffset = -blk.rot * 140 - t0 * 4;   // this thumb can turn the aim too: faint contour arcs
         for (let k = 1; k <= 7; k++) { g.strokeStyle = 'hsla(' + hue + ',100%,84%,' + ((on ? .2 : .1) * (1.1 - k / 8)) + ')'; g.lineWidth = 1.1; g.beginPath(); g.arc(c.x, c.y, 42 + k * 34, -Math.PI, 0); g.stroke(); } g.setLineDash([]); }
       if (side < 0) {   // cannon block: vertical grain streaming sideways
         const idle = (Math.abs(blk.v) < 15), sp = 22;
@@ -2536,7 +2573,7 @@
             for (let ang = -Math.PI + off; ang < 0; ang += step) { const ca = Math.cos(ang), sa = Math.sin(ang); g.moveTo(c.x + ca * (R - 4), c.y + sa * (R - 4)); g.lineTo(c.x + ca * (R + 4), c.y + sa * (R + 4)); }
             g.stroke();
           } else { g.setLineDash([14, 10]); g.lineDashOffset = -(blk.rot * R) - t0 * 6 * (k % 2 ? 1 : -1); g.beginPath(); g.arc(c.x, c.y, R, -Math.PI, 0); g.stroke(); g.setLineDash([]); } }
-        if (aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3') { const sp = 26, ca = Math.cos(DUO_ROT), sa = Math.sin(DUO_ROT), ox = c.x + 170 * ca, oy = c.y - 120;   // grain across the aim arc: this thumb slides too
+        if (aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4') { const sp = 26, ca = Math.cos(DUO_ROT), sa = Math.sin(DUO_ROT), ox = c.x + 170 * ca, oy = c.y - 120;   // grain across the aim arc: this thumb slides too
           for (let k = -12; k <= 12; k++) { const sh = ((blk.slide * 1.2 + k * sp) % (sp * 25) + sp * 25) % (sp * 25) - sp * 12.5, px = ox + sh * ca, py = oy + sh * sa, a = (on ? .22 : .12) * clamp(1 - Math.abs(sh) / 330, 0, 1);
             g.strokeStyle = 'hsla(' + hue + ',100%,85%,' + a + ')'; g.lineWidth = 1.1; g.beginPath(); g.moveTo(px - sa * 200, py + ca * 200); g.lineTo(px + sa * 200, py - ca * 200); g.stroke(); } }
         if (!sliderT) for (const [pid, q] of held) if (q.id === 'aim') { const fc = floatC.get(pid); if (!fc) continue; fc.t0 = fc.t0 || t0;   // ripple from where the thumb landed
