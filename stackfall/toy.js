@@ -1436,6 +1436,7 @@
     // a little hold so a beam flickering on an edge doesn't restart the chord (that was the harsh stab)
     if (sp && sp.fan.length > 0 && G.stacks.includes(sp.prism && sp.prism.o)) G.prOnAt = t; if (sp && sp.blue && G.stacks.includes(sp.blue)) G.blueOnAt = t;
     const prOn = t - (G.prOnAt || -9) < .35, blueOn = t - (G.blueOnAt || -9) < .35;
+    rubPadStep(t);
     pullPadStep(pullOn() && sp && sp.pull ? sp.pull : 0, t); if (pullOn() && sp && sp.pullAim != null && G.on && !G.paused) { const da = Math.atan2(Math.sin(sp.pullAim - aimAng), Math.cos(sp.pullAim - aimAng)); setAimAng(aimAng + da * Math.min(1, dt * PULL_AIM_RATE)); }   // Phill: the pull also nudges the barrel toward the opening
     prismPadStep(prOn, t); if (prPad) prPad.out.gain.setTargetAtTime(blueOn ? PR_GAIN * .4 : PR_GAIN, t, .3);   // the clear prism steps back while the blue one sings
     bluePadStep(blueOn, t);
@@ -1503,6 +1504,38 @@
       oscs.push({ o: vib, i: -1 }); pullPad = { out, lp, oscs, key: '' }; }
     if (pullPad.key !== notes.join()) { pullPad.key = notes.join(); for (const p of pullPad.oscs) if (p.i >= 0) p.o.frequency.setTargetAtTime(hz(notes[p.i]), t, .3); }
     pullPad.out.gain.setTargetAtTime(PULL_GAIN * Math.pow(lv, 1.4), t, .25); pullPad.lp.frequency.setTargetAtTime(450 + 1500 * lv, t, .25);
+  }
+  // BELLY RUB PAD (Phill, Dec 11): in the two-thumb slot-block joysticks a calm pad breathes under the game, and the thumbs feed it energy,
+  // like two hands rubbing a little laser creature's belly. LEFT thumb motion wakes the low voices (root + fifth, panned a touch left),
+  // RIGHT thumb motion wakes the high voices (chord tones above, panned a touch right). Both hands moving together lifts it more than one.
+  // Energy = smoothed thumb speed; it opens the filter, swells the volume and speeds up a soft purr (tremolo). Resting thumbs = a quiet breath.
+  const RUB_BASE = .012, RUB_GAIN = .05, RUB_V = 450, RUB_DECAY = .7; let rubPad = null; const rubE = { L: 0, R: 0, down: new Map(), last: 0 };
+  for (const ty of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(ty, (e) => {
+    if (ty === 'pointerup' || ty === 'pointercancel') { rubE.down.delete(e.pointerId); return; }
+    if (ty === 'pointerdown') { rubE.down.set(e.pointerId, { x: e.clientX, y: e.clientY, t: now() }); return; }
+    const q = rubE.down.get(e.pointerId); if (!q) return; const t = now(), dt = Math.max(.008, t - q.t), v = Math.hypot(e.clientX - q.x, e.clientY - q.y) / dt;
+    const side = e.clientX < W / 2 ? 'L' : 'R'; rubE[side] = Math.max(rubE[side], rubE[side] * .7 + .3 * Math.min(1, v / RUB_V)); q.x = e.clientX; q.y = e.clientY; q.t = t; }, true);
+  function rubPadStep(t) {
+    const on = !!ctx && !T.muted && !G.paused && G.on && !G.over && blocksOn(), dt = Math.min(.1, Math.max(0, t - (rubE.last || t))); rubE.last = t;
+    rubE.L *= Math.exp(-dt / RUB_DECAY); rubE.R *= Math.exp(-dt / RUB_DECAY);
+    if (!on) { if (rubPad) { const p = rubPad; if (!p.off) { p.off = true; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, .6); p.stopAt = t + 4; } if (t > p.stopAt) { for (const o of p.oscs) o.stop(); rubPad = null; } } return; }
+    const ch = GPROG[Math.max(0, G.chord)], r = 48 + ch.root - (ch.root > 6 ? 12 : 0);
+    const lo = [r, r + 7], hi = [r + 12 + ch.iv[1], r + 12 + ch.iv[2], r + 24 + ch.iv[3]];
+    if (rubPad && rubPad.off) { for (const o of rubPad.oscs) o.stop(t + .1); rubPad = null; }
+    if (!rubPad) { const out = ctx.createGain(), wet = ctx.createGain(), trem = ctx.createGain(), purr = ctx.createOscillator(), pd = ctx.createGain(), oscs = [], side = {};
+      out.gain.setValueAtTime(0, t); trem.gain.value = 1; trem.connect(out); out.connect(master); wet.gain.value = 1.2; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
+      purr.type = 'sine'; purr.frequency.value = 1.5; pd.gain.value = 0; purr.connect(pd); pd.connect(trem.gain); purr.start(t); oscs.push(purr);
+      for (const [k, notes, pan] of [['L', lo, -.35], ['R', hi, .35]]) { const g0 = ctx.createGain(), lp = ctx.createBiquadFilter(), pn = ctx.createStereoPanner ? ctx.createStereoPanner() : null, vs = [];
+        lp.type = 'lowpass'; lp.frequency.value = 350; lp.Q.value = .5; g0.gain.value = .4; g0.connect(lp); if (pn) { pn.pan.value = pan; lp.connect(pn); pn.connect(trem); } else lp.connect(trem);
+        notes.forEach((m, i) => { for (const [type, det, gg] of [['sine', -4, .55], ['triangle', 4, .3], ['sawtooth', 9, .06]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.detune.value = det; o.frequency.value = hz(m);
+          og.gain.value = gg / (1 + i * .35); o.connect(og); og.connect(g0); o.start(t); oscs.push(o); vs.push({ o, i }); } });
+        side[k] = { g0, lp, vs }; }
+      rubPad = { out, pd, purr, oscs, side, key: '' }; }
+    const key = lo.join() + '|' + hi.join(); if (rubPad.key !== key) { rubPad.key = key; for (const [k, notes] of [['L', lo], ['R', hi]]) for (const v of rubPad.side[k].vs) v.o.frequency.setTargetAtTime(hz(notes[v.i]), t, .4); }
+    const eL = rubE.L, eR = rubE.R, both = Math.min(eL, eR), lv = Math.min(1, .6 * Math.max(eL, eR) + .25 * (eL + eR) / 2 + .5 * both), touching = rubE.down.size > 0;
+    rubPad.out.gain.setTargetAtTime((touching ? RUB_BASE : RUB_BASE * .5) + RUB_GAIN * Math.pow(lv, 1.2), t, lv > .05 ? .15 : .8);   // surges fast, settles slowly
+    for (const [k, e] of [['L', eL], ['R', eR]]) { const sd = rubPad.side[k]; sd.g0.gain.setTargetAtTime(.25 + .75 * Math.min(1, e + both * .5), t, .15); sd.lp.frequency.setTargetAtTime(320 + 2400 * Math.min(1, e * .8 + lv * .4), t, .15); }
+    rubPad.purr.frequency.setTargetAtTime(1.2 + 6 * lv, t, .3); rubPad.pd.gain.setTargetAtTime(.08 + .3 * lv, t, .3);   // a soft purr that quickens with the rubbing
   }
   const beamAlpha = (i) => i === 0 ? 1 : i === 1 ? .62 : Math.max(.025, .2 * Math.pow(.86, i - 2));   // 1st strongest, 2nd strong, then faint and fading
   function traceWorld(stacks, hole) { const segs = [], doors = [];
@@ -2851,5 +2884,5 @@
     $('gExit').textContent = '✕ Build';
   }
   $('bPlay').onclick = () => bPlay();
-  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, aimAng: () => aimAng, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece, sweetEnd, setLevel, levelBreak, FORM2, clusterRing, colorBlast, makeBarrier, gClear, setWorld, campDeath, bandShow, campPieces, worldProg, worldMelody, clearable, thumbSummarize };
+  window.__toy = { rub: () => ({ L: +rubE.L.toFixed(2), R: +rubE.R.toFixed(2), pad: !!rubPad, g: rubPad ? +rubPad.out.gain.value.toFixed(4) : null, ctx: ctx && ctx.state }), holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, aimAng: () => aimAng, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece, sweetEnd, setLevel, levelBreak, FORM2, clusterRing, colorBlast, makeBarrier, gClear, setWorld, campDeath, bandShow, campPieces, worldProg, worldMelody, clearable, thumbSummarize };
 })();
