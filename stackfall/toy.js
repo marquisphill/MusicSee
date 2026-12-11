@@ -980,11 +980,11 @@
     const seq = sequence(s, s.notes.map((_, i) => i)), n = s.dir === 'random' ? seq[Math.floor(Math.random() * seq.length)] : seq[s.i % seq.length]; s.i++;
     s.fx.push({ at: t, i: n.i, o: n.o, len: .12, soft: true });
     if (T.muted || !ctx) return; const when = t + .005, m = n.m - gBend(s), pk = SOFT_GAIN * (.45 + .55 * Math.pow(.6, Math.max(0, k - 1)));
-    const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); lp.type = 'lowpass'; lp.frequency.value = 1100; lp.Q.value = .4;
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); lp.type = 'lowpass'; lp.frequency.value = 2600; lp.Q.value = .5;   // Dec 11 (Phill): a little more high end
     lp.connect(out); out.connect(master); wet.gain.value = .45; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
     out.gain.setValueAtTime(0, when); out.gain.linearRampToValueAtTime(pk, when + SOFT_ATK); out.gain.setValueAtTime(pk, when + SOFT_ATK + SOFT_HOLD); out.gain.exponentialRampToValueAtTime(.0001, when + SOFT_ATK + SOFT_HOLD + SOFT_REL);
     const end = when + SOFT_ATK + SOFT_HOLD + SOFT_REL + .05;
-    for (const [type, det, g0] of [['sine', -6, .7], ['triangle', 6, .35]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; o.connect(og); og.connect(lp); o.start(when); o.stop(end); }
+    for (const [type, det, g0] of [['sine', -6, .6], ['triangle', 6, .45], ['sawtooth', 3, .05]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; o.connect(og); og.connect(lp); o.start(when); o.stop(end); }
   }
   let bankVerbIn = null;
   function bankVerb() {   // the player's own sound, sent into a 2.2 s reverb
@@ -1539,12 +1539,12 @@
   // like two hands rubbing a little laser creature's belly. LEFT thumb motion wakes the low voices (root + fifth, panned a touch left),
   // RIGHT thumb motion wakes the high voices (chord tones above, panned a touch right). Both hands moving together lifts it more than one.
   // Energy = smoothed thumb speed; it opens the filter, swells the volume and speeds up a soft purr (tremolo). Resting thumbs = a quiet breath.
-  const RUB_BASE = .012, RUB_GAIN = .05, RUB_V = 450, RUB_DECAY = .7; let rubPad = null; const rubE = { L: 0, R: 0, down: new Map(), last: 0 };
+  const RUB_BASE = .016, RUB_GAIN = .07, RUB_V = 380, RUB_DECAY = .4; /* Dec 11 (Phill): more responsive + a little more apparent */ let rubPad = null; const rubE = { L: 0, R: 0, down: new Map(), last: 0 };
   for (const ty of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(ty, (e) => {
     if (ty === 'pointerup' || ty === 'pointercancel') { rubE.down.delete(e.pointerId); return; }
     if (ty === 'pointerdown') { rubE.down.set(e.pointerId, { x: e.clientX, y: e.clientY, t: now() }); return; }
     const q = rubE.down.get(e.pointerId); if (!q) return; const t = now(), dt = Math.max(.008, t - q.t), v = Math.hypot(e.clientX - q.x, e.clientY - q.y) / dt;
-    const side = e.clientX < W / 2 ? 'L' : 'R'; rubE[side] = Math.max(rubE[side], rubE[side] * .7 + .3 * Math.min(1, v / RUB_V)); q.x = e.clientX; q.y = e.clientY; q.t = t; }, true);
+    const side = e.clientX < W / 2 ? 'L' : 'R'; rubE[side] = Math.max(rubE[side], rubE[side] * .45 + .55 * Math.min(1, v / RUB_V)); q.x = e.clientX; q.y = e.clientY; q.t = t; }, true);
   function rubPadStep(t) {
     const on = !!ctx && !T.muted && !G.paused && G.on && !G.over && blocksOn(), dt = Math.min(.1, Math.max(0, t - (rubE.last || t))); rubE.last = t;
     rubE.L *= Math.exp(-dt / RUB_DECAY); rubE.R *= Math.exp(-dt / RUB_DECAY);
@@ -1556,15 +1556,15 @@
       out.gain.setValueAtTime(0, t); trem.gain.value = 1; trem.connect(out); out.connect(master); wet.gain.value = 1.2; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
       purr.type = 'sine'; purr.frequency.value = 1.5; pd.gain.value = 0; purr.connect(pd); pd.connect(trem.gain); purr.start(t); oscs.push(purr);
       for (const [k, notes, pan] of [['L', lo, -.35], ['R', hi, .35]]) { const g0 = ctx.createGain(), lp = ctx.createBiquadFilter(), pn = ctx.createStereoPanner ? ctx.createStereoPanner() : null, vs = [];
-        lp.type = 'lowpass'; lp.frequency.value = 350; lp.Q.value = .5; g0.gain.value = .4; g0.connect(lp); if (pn) { pn.pan.value = pan; lp.connect(pn); pn.connect(trem); } else lp.connect(trem);
-        notes.forEach((m, i) => { for (const [type, det, gg] of [['sine', -4, .55], ['triangle', 4, .3], ['sawtooth', 9, .06]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.detune.value = det; o.frequency.value = hz(m);
+        lp.type = 'lowpass'; lp.frequency.value = 500; lp.Q.value = .6; g0.gain.value = .4; g0.connect(lp); if (pn) { pn.pan.value = pan; lp.connect(pn); pn.connect(trem); } else lp.connect(trem);
+        notes.forEach((m, i) => { for (const [type, det, gg] of [['sine', -4, .5], ['triangle', 4, .3], ['sawtooth', 9, .13]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.detune.value = det; o.frequency.value = hz(m);
           og.gain.value = gg / (1 + i * .35); o.connect(og); og.connect(g0); o.start(t); oscs.push(o); vs.push({ o, i }); } });
         side[k] = { g0, lp, vs }; }
       rubPad = { out, pd, purr, oscs, side, key: '' }; }
     const key = lo.join() + '|' + hi.join(); if (rubPad.key !== key) { rubPad.key = key; for (const [k, notes] of [['L', lo], ['R', hi]]) for (const v of rubPad.side[k].vs) v.o.frequency.setTargetAtTime(hz(notes[v.i]), t, .4); }
     const eL = rubE.L, eR = rubE.R, both = Math.min(eL, eR), lv = Math.min(1, .6 * Math.max(eL, eR) + .25 * (eL + eR) / 2 + .5 * both), touching = rubE.down.size > 0;
-    rubPad.out.gain.setTargetAtTime((touching ? RUB_BASE : RUB_BASE * .5) + RUB_GAIN * Math.pow(lv, 1.2), t, lv > .05 ? .15 : .8);   // surges fast, settles slowly
-    for (const [k, e] of [['L', eL], ['R', eR]]) { const sd = rubPad.side[k]; sd.g0.gain.setTargetAtTime(.25 + .75 * Math.min(1, e + both * .5), t, .15); sd.lp.frequency.setTargetAtTime(320 + 2400 * Math.min(1, e * .8 + lv * .4), t, .15); }
+    rubPad.out.gain.setTargetAtTime((touching ? RUB_BASE : RUB_BASE * .5) + RUB_GAIN * Math.pow(lv, 1.2), t, lv > .05 ? .05 : .5);   // surges fast, settles slowly
+    for (const [k, e] of [['L', eL], ['R', eR]]) { const sd = rubPad.side[k]; sd.g0.gain.setTargetAtTime(.25 + .75 * Math.min(1, e + both * .5), t, .05); sd.lp.frequency.setTargetAtTime(500 + 4200 * Math.min(1, e * .8 + lv * .4), t, .05); /* brighter top end */ }
     rubPad.purr.frequency.setTargetAtTime(1.2 + 6 * lv, t, .3); rubPad.pd.gain.setTargetAtTime(.08 + .3 * lv, t, .3);   // a soft purr that quickens with the rubbing
   }
   const beamAlpha = (i) => i === 0 ? 1 : i === 1 ? .62 : Math.max(.025, .2 * Math.pow(.86, i - 2));   // 1st strongest, 2nd strong, then faint and fading
