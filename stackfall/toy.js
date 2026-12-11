@@ -175,7 +175,8 @@
   // Phill (Dec 7): the top of the screen is an invisible bumper. It used to sit behind the score bar, so balls vanished under the
   // bar before bouncing; now the bounce line is the bar's lower edge, nothing drawn. (Seen from the falling shapes it rises.)
   const CEIL = () => 0;   // Phill (Dec 7): balls and the laser bounce exactly at the top edge of the screen (invisible)
-  const RAIL_PAD = 40, cannon = () => ({ x: clamp(railX * W, RAIL_PAD, W - RAIL_PAD), y: H - 46 });
+  let orbC = null;   // floating-balls mode: the cannon floats wherever the right ball is
+  const RAIL_PAD = 40, cannon = () => orbC ? { x: orbC.x, y: orbC.y } : ({ x: clamp(railX * W, RAIL_PAD, W - RAIL_PAD), y: H - 46 });
   // each stack is a box with a door in one wall. "auto" puts the door on the wall that faces the cannon.
   function doorSide(s) {
     if (s.door && s.door !== 'auto') return s.door;
@@ -2216,11 +2217,11 @@
   // and aim uses the calibrated curve around that spot. For recording where his thumbs go naturally.
   const floatOn = () => (aimMode === 'float' || aimMode === 'raw' || aimMode === 'custom' || aimMode === 'custom2' || aimMode === 'orbs') && foldMode(), floatC = new Map();
   // FLOATING BALLS (Phill, Dec 11): two balls the thumbs push around (no jump on touch; each ball moves with the thumb's motion).
-  // Phill's swap: the LEFT ball aims (slides on a horizontal track; calibrated no-pad speed curve), the RIGHT ball floats anywhere in the
-  // right half like a slider in free space, and its x is the cannon's position. The right ball has decorative pixel thrusters (they do nothing).
+  // Phill: the LEFT ball aims (slides on a horizontal track; calibrated no-pad speed curve). The RIGHT ball IS the cannon: the right thumb
+  // pushes it anywhere on screen and the laser comes out of it. It has decorative pixel thrusters (they do nothing).
   const orbM = { x: null, y: null, vx: 0, vy: 0, t: 0, last: null }, orbP = [], ORB_RB = 15;
-  const orbMBox = () => ({ x0: W / 2 + 30, x1: W - 22, y0: H * .42, y1: H - 22 });
-  const orbMInit = () => { if (orbM.x != null) return; const bx = orbMBox(); orbM.x = bx.x0 + clamp((railTarget * W - RAIL_PAD) / (W - 2 * RAIL_PAD), 0, 1) * (bx.x1 - bx.x0); orbM.y = H - CUST2_AIM.up; };
+  const orbMBox = () => ({ x0: 30, x1: W - 30, y0: 90, y1: H - 30 });
+  const orbMInit = () => { if (orbM.x != null) return; orbM.x = clamp(railX * W, RAIL_PAD, W - RAIL_PAD); orbM.y = H - 46; };
   const orbLTrack = () => { const sl = foldSliders().find((q) => q.id === 'aim'), L = sl.x1 - sl.x0, cx = clamp(CUST2_MOVE.fl, L / 2 + 30, W / 2 - L / 2 - 30); return { x0: cx - L / 2, x1: cx + L / 2, y: H - CUST2_MOVE.up }; };
   // CUSTOM PAD (Phill, Dec 11): fitted to his 4 recordings (749x696 foldable). The overlays sit where his thumbs naturally went with no pads:
   // the aim thumb sweeps a band sloping down to the right (a thumb arc), the cannon thumb a lower band on the left. Aim still works anywhere on
@@ -2394,7 +2395,7 @@
       if (aimMode === 'raw') { rawAim(e.clientX); return; }
       if (aimMode === 'orbs' && sl.id === 'move') { const fc = floatC.get(e.pointerId), ly = fc.ly ?? e.clientY; fc.ly = e.clientY; orbMInit(); const bx = orbMBox();
         orbM.x = clamp(orbM.x + dx, bx.x0, bx.x1); orbM.y = clamp(orbM.y + e.clientY - ly, bx.y0, bx.y1);
-        railTarget = clamp((RAIL_PAD + (orbM.x - bx.x0) / (bx.x1 - bx.x0) * (W - 2 * RAIL_PAD)) / W, 0, 1); return; }
+        railTarget = railX = clamp(orbM.x / W, 0, 1); return; }
       const jv = joyV.get(e.pointerId) || { t: e.timeStamp, v: 0 }, vdt = Math.max(1, e.timeStamp - jv.t) / 1000, vNow = jv.v * .6 + Math.abs(dx) / vdt * .4; joyV.set(e.pointerId, { t: e.timeStamp, v: vNow });
       setAimAng(AIM_MIN + clamp(foldVal(sl) + dx / (sl.x1 - sl.x0) * joyGain(sl, e.clientX, e.clientY, vNow, floatC.get(e.pointerId)) * (aimMode === 'custom' ? custFactor(e.clientX, e.clientY) : aimMode === 'custom2' ? custFactor2(e.clientX, e.clientY) : 1), 0, 1) * (AIM_MAX - AIM_MIN)); return; }
     if (joyOn()) foldJoy.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -2418,7 +2419,7 @@
   function drawOrbs() {   // left aim ball on its track, right free-floating cannon ball with decorative thrusters
     const held = [...foldHeld.values()], onA = held.some((q) => q.id === 'aim'), onM = held.some((q) => q.id === 'move'), t = performance.now() / 1000;
     const dt = Math.min(.05, orbM.t ? t - orbM.t : 0); orbM.t = t; orbMInit();
-    const p = { x: orbM.x, y: orbM.y }, RB = ORB_RB;
+    const p = { x: orbM.x, y: orbM.y }, RB = 26;
     if (orbM.last && dt > 0) { orbM.vx = orbM.vx * .7 + (p.x - orbM.last.x) / dt * .3; orbM.vy = orbM.vy * .7 + (p.y - orbM.last.y) / dt * .3; } orbM.last = p;
     const spd = Math.hypot(orbM.vx, orbM.vy), bx = orbMBox(), jets = [];
     if (spd > 20) jets.push([Math.atan2(-orbM.vy, -orbM.vx), Math.min(1, spd / 400)]);   // main jet pushes out behind the motion
@@ -2433,9 +2434,7 @@
     for (let i = orbP.length - 1; i >= 0; i--) { const q = orbP[i]; q.age += dt; if (q.age > q.life) { orbP.splice(i, 1); continue; }
       q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= Math.pow(.05, dt); q.vy *= Math.pow(.05, dt);
       g.fillStyle = 'hsla(' + q.h + ',100%,65%,' + (1 - q.age / q.life) + ')'; const sz = q.age < .08 ? 2 : 1.5; g.fillRect(q.x - sz / 2, q.y - sz / 2, sz, sz); }
-    const gr = g.createRadialGradient(p.x - 4, p.y - 5, 2, p.x, p.y, RB); gr.addColorStop(0, rgba('#FFFFFF', onM ? .95 : .75)); gr.addColorStop(.5, rgba('#FDE8B9', onM ? .55 : .35)); gr.addColorStop(1, rgba('#7a3fd0', onM ? .5 : .3));
-    g.fillStyle = gr; g.beginPath(); g.arc(p.x, p.y, RB, 0, 7); g.fill(); g.strokeStyle = rgba('#FDE8B9', onM ? .9 : .5); g.lineWidth = 1.5; g.stroke();
-    for (let k = 0; k < 4; k++) { const ang = k * Math.PI / 2 + Math.PI / 4; g.fillStyle = rgba('#FDE8B9', onM ? .7 : .4); g.beginPath(); g.arc(p.x + Math.cos(ang) * RB, p.y + Math.sin(ang) * RB, 2.2, 0, 7); g.fill(); }   // nozzle studs
+    for (let k = 0; k < 4; k++) { const ang = k * Math.PI / 2 + Math.PI / 4; g.fillStyle = rgba('#FDE8B9', onM ? .75 : .45); g.beginPath(); g.arc(p.x + Math.cos(ang) * (RB + 2), p.y + Math.sin(ang) * (RB + 2), 2.4, 0, 7); g.fill(); }   // nozzle studs on the cannon
     const tr = orbLTrack(), u = clamp((aimAng - AIM_MIN) / (AIM_MAX - AIM_MIN), 0, 1), lx = tr.x0 + u * (tr.x1 - tr.x0);   // left: aim track + ball
     g.lineCap = 'round'; g.strokeStyle = rgba('#FDE8B9', onA ? .2 : .1); g.lineWidth = 12; g.beginPath(); g.moveTo(tr.x0, tr.y); g.lineTo(tr.x1, tr.y); g.stroke();
     g.fillStyle = rgba('#FDE8B9', onA ? .55 : .3);
@@ -2446,7 +2445,8 @@
     g.restore();
   }
   function drawFoldSliders() {
-    if (foldMode() && aimMode === 'orbs') { drawOrbs(); return; }
+    if (foldMode() && aimMode === 'orbs') { orbMInit(); orbC = { x: orbM.x, y: orbM.y }; drawOrbs(); return; }
+    orbC = null;
     if (foldMode() && (aimMode === 'custom' || aimMode === 'custom2')) { const held = [...foldHeld.values()]; g.save();   // the two see-through blobs
       const v2 = aimMode === 'custom2', blobs = v2 ? [[{ x: W - CUST2_AIM.fr, y: H - CUST2_AIM.up, a: CUST2_AIM.a, b: CUST2_AIM.b, rot: CUST2_AIM.rot }, 'aim'], [{ x: CUST2_MOVE.fl, y: H - CUST2_MOVE.up, a: CUST2_MOVE.a, b: CUST2_MOVE.b, rot: CUST2_MOVE.rot }, 'move']]
         : [[{ x: CUST_AIM.cx * W, y: CUST_AIM.cy * H, a: CUST_AIM.a * W, b: CUST_AIM.b * H, rot: CUST_AIM.rot }, 'aim'], [{ x: CUST_MOVE.cx * W, y: CUST_MOVE.cy * H, a: CUST_MOVE.a * W, b: CUST_MOVE.b * H, rot: CUST_MOVE.rot }, 'move']];
