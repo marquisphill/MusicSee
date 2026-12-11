@@ -2721,7 +2721,7 @@
     q.save(); q.globalCompositeOperation = 'destination-out'; q.fillStyle = '#000'; sprawlHoles(q, 0); q.fill('nonzero'); q.restore();
     if (!swCv.lip) swCv.lip = document.createElement('canvas'); const lc = swCv.lip; if (lc.width !== cv.width || lc.height !== cv.height) { lc.width = cv.width; lc.height = cv.height; }
     const l = lc.getContext('2d'); l.setTransform(1, 0, 0, 1, 0, 0); l.clearRect(0, 0, lc.width, lc.height); l.setTransform(DPR, 0, 0, DPR, 0, 0);   // lit lip = (space + 3 px) minus space, kept inside the block frame
-    l.fillStyle = 'rgba(255,190,245,.8)'; sprawlHoles(l, 3); l.fill('nonzero'); l.globalCompositeOperation = 'destination-out'; sprawlHoles(l, 0); l.fill('nonzero'); l.globalCompositeOperation = 'source-over';
+    l.fillStyle = 'rgba(255,190,245,.8)'; sprawlHoles(l, 3); l.fill('nonzero'); l.globalCompositeOperation = 'destination-out'; l.fillStyle = '#000'; sprawlHoles(l, 0); l.fill('nonzero'); l.globalCompositeOperation = 'source-over';
     q.save(); q.beginPath(); q.rect(9, blockTop() + 1, W - 18, H - blockTop() - 10); q.clip(); q.shadowColor = '#ff7ae8'; q.shadowBlur = 8; q.setTransform(1, 0, 0, 1, 0, 0); q.drawImage(lc, 0, 0); q.restore();
     g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(swCv, 0, 0); g.restore();
   }
