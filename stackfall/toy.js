@@ -2679,6 +2679,7 @@
       const out = { x: -d.y * side, y: d.x * side }, bu = blk.bulge[i], edge = [];   // slot wall, top -> knee, bulging away from the laser
       for (let k = 0; k <= 14; k++) { const f = k / 14, bx = xT + (xK - xT) * f, by = T + (yK - T) * f, s4 = Math.sin(Math.PI * Math.min(1, f * 1.15)) * bu + (bankV ? (1 + Math.sin(f * 14 - t0 * 5 + i * 1.7)) * (2 + Math.min(6, Math.abs(blk.w) * 5)) * Math.min(1, f * 4) : 0); edge.push([bx + out.x * s4, by + out.y * s4]); }
       edge.push([xP, yK + 10], [xP, H + 60]);
+      (blk.edges || (blk.edges = []))[i] = edge.slice();   // Sprawl: the slot's true walls, so the bubble's lip never crosses the laser's slot
       g.save(); frame(); g.clip();
       g.beginPath(); g.moveTo(far, T - 1); for (const [x, y] of edge) g.lineTo(x, y); g.lineTo(far, H + 60); g.closePath();
       const gr = g.createLinearGradient(0, T, 0, Bt); gr.addColorStop(0, 'hsla(' + hue + ',90%,70%,' + (on ? .16 : .09) + ')'); gr.addColorStop(1, 'hsla(' + hue + ',90%,55%,' + (on ? .26 : .16) + ')');
@@ -2768,7 +2769,9 @@
     if (!swCv.lip) swCv.lip = document.createElement('canvas'); const lc = swCv.lip; if (lc.width !== cv.width || lc.height !== cv.height) { lc.width = cv.width; lc.height = cv.height; }
     const l = lc.getContext('2d'); l.setTransform(1, 0, 0, 1, 0, 0); l.clearRect(0, 0, lc.width, lc.height); l.setTransform(DPR, 0, 0, DPR, 0, 0);   // lit lip = (space + 3 px) minus space, kept inside the block frame
     l.fillStyle = 'rgba(255,190,245,.8)'; sprawlHoles(l, 3); l.fill('nonzero'); l.globalCompositeOperation = 'destination-out'; l.fillStyle = '#000'; sprawlHoles(l, 0); l.fill('nonzero'); l.globalCompositeOperation = 'source-over';
-    q.save(); q.beginPath(); q.rect(9, blockTop() + 1, W - 18, H - blockTop() - 10); q.clip(); q.shadowColor = '#ff7ae8'; q.shadowBlur = 8; q.setTransform(1, 0, 0, 1, 0, 0); q.drawImage(lc, 0, 0); q.restore();
+    q.save(); q.beginPath(); q.rect(9, blockTop() + 1, W - 18, H - blockTop() - 10); q.clip();
+    if (blk.edges && blk.edges[0] && blk.edges[1]) { const L = blk.edges[0], R = blk.edges[1]; q.beginPath(); q.rect(-99, -99, W + 198, H + 198);   // and only on block material: not inside the laser slot
+      q.moveTo(L[0][0], L[0][1] - 40); L.forEach(([x, y]) => q.lineTo(x, y)); for (let k = R.length - 1; k >= 0; k--) q.lineTo(R[k][0], R[k][1]); q.lineTo(R[0][0], R[0][1] - 40); q.closePath(); q.clip('evenodd'); } q.shadowColor = '#ff7ae8'; q.shadowBlur = 8; q.setTransform(1, 0, 0, 1, 0, 0); q.drawImage(lc, 0, 0); q.restore();
     g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(swCv, 0, 0); g.restore();
   }
   function wallHit(s, x0, y0, x1, y1) {   // first point on the shape's outline along x0,y0 -> x1,y1 (falls back to its edge circle)
