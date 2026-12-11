@@ -630,7 +630,10 @@
     return { v, segs, doorSeg, doorN, wind, lp: [def.lp[0] * R * .85, def.lp[1] * R * .85] };
   }
   const REG = { tri: ['triangle', 3], sq: ['square', 4], pent: ['pentagon', 5], hex: ['hexagon', 6], circ: ['circle', 22], oct: ['octagon', 8] };
-  const W1L1_EXTRA = .75;   // Phill (Dec 11): world 1 level 1 cleared way too fast
+  // Phill (Dec 11, twice): early shapes clear way too fast. World 1 shapes take extra seconds of light: 1.5 s at level 1, easing to 0.5 s by
+  // level 10 (on top of the usual need x LIGHT_K). Later worlds unchanged.
+  const W1_EXTRA_HI = 1.5, W1_EXTRA_LO = .5;
+  const earlyExtra = () => { if (!G.camp || G.world !== 1) return 0; const lv = clamp(G.spawning || G.lvlNow || 1, 1, 10); return W1_EXTRA_HI + (W1_EXTRA_LO - W1_EXTRA_HI) * (lv - 1) / 9; };
   function gPiece(x, y, kind, face, need, R) {   // one shape of a formation
     if (kind === 'prism') return makePrism(x, y); if (kind === 'blue') return makePrism(x, y, true);
     if (kind.startsWith('bump')) { const n = +kind.slice(4) || 4; return makeBumper(x, y, n, R * .8); }
@@ -639,7 +642,7 @@
     if (REG[kind]) { [shape, n] = REG[kind]; geo = rotGeo(makeShape(n, R, null), faceAng(face)); } else { shape = kind; geo = oddGeo(kind, R, face); n = geo.v.length; }
     const ds = geo.doorSeg, Rb = Math.max(...geo.v.map(([a, b]) => Math.hypot(a, b)));
     Object.assign(st, { gx: true, x, y, R: Rb, shape, n, verts: geo.v, segs: geo.segs, doorSeg: ds, doorN: geo.doorN, dc: [(ds[0][0] + ds[1][0]) / 2, (ds[0][1] + ds[1][1]) / 2], need, got: 0, role, wind: geo.wind, lp: geo.lp });
-    st.lightT = st.lightLeft = Math.max(.75, need * LIGHT_K) + (G.camp && G.world === 1 && (G.spawning || G.lvlNow) === 1 ? W1L1_EXTRA : 0);   // Phill (Dec 10): half the light it used to take (LIGHT_K .5 -> .25, floor 1.5 -> .75 s); Dec 11: W1 L1 shapes take W1L1_EXTRA s longer
+    st.lightT = st.lightLeft = Math.max(.75, need * LIGHT_K) + earlyExtra();   // Phill (Dec 10): half the light it used to take (LIGHT_K .5 -> .25, floor 1.5 -> .75 s); Dec 11: W1 L1 shapes take W1L1_EXTRA s longer
     st.holes = [];   // laser version: seconds of light to clear
     gSetChord(st); gCount++; st.next = 0; return st;
   }
@@ -1218,6 +1221,7 @@
       if (!best) break; px += dx * best.t; py += dy * best.t; out.push([px, py]); const L = Math.hypot(best.ex, best.ey), nx = -best.ey / L, ny = best.ex / L, dn = dx * nx + dy * ny; dx -= 2 * dn * nx; dy -= 2 * dn * ny; }
     return out;
   }
+  const INNER_AIM_K = 9;   // inner fan turns 9x the aim change (a 2 deg nudge swings it ~18 deg)
   function drawLaserFx(t) {
     for (const q of G.suckP || []) glowDot(q.x, q.y, q.soft ? 1.2 : 1.6, q.c, q.soft ? .5 : .95);
     for (const s of G.stacks) { if (!clearable(s)) continue;
@@ -1228,16 +1232,13 @@
         g.save(); g.beginPath(); v.forEach(([vx, vy], i) => i ? g.lineTo(s.x + vx, s.y + vy) : g.moveTo(s.x + vx, s.y + vy)); g.closePath(); g.clip();
         g.fillStyle = rgba(s.col, .1 + .05 * Math.sin(t * 20)); g.fillRect(s.x - s.R - 4, s.y - s.R - 4, 2 * s.R + 8, 2 * s.R + 8);
         g.globalCompositeOperation = 'lighter'; g.lineCap = 'round'; g.lineJoin = 'round';
-        // nested copies of the shape, counter-rotating, brighter as it fills
-        for (let q = 1; q <= 3; q++) { const sc = 1 - q * .24, rot = (q % 2 ? 1 : -1) * t * (.35 + q * .15), cr = Math.cos(rot), sr = Math.sin(rot);
-          g.beginPath(); v.forEach(([vx, vy], i) => { const x = s.x + (vx * cr - vy * sr) * sc, y = s.y + (vx * sr + vy * cr) * sc; i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath();
-          g.strokeStyle = rgba(s.col, (.22 + .35 * k) * on * (1 - q * .18)); g.lineWidth = 1.4; g.stroke(); }
-        // star lines between the corners (a polygram), slowly breathing
-        if (v.length >= 4) { const st = Math.max(2, Math.floor(v.length / 2) - (v.length % 2 ? 0 : 1)); g.beginPath();
-          for (let i = 0; i <= v.length; i++) { const P = v[(i * st) % v.length], x = s.x + P[0] * .92, y = s.y + P[1] * .92; i ? g.lineTo(x, y) : g.moveTo(x, y); }
-          g.strokeStyle = rgba('#FFF4EA', (.1 + .15 * k) * (.6 + .4 * Math.sin(t * 3))); g.lineWidth = 1; g.stroke(); }
         // a fan of light bouncing round inside from the entry point
-        for (let f = -2; f <= 2; f++) { const pts = innerBeams(s, (f + .5) * .21 + Math.sin(t * 1.7 + f) * .06, 8), main = f === 0 || f === -1;   // never dead straight (a perpendicular beam just retraces itself)
+        // Phill (Dec 11): the beams inside follow YOUR aim, not a stock animation: the fan swings with how far the aim has moved since the
+        // light got in (x INNER_AIM_K), eased, so every shape looks different depending on how you came in and how you're steering.
+        if (!s.inSeen || t - s.inSeen > .3) { s.aimRef = aimAng; s.fanRot = (((s.seed || s.id || 0) * 1.37) % 1 - .5) * .3; } s.inSeen = t;
+        const want = clamp((aimAng - s.aimRef) * INNER_AIM_K, -.9, .9); s.fanRot += (want - s.fanRot) * .25;
+        const spread = .16 + .1 * Math.min(1, Math.abs(aimAng - s.aimRef) * 6);   // steering opens the fan a little
+        for (let f = -2; f <= 2; f++) { const pts = innerBeams(s, s.fanRot + (f + .5) * spread, 8), main = f === 0 || f === -1;   // never dead straight (a perpendicular beam just retraces itself)
           for (let i = 0; i < pts.length - 1; i++) { const a = (main ? .7 : .5) * Math.pow(.8, i);
             g.strokeStyle = rgba(s.col, a * .5); g.lineWidth = main ? 3.5 : 2.5; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke();
             g.strokeStyle = rgba('#FFFFFF', a * (main ? .9 : .7)); g.lineWidth = main ? 1.2 : .9; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke();
