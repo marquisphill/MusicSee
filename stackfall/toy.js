@@ -2355,7 +2355,9 @@
   const foldMode = () => sliderPref || BLOCK_SET.has(aimMode) || (W >= 600 && W / H > .72 && W / H < 1.45);
   // AIM MODE test toggle (Phill, Dec 11): 'scrub' = slider, finer when dragged below; 'joyFast' = round joystick pad, fast near its centre, fine at the edge;
   // 'joyFine' = the reverse. The joystick never jumps on touch: thumb travel turns the aim, scaled by how far the thumb is from the pad's centre.
-  let aimMode = 'scrub'; try { aimMode = localStorage.getItem('bhd.sf.aimMode') || 'scrub'; } catch (e) {}
+  // Phill (Dec 11): Sprawl is MAIN JOYSTICK 1 and the default for every world. Everyone is moved onto it once (bhd.sf.aimV); the 🔊 picker
+  // still offers the test joysticks after that.
+  let aimMode = 'sprawl'; try { if (localStorage.getItem('bhd.sf.aimV') !== '1') { localStorage.setItem('bhd.sf.aimV', '1'); localStorage.setItem('bhd.sf.aimMode', 'sprawl'); } aimMode = localStorage.getItem('bhd.sf.aimMode') || 'sprawl'; } catch (e) {}
   { const se = $('gAimMode'); if (se) { se.value = aimMode; se.onchange = () => { aimMode = se.value; try { localStorage.setItem('bhd.sf.aimMode', aimMode); } catch (e) {} }; } }
   const JOY_LO = .2, JOY_HI = 1.5;   // gain vs. the plain slider at the slow and fast ends
   const joyOn = () => aimMode === 'joyFast' || aimMode === 'joyFine' || aimMode === 'joyCal';
