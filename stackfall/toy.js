@@ -1434,7 +1434,7 @@
     // a little hold so a beam flickering on an edge doesn't restart the chord (that was the harsh stab)
     if (sp && sp.fan.length > 0 && G.stacks.includes(sp.prism && sp.prism.o)) G.prOnAt = t; if (sp && sp.blue && G.stacks.includes(sp.blue)) G.blueOnAt = t;
     const prOn = t - (G.prOnAt || -9) < .35, blueOn = t - (G.blueOnAt || -9) < .35;
-    pullPadStep(pullOn() && sp && sp.pull ? sp.pull : 0, t); prismPadStep(prOn, t); if (prPad) prPad.out.gain.setTargetAtTime(blueOn ? PR_GAIN * .4 : PR_GAIN, t, .3);   // the clear prism steps back while the blue one sings bluePadStep(blueOn, t);
+    pullPadStep(pullOn() && sp && sp.pull ? sp.pull : 0, t); if (pullOn() && sp && sp.pullAim != null && G.on && !G.paused) { const da = Math.atan2(Math.sin(sp.pullAim - aimAng), Math.cos(sp.pullAim - aimAng)); setAimAng(aimAng + da * Math.min(1, dt * PULL_AIM_RATE)); }   // Phill: the pull also nudges the barrel toward the opening prismPadStep(prOn, t); if (prPad) prPad.out.gain.setTargetAtTime(blueOn ? PR_GAIN * .4 : PR_GAIN, t, .3);   // the clear prism steps back while the blue one sings bluePadStep(blueOn, t);
   }
   // the prism's chord: big detuned saws, wide voicing of the current chord, lots of reverb; glides when the chord changes
   const hold = (prm, t) => { if (prm.cancelAndHoldAtTime) prm.cancelAndHoldAtTime(t); else { const v = prm.value; prm.cancelScheduledValues(t); prm.setValueAtTime(v, t); } };   // no jump when a chord lets go
@@ -1483,7 +1483,7 @@
   // thickness, CL_R, past the gap, so here it reaches PULL_EXTRA px past the opening's half-width, in front of it) and bends it into the middle.
   // Shape corners nudge passing light away by up to REP_A when it passes within REP_W px. While the main beam is pulled, a warm pad in the
   // current chord swells: the closer the straight line would have passed to the opening's centre, the louder and brighter (still subtle).
-  const PULL_EXTRA = 30, REP_W = 10, REP_A = .06, PULL_GAIN = .055; let pullPad = null;
+  const PULL_AIM_RATE = 4, PULL_EXTRA = 30, REP_W = 10, REP_A = .06, PULL_GAIN = .055; let pullPad = null;
   const pullOn = () => aimMode === 'blocksDuo4' && foldMode();
   function pullPadStep(lv, t) {
     if (!ctx || T.muted || G.paused || !G.on) lv = 0;
@@ -1539,7 +1539,7 @@
         if (pb) { px += dx * pb.s; py += dy * pb.s; rec.pts.push([px, py]);
           const dist = Math.hypot(pb.mx - px, pb.my - py), cx = px + dx * dist * .6, cy = py + dy * dist * .6, bp = [];
           for (let q = 0; q <= 12; q++) { const u = q / 12, w = 1 - u; bp.push([w * w * px + 2 * w * u * cx + u * u * pb.mx, w * w * py + 2 * w * u * cy + u * u * pb.my]); }
-          rec.bend = { k, pts: bp }; rec.goal = { s: pb.o }; rec.entry = { x: pb.mx, y: pb.my, dx: -pb.nx, dy: -pb.ny }; if (k === 0) rec.pull = pb.close; return null; } }
+          rec.bend = { k, pts: bp }; rec.goal = { s: pb.o }; rec.entry = { x: pb.mx, y: pb.my, dx: -pb.nx, dy: -pb.ny }; if (k === 0) { rec.pull = pb.close; rec.pullAim = Math.atan2(pb.my - c.y, pb.mx - c.x); } return null; } }
       if (!kind || tt + best > BALL_LIFE - .3) { if (rec) { const tl = Math.max(0, BALL_LIFE - .3 - tt); rec.pts.push([px + rx * tl, py + ry * tl]); } return null; }
       px += rx * best; py += ry * best; wy += vy * best; tt += best;
       if (rec) { let qx = px, qy = py;   // draw the bounce ON the wall (the ball's centre turns BALL_R away from it)
