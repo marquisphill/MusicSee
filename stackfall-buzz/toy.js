@@ -340,7 +340,7 @@
   $('gameBtn').onclick = () => { gStart(); gTut(true); };   // Phill: the two-thumb picture shows when the game starts
   function gTut(on) {   // pauses the game while it's up (same pause as the sound picker)
     if (on) { burnSound(0, null); bhDrone(0, false); G.paused = true; G.pauseAt = performance.now(); }
-    else if (G.paused) { G.paused = false; const pd = (performance.now() - G.pauseAt) / 1000; G.t0 += pd; G.boostUntil += pd; G.sweetNext += pd; G.ct0 += pd; if (G.buzz) { G.buzz.dropAt += pd; G.buzz.endAt += pd; G.bzBassUntil += pd; } }
+    else if (G.paused) { G.paused = false; const pd = (performance.now() - G.pauseAt) / 1000; G.t0 += pd; G.boostUntil += pd; G.sweetNext += pd; G.ct0 += pd; if (G.buzz) { G.buzz.endAt += pd; G.bzBassUntil += pd; } }
     $('gtut').hidden = !on;
   }
   $('gTutGo').onclick = () => gTut(false);
@@ -467,83 +467,125 @@
   const GPROG_L2 = [{ name: 'Am7', root: 9, iv: [0, 3, 7, 10] }, { name: 'Fmaj7', root: 5, iv: [0, 4, 7, 11] }, { name: 'Dm7', root: 2, iv: [0, 3, 7, 10] }, { name: 'Em7', root: 4, iv: [0, 3, 7, 10] }];
   let GPROG = GPROG_L1;
   // ======================================================================
-  // BUZZ TOWN (Phill, Dec 11): one test level built on the music of his track "Buzz Town" (G# minor, 175 BPM). Only in stackfall-buzz/.
-  // From the track's drop (analysed from his mp3, 1:06-1:17), drums left out as he asked:
-  //  - chords, one per bar: Bmaj7(#11) | C#add9 | G#m7 | G#m7  (bVI - bVII - i, with the Dorian E# colour)
-  //  - sub/reese bass: B1 x7 then C2 | C#2 x5, D2, D#2, D#2 | G#1 x8 | G#1 x5, A1, A#1, A#1  (chromatic walk-ups into each change)
-  //  - the hook: a high C#6 pedal stabbing "x x x . . . x . . . . . x x x ." while the chords move under it, with the chord's
-  //    inner notes (A#4 - F#5) bouncing in the gaps, all 16th notes
-  //  - the first section's lead: falling pairs of 8th notes, D# D# C# C# B B A# A#
-  // The level follows the track: a muffled BREAKDOWN (no sub), a RISER, then the DROP. In the drop, laser light inside a shape plays
-  // the riff, and the bass keeps rolling only while you keep finding shapes (1 bar of grace), so playing well = the drop keeps going.
+  // BUZZ TOWN WORLD (Phill, Dec 11): one world that runs for the whole of his track "Buzz Town" (G# minor, 175 BPM, 96 bars, 2:12).
+  // The game clock IS the song clock: every section of the track (mapped from his mp3, drums left out) sets the chords, the bass,
+  // what the light plays and how hard the shapes come. When the song ends, the world ends. Only in stackfall-buzz/.
+  // The two harmonic phrases of the track:
+  //   A (8 bars): D#m7 | Bmaj7 | G#m7 | G#m7 | Bmaj7 | C#add9 | G#m7 | G#m7   (with an F# pedal on top)
+  //   D (the drop, 4 bars x2): Bmaj7(#11) | C#add9 | G#m7 | G#m7, sub walking up a half step into each change
+  // What the light inside a shape plays, by section:
+  //   intro: soft 8th-note arp up the chord to the F# pedal / verse: the falling pairs D# D# C# C# B B A# A# /
+  //   drop: the high C#6 pedal "x x x . . . x . . . . . x x x ." with the chord's inner notes / heavy: a 3-step (dotted) arp, root root fifth /
+  //   breakdown + bridge: the drop riff behind a filter that opens bar by bar / outro: the falling pairs, fading
+  // The bass rolls for 2 bars at the start of each section, then only while you keep light in shapes (1 bar of grace).
+  // 3 lives: a shape reaching the bottom costs one and clears the screen, the song plays on. The 3rd = game over.
   // ======================================================================
   const BUZZ = !!window.SF_BUZZ;
-  const GPROG_BUZZ = [{ name: 'Bmaj7♯11', root: 11, iv: [0, 4, 7, 11] }, { name: 'C♯add9', root: 1, iv: [0, 4, 7, 14] }, { name: 'G♯m7', root: 8, iv: [0, 3, 7, 10] }, { name: 'G♯m7', root: 8, iv: [0, 3, 7, 10] }];
-  const BZ_SCALE = [8, 10, 11, 1, 3, 5, 6];   // G# Dorian (G# A# B C# D# E# F#): the drop's E# over B and C#
-  const BZ_PED = 85, BZ_PED_ON = [1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 1, 1, 0];   // C#6 pedal rhythm, per 16th
-  const BZ_INNER = [[70, 75, 77, 78, 77, 75], [73, 77, 75, 78, 75, 77], [78, 77, 78, 75, 73, 75], [78, 77, 75, 73, 70, 73]];   // per bar: A#4 D#5 E#5 F#5 / C#5 F5 D#5 F#5 / F#5 E#5 D#5 C#5...
-  const BZ_BASS = [[35, 35, 35, 35, 35, 35, 35, 36], [37, 37, 37, 37, 37, 38, 39, 39], [32, 32, 32, 32, 32, 32, 32, 32], [32, 32, 32, 32, 32, 33, 34, 34]];   // per 8th
-  const BZ_STAB = [[59, 63, 66, 70, 77], [61, 65, 68, 75, 80], [56, 59, 63, 66, 73], [56, 63, 66, 70, 73]];   // drop chord voicings (B3.. / C#4.. / G#3..)
+  const BZ_CH = [{ name: 'Bmaj7', root: 11, iv: [0, 4, 7, 11] }, { name: 'C♯add9', root: 1, iv: [0, 4, 7, 14] }, { name: 'G♯m7', root: 8, iv: [0, 3, 7, 10] }, { name: 'D♯m7', root: 3, iv: [0, 3, 7, 10] }];
+  const [cB, cC, cG, cD] = [0, 1, 2, 3];
+  const BZ_PHR = { A: [cD, cB, cG, cG, cB, cC, cG, cG], D: [cB, cC, cG, cG, cB, cC, cG, cG], K: [cB, cB, cG, cG, cB, cB, cG, cG], R: [cG, cB, cG, cB, cB, cC, cG, cG] };
+  // the song, section by section: [first bar, phrase, riff, sub, fall difficulty, shapes per 4 bars, light need]
+  const BZ_SECT = [
+    [1, 'A', 'intro', 'mid', .05, 3, 3], [9, 'A', 'verse', 'sub', .15, 4, 5], [17, 'D', 'drop', 'walk', .3, 4, 7], [25, 'A', 'heavy', 'sub', .35, 5, 7],
+    [33, 'A', 'verse', 'sub', .3, 4, 7], [41, 'K', 'bk', 'none', .1, 3, 4], [49, 'D', 'drop', 'walk', .4, 4, 9], [57, 'A', 'intro', 'mid', .1, 3, 4],
+    [65, 'A', 'verse', 'sub', .3, 4, 7], [73, 'R', 'bridge', 'sub', .3, 4, 7], [81, 'A', 'heavy', 'sub', .45, 5, 9], [89, 'A', 'outro', 'mid', .2, 3, 5]];
+  const BZ_BARS = 96, BZ_SILENT = [32, 56, 88], BZ_NOBASS = [71, 72, 96], BZ_RISE = [[16, 17], [47, 49], [71, 73], [79, 81]];
+  const BZ_NAMES = { intro: 'Intro', verse: 'Verse', drop: 'Drop', heavy: 'Heavy', bk: 'Breakdown', bridge: 'Bridge', outro: 'Outro' };
+  const BZ_PED = 85, BZ_PED_ON = [1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 1, 1, 0];
+  const BZ_INNER = [[70, 75, 77, 78, 77, 75], [73, 77, 75, 78, 75, 77], [78, 77, 78, 75, 73, 75], [70, 73, 75, 78, 75, 73]];   // over B / C# / G#m / D#m
+  const BZ_ROOT = [35, 37, 32, 39];   // sub roots: B1 C#2 G#1 D#2
+  const BZ_WALK = [[35, 35, 35, 35, 35, 35, 35, 36], [37, 37, 37, 37, 37, 38, 39, 39], [32, 32, 32, 32, 32, 32, 32, 32], [32, 32, 32, 32, 32, 33, 34, 34]];   // the drop's bassline, per 8th
+  const BZ_STAB = [[59, 63, 66, 70, 77], [61, 65, 68, 75, 80], [56, 59, 63, 66, 73], [63, 66, 70, 73, 78]];
+  const BZ_HEAVY = [[71, 71, 78], [61, 61, 68], [68, 68, 75], [63, 63, 70]];   // root root fifth, in groups of three 16ths
   const BZ_LEAD = [75, 75, 73, 73, 71, 71, 70, 70];   // D#5 D#5 C#5 C#5 B4 B4 A#4 A#4 (8ths)
-  // the level: 3 easy breakdown shapes, then the drop in two waves (4 shapes, then 4 more around a diamond so the lead can play)
-  const BZ_BUILD = [{ x: .27, y: 0, k: 'pent', f: 'down', need: 3 }, { x: .73, y: -130, k: 'sq', f: 'down', need: 3 }, { x: .5, y: -270, k: 'hex', f: 'down', need: 3 }];
-  const BZ_DROP1 = [{ x: .2, y: 0, k: 'tri', f: 'right', need: 10 }, { x: .8, y: -60, k: 'sq', f: 'left', need: 10 }, { x: .36, y: -180, k: 'pent', f: 'down', need: 10 }, { x: .66, y: -250, k: 'hex', f: 'down', need: 10 }];
-  const BZ_DROP2 = [{ x: .5, y: 0, k: 'prism' }, { x: .17, y: -50, k: 'circ', f: 'right', need: 10 }, { x: .83, y: -50, k: 'tri', f: 'left', need: 10 }, { x: .3, y: -200, k: 'sq', f: 'down', need: 10 }, { x: .7, y: -200, k: 'pent', f: 'down', need: 10 }];
-  const BZ_CUT = [650, 1100, 1900, 7000];   // the riff's filter: muffled in the breakdown, opening with each clear, wide open in the drop
+  const BZ_SCALE = [8, 10, 11, 1, 3, 5, 6];   // G# Dorian
+  const BZ_LIVES = 3;
   const bzBar = () => 240 / T.bpm;
+  const bzBarAt = (t) => Math.floor((t - G.ct0) / bzBar()) + 1;   // song bar 1..96
+  const bzSect = (bar) => { let s = BZ_SECT[0]; for (const r of BZ_SECT) if (bar >= r[0]) s = r; return s; };
+  const bzChord = (bar) => { const b = clamp(bar, 1, BZ_BARS), s = bzSect(b); return BZ_PHR[s[1]][(b - s[0]) % 8]; };
   function buzzInit(t) {
-    T.bpm = 175; G.sweetNext = 1e9;   // no black holes in this level
-    SCALE = BZ_SCALE.slice(); GPROG = GPROG_BUZZ; MEL_Q = GPROG_BUZZ.map(() => BZ_LEAD.slice()); MEL_LEAD = GPROG_BUZZ.map(() => BZ_LEAD.map((m, i) => [i, m, 1]));
-    G.ct0 = t; G.chord = -1; G.melNext = null; G.arpNext = null; G.melRoles = null; $('gChord').textContent = GPROG[0].name;
-    G.buzz = { phase: 'build', sent: 0, clears: 0, dropAt: 0, endAt: 0 }; G.buzzD = .05; G.bzCut = BZ_CUT[0]; G.bzLightAt = -9; G.bzBassUntil = 0; G.bzRiffNext = null; G.bzBassNext = null;
-    buzzBassOff(t); G.spawnNext = 0;
+    T.bpm = 175; G.sweetNext = 1e9;   // no black holes in this world
+    SCALE = BZ_SCALE.slice(); GPROG = BZ_CH; MEL_Q = BZ_CH.map(() => BZ_LEAD.slice()); MEL_LEAD = BZ_CH.map(() => BZ_LEAD.map((m, i) => [i, m, 1]));
+    const start = clamp(Math.round(+new URLSearchParams(location.search).get('bar') || window.SF_START_BAR || 1), 1, BZ_BARS);   // test link: ?bar=N starts the song at bar N
+    G.ct0 = t + .4 - (start - 1) * bzBar(); G.chord = -1; G.melNext = null; G.arpNext = null; G.melRoles = null;
+    G.buzz = { phase: 'song', block: -1, sect: -1, endAt: 0, lastBar: 0 }; G.buzzD = .05; G.bzCut = 1200; G.bzLightAt = -9; G.bzBassUntil = 0; G.bzRiffNext = null; G.bzBassNext = null;
+    G.lives = BZ_LIVES; buzzBassOff(t); G.spawnNext = 0; $('gChord').textContent = BZ_CH[bzChord(start)].name;
+  }
+  function buzzPieces(sec, wave) {   // one formation: the section's size, kinds from world 1, openings by section
+    const n = sec[5], need = sec[6], soft = sec[2] === 'intro' || sec[2] === 'bk' || sec[2] === 'outro';
+    const faces = soft ? ['down'] : sec[2] === 'heavy' ? ['down', 'left', 'right', 'up'] : ['down', 'left', 'right'];
+    const pcs = RND(LAYOUTS[n]).map(([x, y]) => ({ x, y, k: RND(W_KINDS[0]), f: RND(faces), need }));
+    if ((sec[2] === 'drop' && wave === 1) || (sec[2] === 'heavy' && wave === 0) || sec[2] === 'bridge') { for (const q of pcs) q.y -= 150; pcs.push({ x: RND([.35, .5, .65]), y: 0, k: 'prism' }); }   // a diamond under the formation, so the lead can play
+    return pcs;
   }
   function buzzSpawn(pcs, tag) {
     const Rf = Math.min(46, W * .115), highest = Math.min(Infinity, ...G.stacks.map((o) => o.y - o.R)), before = new Set(G.stacks);
     G.buzzPcs = pcs; gFormation(Math.min(-Rf - 20, highest - 70 - Rf)); G.buzzPcs = null;
     for (const s of G.stacks) if (!before.has(s)) s.bz = tag;
   }
-  function buzzDirector(t) {
-    const B = G.buzz; if (!B) return;
-    const highest = Math.min(Infinity, ...G.stacks.map((o) => o.y - o.R));
-    if (B.sent === 0) { buzzSpawn(BZ_BUILD, 'build'); B.sent = 1; }
-    else if (B.sent === 2 && B.phase === 'drop' && highest > -40) { buzzSpawn(BZ_DROP2, 'drop'); B.sent = 3; }   // the second wave queues in once the first has come in
+  function buzzDirector(t) {   // a formation every 4 bars, sent 1 bar early so it's coming into view as its bars start
+    const B = G.buzz; if (!B || B.phase !== 'song') return;
+    const blk = Math.floor((bzBarAt(t + bzBar()) - 1) / 4);   // which 4-bar block is 1 bar away
+    if (blk <= B.block) return; B.block = blk;
+    const bar = blk * 4 + 1; if (bar > BZ_BARS - 4) return;   // nothing new for the song's last bars
+    const sec = bzSect(bar), live = G.stacks.filter((s) => clearable(s)).length;
+    if (live >= 9) return;   // the screen is full: skip this one rather than bury the player
+    buzzSpawn(buzzPieces(sec, ((bar - sec[0]) / 4) % 2), sec[2]);
   }
   function buzzStep(t) {
     const B = G.buzz; if (!B || G.over) return;
-    const left = (tag) => G.stacks.some((s) => s.bz === tag && clearable(s));
-    if (B.phase === 'build') {
-      const n = BZ_BUILD.length - G.stacks.filter((s) => s.bz === 'build' && clearable(s)).length; if (n !== B.clears) { B.clears = n; G.bzCut = BZ_CUT[Math.min(2, n)]; }
-      if (B.sent >= 1 && !left('build')) {   // breakdown done: the riser runs to a bar line at least 1.5 bars away, and the drop's first wave starts falling in
-        const bar = bzBar(), k = Math.ceil((t - G.ct0) / bar + 1.5); B.dropAt = G.ct0 + k * bar; B.phase = 'rise'; buzzRiser(t, B.dropAt);
-        buzzSpawn(BZ_DROP1, 'drop'); B.sent = 2; }
-    } else if (B.phase === 'rise') {
-      if (t >= B.dropAt) { B.phase = 'drop'; G.ct0 = B.dropAt; G.chord = -1; G.buzzD = .3; G.bzCut = BZ_CUT[3]; G.bzBassUntil = B.dropAt + 2 * bzBar(); G.bzRiffNext = null; G.bzBassNext = null; }   // the drop lands on the B chord; the first 2 bars roll on their own
-    } else if (B.phase === 'drop') {
-      if (B.sent >= 3 && !left('drop')) { B.phase = 'end'; B.endAt = t + 1.5 * bzBar(); buzzStab(t, true); G.bzBassUntil = 0; }
+    const bar = bzBarAt(t);
+    if (B.phase === 'song') {
+      const si = BZ_SECT.indexOf(bzSect(bar));
+      if (si !== B.sect && bar >= 1) { B.sect = si; const s = BZ_SECT[si]; G.buzzD = s[4]; G.bzBassUntil = G.ct0 + (s[0] + 1) * bzBar(); }   // each section's bass announces itself for 2 bars
+      if (bar !== B.lastBar) { B.lastBar = bar; for (const [a, b] of BZ_RISE) if (bar === a) buzzRiser(t, G.ct0 + (b - 1) * bzBar()); }
+      // the riff's filter: the breakdown and bridge open bar by bar, the outro closes
+      const s = bzSect(bar), k = clamp((t - G.ct0 - (s[0] - 1) * bzBar()) / (8 * bzBar()), 0, 1);
+      G.bzCut = s[2] === 'bk' ? 600 + 1900 * k : s[2] === 'bridge' ? 1400 + 5000 * k : s[2] === 'intro' ? 1300 : s[2] === 'outro' ? 2600 - 1900 * k : 7000;
+      if (bar > BZ_BARS) {   // the song is over: the world ends. Everything left blasts away, the last chord rings out
+        B.phase = 'end'; B.endAt = t + 2.2; buzzStab(t, true); G.bzBassUntil = 0;
+        for (const s2 of [...G.stacks]) { if (s2.y + s2.R > 0) burst(s2.x, s2.y, s2.col || '#BFF3FF', t, 14); }
+        G.stacks = []; G.band = null;
+      }
     } else if (B.phase === 'end' && t >= B.endAt) { B.phase = 'over'; gOver(t, 'buzz'); }
     buzzMusic(t);
   }
+  function buzzDeath(t) {   // a shape reached the bottom: one life gone, the screen clears, the song keeps playing
+    G.lives--; const c = cannon(); burst(c.x, c.y, '#F525C4', t, 30);
+    if (G.lives <= 0) { buzzBassOff(t); return gOver(t); }
+    for (const s of G.stacks) if (s.y + s.R > 0) burst(s.x, s.y, s.col || '#BFF3FF', t, 10);
+    G.stacks = []; G.orb = null; G.fast = false; G.shieldIcon = null; burnSound(t, null); dronesStopAll(); lzPadOff(t); gHud();
+  }
   function buzzMusic(t) {
-    if (!ctx || T.muted || G.paused) { buzzBassOff(t); return; }
-    const s16 = 15 / T.bpm, lit = t - G.bzLightAt < .1, B = G.buzz;
-    if (lit && B.phase === 'drop') G.bzBassUntil = Math.max(G.bzBassUntil, t + bzBar());   // 1 bar of grace after the light leaves
-    // the riff, on the 16th grid, only while the light is inside a shape
+    if (!ctx || T.muted || G.paused || !G.buzz) { buzzBassOff(t); return; }
+    const s16 = 15 / T.bpm, lit = t - G.bzLightAt < .1, B = G.buzz, playing = B.phase === 'song';
+    if (lit) G.bzBassUntil = Math.max(G.bzBassUntil, t + bzBar());   // 1 bar of grace after the light leaves
     if (G.bzRiffNext == null || G.bzRiffCt0 !== G.ct0 || G.ct0 + G.bzRiffNext * s16 < t) { G.bzRiffNext = Math.max(0, Math.floor((t - G.ct0) / s16) + 1); G.bzRiffCt0 = G.ct0; }
-    while (G.ct0 + G.bzRiffNext * s16 < t + .1) { const st = G.bzRiffNext, at = G.ct0 + st * s16, k = st % 16, bar = Math.floor(st / 16) % 4;
-      if (lit && B.phase !== 'end' && B.phase !== 'over') { if (BZ_PED_ON[k]) bzRiffNote(BZ_PED, at, true); else { const inn = BZ_INNER[bar], j = BZ_PED_ON.slice(0, k).filter((v) => !v).length; bzRiffNote(inn[j % inn.length], at, false); } }
+    while (G.ct0 + G.bzRiffNext * s16 < t + .1) { const st = G.bzRiffNext, at = G.ct0 + st * s16, bar = Math.floor(st / 16) + 1;
+      if (lit && playing && bar <= BZ_BARS && !BZ_SILENT.includes(bar)) bzRiff(st, at, bar);
       G.bzRiffNext++; }
-    // the bass, on the 8th grid: only in the drop, while it's rolling
-    const on = B.phase === 'drop' && t < G.bzBassUntil;
+    // the bass, on the 8th grid
+    const bar = bzBarAt(t), sub = bzSect(bar)[3], on = playing && sub !== 'none' && t < G.bzBassUntil && bar >= 1 && bar <= BZ_BARS && !BZ_SILENT.includes(bar) && !BZ_NOBASS.includes(bar);
     if (!on) { buzzBassOff(t); G.bzBassNext = null; return; }
-    const e8 = 30 / T.bpm, bb = buzzBass(t);
+    const e8 = 30 / T.bpm, bb = buzzBass(t, sub === 'mid');
     if (G.bzBassNext == null) G.bzBassNext = Math.max(0, Math.floor((t - G.ct0) / e8));
-    while (G.ct0 + G.bzBassNext * e8 < t + .1) { const st = G.bzBassNext, at = Math.max(ctx.currentTime, G.ct0 + st * e8), m = BZ_BASS[Math.floor(st / 8) % 4][st % 8];
+    while (G.ct0 + G.bzBassNext * e8 < t + .1) { const st = G.bzBassNext, at = Math.max(ctx.currentTime, G.ct0 + st * e8), b8 = Math.floor(st / 8) + 1, s = bzSect(b8), ci = bzChord(b8);
+      let m = BZ_ROOT[ci]; if (s[3] === 'walk') m = BZ_WALK[(b8 - s[0]) % 4][st % 8];
+      if (bb.mid) m += 12;   // the intro's bass sits an octave up, no sub (like the track)
       for (const o of bb.saws) o.frequency.setValueAtTime(hz(m + 12), at); bb.sub.frequency.setValueAtTime(hz(m), at);
-      bb.lp.frequency.setValueAtTime(820, at); bb.lp.frequency.setTargetAtTime(380, at + .01, .09);   // a little bite on each 8th, the reese's growl
+      bb.lp.frequency.setValueAtTime(820, at); bb.lp.frequency.setTargetAtTime(380, at + .01, .09);
       G.bzBassNext++; }
   }
-  function bzRiffNote(m, at, ped) {   // plucky detuned saws; the pedal note a touch louder and brighter
+  function bzRiff(st, at, bar) {   // what the light plays at this 16th, by section
+    const k = st % 16, s = bzSect(bar), ci = bzChord(bar), kind = s[2];
+    if (kind === 'drop' || kind === 'bk' || kind === 'bridge') {
+      if (BZ_PED_ON[k]) bzRiffNote(BZ_PED, at, true); else { const inn = BZ_INNER[ci === cG && bar % 2 === 0 ? 2 : ci], j = BZ_PED_ON.slice(0, k).filter((v) => !v).length; bzRiffNote(inn[j % inn.length], at, false); } }
+    else if (kind === 'verse' || kind === 'outro') { if (k % 2 === 0) bzRiffNote(BZ_LEAD[k >> 1], at, k % 4 === 0); }
+    else if (kind === 'heavy') bzRiffNote(BZ_HEAVY[ci][k % 3], at, k % 3 === 2);
+    else if (kind === 'intro') { if (k % 2 === 0) { const v = BZ_STAB[ci].slice(0, 4).concat([78]); bzRiffNote(v[(k >> 1) % v.length], at, (k >> 1) % v.length === 4); } }
+  }
+  function bzRiffNote(m, at, ped) {   // plucky detuned saws; accented notes a touch louder and brighter
     if (!ctx || T.muted) return;
     const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), cut = G.bzCut * (ped ? 1.15 : 1), f = hz(m);
     lp.type = 'lowpass'; lp.Q.value = 2.5; lp.frequency.setValueAtTime(cut, at); lp.frequency.exponentialRampToValueAtTime(Math.max(260, cut * .22), at + .14);
@@ -552,28 +594,28 @@
     lp.connect(out); out.connect(master); wet.gain.value = .25; out.connect(wet); wet.connect(melVerb());
   }
   let bzB = null;
-  function buzzBass(t) {   // sub sine + reese (3 detuned saws, soft-clipped, low-passed), held, its pitch stepped per 8th
-    if (bzB) return bzB;
+  function buzzBass(t, mid) {   // sub sine + reese (3 detuned saws, soft-clipped, low-passed), held, its pitch stepped per 8th
+    if (bzB && bzB.mid === !!mid) return bzB; if (bzB) buzzBassOff(t);
     const out = ctx.createGain(), lp = ctx.createBiquadFilter(), shp = ctx.createWaveShaper(), curve = new Float32Array(1024), reese = ctx.createGain(), subG = ctx.createGain();
     for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; curve[i] = Math.tanh(x * 2.6); } shp.curve = curve;
-    lp.type = 'lowpass'; lp.frequency.value = 400; lp.Q.value = 1.6; reese.gain.value = .22; subG.gain.value = .55;
+    lp.type = 'lowpass'; lp.frequency.value = 400; lp.Q.value = 1.6; reese.gain.value = .22; subG.gain.value = mid ? 0 : .55;
     const saws = [-14, 0, 13].map((d) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = d; o.frequency.value = hz(47); o.connect(reese); o.start(); return o; });
     const sub = ctx.createOscillator(); sub.type = 'sine'; sub.frequency.value = hz(35); sub.connect(subG); sub.start();
     reese.connect(shp); shp.connect(lp); lp.connect(out); subG.connect(out); out.connect(master);
-    out.gain.setValueAtTime(0, ctx.currentTime); out.gain.setTargetAtTime(.32, ctx.currentTime, .02);
-    bzB = { out, lp, saws, sub }; return bzB;
+    out.gain.setValueAtTime(0, ctx.currentTime); out.gain.setTargetAtTime(mid ? .2 : .32, ctx.currentTime, .02);
+    bzB = { out, lp, saws, sub, mid: !!mid }; return bzB;
   }
   function buzzBassOff(t) { if (!bzB || !ctx) return; const b = bzB; bzB = null; const ct = ctx.currentTime; b.out.gain.cancelScheduledValues(ct); b.out.gain.setTargetAtTime(0, ct, .06); for (const o of [...b.saws, b.sub]) o.stop(ct + .5); }
-  function buzzStab(t, last) {   // the drop's chord, wide (5 detuned saws a note), on the next 16th; the last one rings out
+  function buzzStab(t, last) {   // the bar's chord, wide (5 detuned saws a note), on the next 16th; the song's last one rings out on G#m
     if (!ctx || T.muted) return;
-    const s16 = 15 / T.bpm, at = G.ct0 + Math.ceil((t - G.ct0) / s16 + .001) * s16, ch = Math.max(0, G.chord), notes = last ? BZ_STAB[2].concat([80]) : BZ_STAB[ch % 4], len = last ? 2.6 : .5;
-    const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), cut = Math.min(G.bzCut, 5200);
+    const s16 = 15 / T.bpm, at = G.ct0 + Math.ceil((t - G.ct0) / s16 + .001) * s16, ci = Math.max(0, G.chord), notes = last ? BZ_STAB[cG].concat([80]) : BZ_STAB[ci], len = last ? 2.6 : .5;
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), cut = last ? 4000 : Math.min(G.bzCut, 5200);
     lp.type = 'lowpass'; lp.Q.value = .8; lp.frequency.setValueAtTime(cut, at); lp.frequency.exponentialRampToValueAtTime(Math.max(300, cut * .3), at + len);
     const pk = .1 / Math.sqrt(notes.length); out.gain.setValueAtTime(0, at); out.gain.linearRampToValueAtTime(pk, at + .006); out.gain.setTargetAtTime(0, at + .04, len / 3);
     for (const m of notes) for (const d of [-18, -8, 0, 8, 18]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = d; o.frequency.value = hz(m); o.connect(lp); o.start(at); o.stop(at + len * 1.6 + .2); }
     lp.connect(out); out.connect(master); wet.gain.value = .45; out.connect(wet); wet.connect(melVerb());
   }
-  function buzzRiser(t, until) {   // white noise swept up through a band-pass, swelling into the drop, cut dead on the downbeat
+  function buzzRiser(t, until) {   // white noise swept up through a band-pass, swelling into the next section, cut on its downbeat
     if (!ctx || T.muted) return;
     const ct = ctx.currentTime, end = Math.max(ct + .5, until), len = Math.ceil(ctx.sampleRate * 2), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
@@ -618,7 +660,7 @@
   const GROLES = [{ name: 'low', base: 48, pick: [0, 2] }, { name: 'mid', base: 60, pick: [0, 1, 2, 3] }, { name: 'high', base: 72, pick: [0, 1, 2, 3] }];
   const gChordDur = () => (BUZZ ? 4 : 8) * 60 / T.bpm;   // Buzz Town: one chord per bar, like the drop
   const holeUp = () => !!(G.sweet && G.sweet.hole && !G.sweet.hole.cleared && G.stacks.includes(G.sweet.hole));
-  const gChordIdx = (t) => Math.floor(Math.max(0, t - G.ct0) / gChordDur()) % GPROG.length;   // Phill (9:26 PM): the progression keeps moving while a black hole is up, so it stays part of the same song
+  const gChordIdx = (t) => BUZZ ? bzChord(bzBarAt(t)) : Math.floor(Math.max(0, t - G.ct0) / gChordDur()) % GPROG.length;   // Phill (9:26 PM): the progression keeps moving while a black hole is up, so it stays part of the same song
   function gVoice(ch, role) {   // the chord's tones (by role) placed upward from the role's base octave
     const r = GROLES[role], lo = r.base + ((ch.root - r.base % 12 + 12) % 12) - (ch.root >= 7 ? 12 : 0);
     return r.pick.map((k) => lo + ch.iv[k]).sort((a, b) => a - b);
@@ -1054,18 +1096,18 @@
   function gExit() { gSoundOpen(false); burnSound(0, null); bhDrone(0, false); dronesStopAll(); lzPadOff(now()); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
   function gOver(t, done) {
     burnSound(t, null); bhDrone(t, false);
-    $('gameover').querySelector('h2').textContent = done === 'buzz' ? 'Buzz Town cleared' : done === 'win' ? 'You beat Stack Fall!' : done ? 'Cascade cleared' : 'Game over';
+    $('gameover').querySelector('h2').textContent = done === 'buzz' ? 'Buzz Town complete' : done === 'win' ? 'You beat Stack Fall!' : done ? 'Cascade cleared' : 'Game over';
     $('goRetry').textContent = done === 'win' ? 'Keep playing (endless)' : 'Play again'; if ($('goAgain')) $('goAgain').hidden = done !== 'win';
     dronesStopAll(); lzPadOff(now());
     G.over = true; G.sweet = null; const secs = Math.round(t - G.t0), sc = Math.round(G.score), best = sc > G.best; if (best) { G.best = sc; try { localStorage.setItem(LASER ? 'bhd.toy.bestL' : 'bhd.toy.best2', G.best); } catch (e) {} }
-    if (done === 'buzz') { $('goBody').textContent = `Cleared in ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}. Score ${sc}.`; }
+    if (done === 'buzz') { $('goBody').textContent = `The song is over. You cleared ${G.cleared} shape${G.cleared === 1 ? '' : 's'}. Score ${sc}.`; }
     else if (done === 'win') { $('goBody').textContent = `All 100 levels in ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}. Score ${sc}.`; }
     else $('goBody').textContent = `Score ${sc}. You cleared ${G.cleared} stack${G.cleared === 1 ? '' : 's'}${G.sweetsCleared ? ` and ${G.sweetsCleared} sweet spot${G.sweetsCleared === 1 ? '' : 's'}` : ''} in ${secs}s.`;
     $('goSmall').textContent = best ? 'New best!' : `Best: ${G.best}`; $('gameover').hidden = false;
     const c = cannon(); burst(c.x, c.y, '#F525C4', t, 30);
   }
   function gHud() {
-    const lv = $('gLvlWrap'); if (lv) { lv.hidden = !G.camp; if (G.camp) { $('gLvl').textContent = `W${G.world}-${G.lvlNow || 1}`; $('gLives').textContent = '●'.repeat(Math.max(0, G.lives)) + '○'.repeat(Math.max(0, CAMP_LIVES - G.lives)); } }   // Phill: small counter + 3 life dots
+    const lv = $('gLvlWrap'); if (lv && BUZZ) { lv.hidden = false; $('gLvl').textContent = 'Buzz Town'; $('gLives').textContent = '●'.repeat(Math.max(0, G.lives)) + '○'.repeat(Math.max(0, BZ_LIVES - G.lives)); } else if (lv) { lv.hidden = !G.camp; if (G.camp) { $('gLvl').textContent = `W${G.world}-${G.lvlNow || 1}`; $('gLives').textContent = '●'.repeat(Math.max(0, G.lives)) + '○'.repeat(Math.max(0, CAMP_LIVES - G.lives)); } }   // Phill: small counter + 3 life dots
     const sc = Math.round(G.score); $('gScore').textContent = sc; $('gScore').classList.toggle('neg', sc < 0); $('gBest').textContent = G.best;
     const left = G.boostUntil - now(); $('gRate').textContent = gFireRate().toFixed(1); $('gBoost').textContent = left > 0 ? `⚡${Math.ceil(left)}` : ''; }
   // ball vs one wall segment (works from both sides; the segment ends act as round corners)
@@ -1290,7 +1332,7 @@
     const a64 = stepDur / 8, now64 = Math.floor(Math.max(0, t - G.ct0) / a64);
     if (!R.arp) G.arpNext = null; else {
       if (G.arpNext == null || G.arpNext <= now64 || G.arpCt0 !== G.ct0) { G.arpNext = now64 + 1; G.arpCt0 = G.ct0; }
-      while (G.ct0 + G.arpNext * a64 < t + .1) { const at = G.ct0 + G.arpNext * a64, ci = Math.floor(G.arpNext / (BUZZ ? 64 : 128)) % 4, ch = GPROG[ci], tones = [...ch.iv, 12].map((iv) => 60 + ch.root + iv), seq = [0, 1, 2, 3, 4, 3, 2, 1];
+      while (G.ct0 + G.arpNext * a64 < t + .1) { const at = G.ct0 + G.arpNext * a64, ci = BUZZ ? Math.max(0, G.chord) : Math.floor(G.arpNext / 128) % 4, ch = GPROG[ci], tones = [...ch.iv, 12].map((iv) => 60 + ch.root + iv), seq = [0, 1, 2, 3, 4, 3, 2, 1];
         melNote('arp', tones[seq[G.arpNext % 8]] - gBend(R.arp), at, a64 * .3); G.arpNext++; } }
   }
   // BURN SOUND (Phill, Dec 7): while the laser burns a hole, metal welding (crackling arc hiss) over a sustained grimy reese bass:
@@ -2101,7 +2143,7 @@
     // Phill: losing = a shape (one you can clear) touching the bottom of the screen. Touching the cannon is fine now.
     // Bumpers, prisms, cluster pieces and the black hole never end the game; the purple shield stops the loss while it lasts.
     for (const st of G.stacks) { if (st.solid || st.bh) continue;
-      if (st.y + Math.max(...st.verts.map((q) => q[1])) >= H - 1) { if (t < G.shieldUntil) continue; if (G.camp) return campDeath(t); return gOver(t); } }
+      if (st.y + Math.max(...st.verts.map((q) => q[1])) >= H - 1) { if (t < G.shieldUntil) continue; if (BUZZ) return buzzDeath(t); if (G.camp) return campDeath(t); return gOver(t); } }
     // sweet spots: one group at a time, endless (each one designed on the fly)
     sweetStep(fall, t);
     // keep new shapes coming from the top (held back while a sweet-spot group is still sliding in, so nothing lands in its paths)
