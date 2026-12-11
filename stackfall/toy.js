@@ -484,6 +484,7 @@
     { name: 'Rainbow orb', scaleName: 'Whole tone', scale: [0, 2, 4, 6, 8, 10], prog: [[0, 'aug7'], [2, 'aug7'], [4, 'aug7'], [2, 'aug7']] },
     { name: 'Finale', scaleName: 'Phrygian dominant', scale: [0, 1, 4, 5, 7, 8, 10], prog: [[0, 'dom7'], [1, 'maj7'], [5, 'mM7'], [10, 'm7']] },
   ];
+  const WORLD_TITLE = ["First Light", "Bank Shot Alley", "Prism Garden", "Odd Angles", "Blue Hour", "Welding Hall", "Minor Moon", "Mirror Grid", "Rainbow Drift", "Event Horizon"];   // shown as the world fades in (Set A, pending Phill's pick)
   const WORLD_HOME = (w) => (2 * (w - 1)) % 12;   // C D E F# G# Bb C D E F#
   let SCALE = [0, 2, 4, 5, 7, 9, 11];             // the scale in use, as pitch classes (C major until a world sets it)
   function worldProg(w) { const W0 = WORLDS[w - 1], home = WORLD_HOME(w);
@@ -784,7 +785,7 @@
     G.world = w; G.lives = CAMP_LIVES; G.lvlNext = 1; G.lvlNow = 1; G.bossOn = false; G.bossWon = false; G.worldDone = false; G.band = null; G.fast = false;
     SCALE = WORLDS[w - 1].scale.map((i) => (i + WORLD_HOME(w)) % 12); GPROG = worldProg(w); MEL_Q = worldMelody(GPROG); MEL_LEAD = melLead(MEL_Q);
     G.formNo = 0; G.lastForm = null; G.ct0 = t; G.chord = -1; G.melNext = null; G.arpNext = null; G.melRoles = null; if ($('gChord')) $('gChord').textContent = GPROG[0].name;
-    G.worldT0 = t; gHud();
+    G.worldT0 = t; G.worldIntro = t; gHud();
   }
   function campDirector(t) {   // the next level's formation once the last one has come in; level 10 also brings the black hole boss
     if (G.lvlNext > 10) return;
@@ -881,6 +882,19 @@
       g.fillStyle = done || (now_ && e > .35) ? `hsla(${hue + i * 8},100%,70%,${a})` : `rgba(255,255,255,${a})`;
       g.beginPath(); g.arc(x, py, r, 0, 7); g.fill();
     }
+    g.restore();
+  }
+  function drawWorldIntro(t) {   // Phill: the world's name slowly fades in when you enter it
+    if (G.worldIntro == null) return; const e = t - G.worldIntro, D = 4.2; if (e > D || e < 0) { if (e > D) G.worldIntro = null; return; }
+    const a = e < 1.6 ? Math.pow(e / 1.6, 1.4) : e < 3 ? 1 : 1 - (e - 3) / 1.2, hue = (G.world * 36 + 180) % 360, title = WORLD_TITLE[G.world - 1];
+    g.save(); g.textAlign = 'center'; g.textBaseline = 'middle'; const cy = H * .4, drift = (1 - Math.min(1, e / 1.6)) * 14;
+    g.font = `700 ${Math.min(22, W * .055)}px system-ui, -apple-system, Segoe UI, sans-serif`; g.fillStyle = `rgba(255,244,234,${.75 * a})`;
+    g.fillText(`World ${G.world}`.toUpperCase().split('').join(String.fromCharCode(8202)), W / 2, cy - Math.min(46, W * .11) + drift);
+    let fs = Math.min(W * .13, 64); g.font = `900 ${fs}px system-ui, -apple-system, Segoe UI, sans-serif`; const tw = g.measureText(title).width;
+    if (tw > W * .9) { fs *= W * .9 / tw; g.font = `900 ${fs}px system-ui, -apple-system, Segoe UI, sans-serif`; }
+    g.shadowColor = `hsla(${hue},100%,60%,${a})`; g.shadowBlur = 28; g.fillStyle = `hsla(${hue},100%,75%,${a})`; g.fillText(title, W / 2, cy + drift);
+    g.shadowBlur = 0; g.font = `600 ${Math.min(15, W * .04)}px system-ui, sans-serif`; g.fillStyle = `hsla(${hue},80%,80%,${.6 * a})`;
+    g.fillText(`${PCN[WORLD_HOME(G.world)]} ${WORLDS[G.world - 1].scaleName}`, W / 2, cy + fs * .75 + drift);
     g.restore();
   }
   function drawBand(t) {
@@ -2226,7 +2240,7 @@
     g.strokeStyle = rgba('#AC4FFB', moving ? .55 : .25); g.lineWidth = 1; g.setLineDash([2, 8]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
     g.fillStyle = rgba('#FDE8B9', moving ? .5 : .28); g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('◀ slide to move ▶', 12, y + 8);
     if (firing && !firing.key) { g.strokeStyle = rgba('#FDE8B9', .45); g.lineWidth = 1.5; g.beginPath(); g.arc(firing.x, firing.y, 18, 0, 7); g.stroke(); }
-    drawShield(t); drawSight(t); drawHitAngle(); drawBandAngle(); if (G.camp) drawLvlUp(t); drawFoldSliders();
+    drawShield(t); drawSight(t); drawHitAngle(); drawBandAngle(); if (G.camp) { drawLvlUp(t); drawWorldIntro(t); } drawFoldSliders();
   }
   function drawCannon(t) {
     drawStrip(t);
