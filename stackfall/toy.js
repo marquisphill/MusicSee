@@ -414,7 +414,7 @@
   // LASER VERSION (Phill, Dec 7: test page blackhole/laser.html sets window.STACK_LASER). No cannon balls: the laser itself clears
   // shapes. Light that gets in (through the opening, or a hole it burned) bounces around inside and runs the shape's clear timer.
   // Hitting a wall burns a hole if the laser stays in one spot (BURN_SPAN px) for BURN_SEC. The rainbow orb doubles laser power.
-  const HOLE_FEED = 1.5, LASER = !!window.STACK_LASER, BURN_SEC = 1.5, BURN_SPAN = 40, HOLE_W = 17, LIGHT_K = .5;   // LIGHT_K: seconds of light per ball the shape would need
+  const HOLE_FEED = 1.5, LASER = !!window.STACK_LASER, BURN_SEC = 1.5, BURN_SPAN = 40, HOLE_W = 20, LIGHT_K = .5;   // LIGHT_K: seconds of light per ball the shape would need
   const G = { on: false, over: false, stacks: [], cleared: 0, landed: 0, t0: 0, best: 0, spawnNext: 0, score: 0, boostUntil: 0, boostRate: 0, sweet: null, sweetNext: 0, groupsDone: 0 };
   try { G.best = +(localStorage.getItem(LASER ? 'bhd.toy.bestL' : 'bhd.toy.best2') || 0); } catch (e) {}   // best SCORE (bhd.toy.best was best stacks, before scoring)
   // Sustain (Phill): how long each ball sound rings. At the bottom every new hit on a shape cuts the last one off, so fast hits never
@@ -1165,8 +1165,8 @@
     for (const s of G.stacks) { if (!clearable(s)) continue;
       // burned holes: a glowing ring in the wall
       for (const [hx, hy] of s.holes) { const x = s.x + hx, y = s.y + hy, fl = Math.max(0, 1 - (t - (s.holeFlash || -9)) / .6);
-        const hr = HOLE_W * .47;   // Phill (Dec 8): holes a bit bigger
-        g.fillStyle = '#0B0118'; g.beginPath(); g.arc(x, y, hr, 0, 7); g.fill(); glowDot(x, y, hr + 1 + 10 * fl, '#FFB347', .5 + .5 * fl);
+        const hr = HOLE_W;   // Phill (Dec 10): a burned hole is as wide as a shape's regular opening (G_DOOR 40 = 2 x HOLE_W)
+        if (fl > 0) glowDot(x, y, hr + 1 + 10 * fl, '#FFB347', fl); g.fillStyle = '#0B0118'; g.beginPath(); g.arc(x, y, hr, 0, 7); g.fill();   // a dark gap in the wall (the glow only flashes as it opens)
         g.strokeStyle = rgba('#FFE14D', .85); g.lineWidth = 2; g.beginPath(); g.arc(x, y, hr, 0, 7); g.stroke(); }
       // light inside: beams bouncing off the inner walls, and a soft glow
       if (s.entry && t - (s.lightAt || -9) < .12) { const pts = innerBeams(s);
