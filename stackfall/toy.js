@@ -2241,8 +2241,8 @@
     recPush(['p', r3(t), ty[7] || 'd', ctl, r3(x / W), r3(y / H), d, r3(aimAng)]);   // d = distance from the pad centre in pad radii
     if (ty === 'pointerup' || ty === 'pointercancel') recPtr.delete(e.pointerId);
   }, true);
-  function recSample(t) {   // 5 times a second: aim, cannon, whether light is in a shape, the level and the danger
-    if (!REC.on) return; if (t >= REC.nextS) { REC.nextS = t + .2;
+  function recSample(t) {   // 30 times a second: aim, cannon, whether light is in a shape, the level and the danger
+    if (!REC.on) return; if (t >= REC.nextS) { REC.nextS = t + 1 / 30;
       const lit = G.stacks.some((o) => o.lightAt && t - o.lightAt < .12), low = G.stacks.reduce((m, o) => Math.max(m, (o.y + (o.R || 0)) / H), 0);
       recPush(['s', r3(t), r3(aimAng), r3(railX), lit ? 1 : 0, G.world || 0, G.lvlNow || 0, G.stacks.length, r3(low)]); }
     if (t >= REC.next) { REC.next = t + 15; recFlush(); }
