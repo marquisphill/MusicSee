@@ -2187,7 +2187,7 @@
     g.strokeStyle = rgba('#AC4FFB', moving ? .55 : .25); g.lineWidth = 1; g.setLineDash([2, 8]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
     g.fillStyle = rgba('#FDE8B9', moving ? .5 : .28); g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('◀ slide to move ▶', 12, y + 8);
     if (firing && !firing.key) { g.strokeStyle = rgba('#FDE8B9', .45); g.lineWidth = 1.5; g.beginPath(); g.arc(firing.x, firing.y, 18, 0, 7); g.stroke(); }
-    drawShield(t); drawSight(t); drawHitAngle(); drawFoldSliders();
+    drawShield(t); drawSight(t); drawHitAngle(); drawBandAngle(); drawFoldSliders();
   }
   function drawCannon(t) {
     drawStrip(t);
@@ -2201,6 +2201,22 @@
   }
   // ANGLE READOUT (Phill, Dec 8; checker test): where the beam meets a barrier line, a small arc between the incoming beam and the
   // line, with the angle in degrees right next to that point. It turns bright when the bounce leaves at 45 deg (the grid lights).
+  // Phill (Dec 10): while the colour blast band is up, the same kind of readout as the grid's: an arc and the degrees at the bounce
+  // whose light runs into the band (angle from level), mint inside the 45 degree window that charges it.
+  function drawBandAngle() {
+    const b = G.band; if (!LASER || !G.on || G.over || !b || b.gone) return; const sp = sightPath(), P = (sp && sp.pts) || []; if (P.length < 3) return;
+    const top = bandY(now()); let i = 1; for (let k = 1; k < Math.min(P.length - 1, 12); k++) if (Math.max(P[k][1], P[k + 1][1]) > top + 4) { i = k; break; }
+    const A = P[i], B = P[i + 1], dx = B[0] - A[0], dy = B[1] - A[1]; if (Math.hypot(dx, dy) < 2) return;
+    const deg = Math.atan2(Math.abs(dy), Math.abs(dx)) * 180 / Math.PI, good = Math.abs(deg - 45) <= MIRROR_TOL * 180 / Math.PI;
+    const a1 = dx >= 0 ? 0 : Math.PI, a2 = Math.atan2(dy, dx); let da = a2 - a1; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+    const col = good ? '#7CFFCB' : '#FDE8B9', r = 24; g.save(); g.lineCap = 'round';
+    g.strokeStyle = rgba(col, .5); g.lineWidth = 1.5; g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(A[0] + Math.cos(a1) * (r + 8), A[1]); g.stroke();
+    g.strokeStyle = rgba(col, .85); g.lineWidth = 2; g.beginPath(); g.arc(A[0], A[1], r, a1, a1 + da, da < 0); g.stroke();
+    const mid = a1 + da / 2, tx = clamp(A[0] + Math.cos(mid) * (r + 24), 28, W - 28), ty = clamp(A[1] + Math.sin(mid) * (r + 16), 66, H - 14);   // kept below the top bar
+    g.font = '700 13px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = rgba('#0B0118', .7); g.fillRect(tx - 24, ty - 10, 48, 20); g.fillStyle = col; g.fillText(deg.toFixed(1) + '°', tx, ty);
+    g.textAlign = 'left'; g.restore();
+  }
   function drawHitAngle() {
     if (!ckLive() || !G.on || G.over) return; const sp = sightPath(); if (!sp || sp.snapAt == null || !sp.snapSeg) return;
     const P = sp.pts, H0 = P[sp.snapAt], A0 = P[sp.snapAt - 1], B0 = P[sp.snapAt + 1]; if (!H0 || !A0) return;
