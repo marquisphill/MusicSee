@@ -1097,7 +1097,7 @@
     if (G.shieldIcon && near(G.shieldIcon.x, G.shieldIcon.y, SHIELD_R + 3)) { burst(G.shieldIcon.x, G.shieldIcon.y, '#C792FF', t, 30); G.shieldIcon = null; G.shieldUntil = t + SHIELD_SEC; G.shieldNext = t + SHIELD_SEC + 15; }
     // light inside a shape: its timer runs down and it plays its chord notes on the 8th notes
     if (clearable(goal) && sp.entry) {
-      goal.lightAt = t; goal.entry = { x: sp.entry.x - goal.x, y: sp.entry.y - goal.y, dx: sp.entry.dx, dy: sp.entry.dy }; goal.lightLeft -= dt * P;
+      goal.lightAt = t; goal.entry = { x: sp.entry.x - goal.x, y: sp.entry.y - goal.y, dx: sp.entry.dx, dy: sp.entry.dy }; goal.lightLeft -= dt * P * (sprawlOn() ? 1 - SPRAWL_SLOW * (goal.swE || 0) : 1);   // Sprawl: harder to clear while it's being engulfed
       if (t >= (goal.noteAt || 0)) { goal.noteAt = t + 30 / T.bpm; gHit(goal, { banked: false }, t); goal.flash = t; }
       if (goal.lightLeft <= 0) { goal.lightLeft = 0; gClear(goal, t); }
     }
@@ -1564,7 +1564,7 @@
           for (let q = 0; q <= 10 && tB > tA; q++) { const d2 = tA + (tB - tA) * q / 10, sx = px + dx * d2, sy = py + dy * d2, an = Math.atan2(sy - hole.y, sx - hole.x);
             if (Math.abs(Math.atan2(Math.sin(an - hole.gapA), Math.cos(an - hole.gapA))) < hole.ga / 2 + .08) { if (d2 / rs < best) { best = d2 / rs; kind = 'suck'; } break; } } } }
       if (rec && LASER && pullOn()) {   // DUO 4 (Phill, Dec 11): openings pull the light in like the black hole's mouth; shape corners push it away a little
-        let pb = null; for (const dr of doors) { const o = dr[4]; if (!o.doorN) continue; const mx = (dr[0] + dr[2]) / 2, my = (dr[1] + dr[3]) / 2, nx = o.doorN[0], ny = o.doorN[1];
+        let pb = null; for (const dr of doors) { const o = dr[4]; if (!o.doorN) continue; if (sprawlOn() && (o.swE || 0) < SPRAWL_FULL) continue; /* Sprawl: light bends only into fully engulfed shapes (the red zone) */ const mx = (dr[0] + dr[2]) / 2, my = (dr[1] + dr[3]) / 2, nx = o.doorN[0], ny = o.doorN[1];
           if (dx * nx + dy * ny > .2) continue;   // only light heading into the opening
           const Rs = Math.hypot(dr[2] - dr[0], dr[3] - dr[1]) / 2 + PULL_EXTRA, ox = px - mx, oy = py - my, B = ox * dx + oy * dy, disc = B * B - (ox * ox + oy * oy - Rs * Rs); if (disc < 0) continue;
           const sIn = Math.max(.5, -B - Math.sqrt(disc)), sOut = -B + Math.sqrt(disc); if (sOut <= .5) continue;
@@ -2171,7 +2171,7 @@
     g.fillStyle = '#100122'; g.fillRect(0, 0, W, H);
     const vg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, 'rgba(74,14,109,.35)'); vg.addColorStop(1, 'rgba(16,1,34,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
     if (B.on) { bDraw(t); return; }
-    if (G.on) { if (!G.over) drawZone(t); drawChecker(t); drawBand(t); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.barrier ? drawBarrier : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); if (LASER) drawLaserFx(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
+    if (G.on) { sprawlUnder(() => { if (!G.over) drawZone(t); drawChecker(t); drawBand(t); }); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.barrier ? drawBarrier : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); if (LASER) drawLaserFx(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
     g.globalCompositeOperation = 'lighter';
     for (const b of T.balls) {
       if (b.inside) { const s = b.inside, act = G.on ? (t - (b.hitAt || -9) < .12 ? {} : null) : s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = G.on ? 9 : s.hold - (t - b.tin);
@@ -2689,7 +2689,7 @@
   // does. A shape sinking into the blocks gets engulfed in a bubble of empty space, and little thruster lasers on the bubble's rim spray
   // well-aimed sparks at its walls: support welders working on holes that never open, but every spark adds to the clear (SPRAWL_RATE of
   // the laser's power at full engulf). Claude's numbers: bubble = R + SPRAWL_PAD, 3-5 welders per shape, rate .3.
-  const SPRAWL_PAD = 16, SPRAWL_RATE = .3, sprawlOn = () => aimMode === 'sprawl' && foldMode() && LASER;
+  const SPRAWL_PAD = 16, SPRAWL_RATE = .3, SPRAWL_SLOW = .5, SPRAWL_FULL = .97, sprawlOn = () => aimMode === 'sprawl' && foldMode() && LASER;
   const sprawlEng = (s) => clearable(s) ? clamp((s.y + s.R - blockTop()) / (s.R * 2), 0, 1) : 0;
   function sprawlStep(dt, t) {
     for (const s of [...G.stacks]) { const e = sprawlEng(s); s.swE = (s.swE || 0) + (e - (s.swE || 0)) * Math.min(1, dt * 6); if (e <= 0 || !G.stacks.includes(s)) continue;
@@ -2702,6 +2702,15 @@
       q.moveTo(s.x + Rb, s.y); q.arc(s.x, s.y, Rb, 0, Math.PI * 2);
       if (s.y - Rb > top) { q.moveTo(s.x - Rb * .8, s.y - Rb * .5); q.bezierCurveTo(s.x - Rb * .5, s.y - Rb * 1.2, s.x - nk + wob, top + (s.y - top) * .3, s.x - nk + wob, top);
         q.lineTo(s.x + nk + wob, top); q.bezierCurveTo(s.x + nk + wob, top + (s.y - top) * .3, s.x + Rb * .5, s.y - Rb * 1.2, s.x + Rb * .8, s.y - Rb * .5); q.closePath(); } }
+  }
+  let swUnder = null;
+  function sprawlUnder(fn) {   // Sprawl (Phill): an engulfed shape sits in EMPTY space, so the zone line / band / grid behind it are cut out of its bubble
+    if (!sprawlOn() || !G.stacks.some((s) => (s.swE || 0) > .02)) return fn();
+    if (!swUnder) swUnder = document.createElement('canvas'); if (swUnder.width !== cv.width || swUnder.height !== cv.height) { swUnder.width = cv.width; swUnder.height = cv.height; }
+    const q = swUnder.getContext('2d'), g0 = g; q.setTransform(1, 0, 0, 1, 0, 0); q.clearRect(0, 0, swUnder.width, swUnder.height); q.setTransform(DPR, 0, 0, DPR, 0, 0);
+    g = q; try { fn(); } finally { g = g0; }
+    q.save(); q.globalCompositeOperation = 'destination-out'; q.fillStyle = '#000'; sprawlHoles(q, 0); q.fill('nonzero'); q.restore();
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(swUnder, 0, 0); g.restore();
   }
   let swCv = null;
   function drawBlocksSprawl() {   // blocks drawn off-screen, then the shapes' space is cut out with a glowing lip, so overlapping bubbles merge smoothly
@@ -2716,16 +2725,28 @@
     q.save(); q.beginPath(); q.rect(9, blockTop() + 1, W - 18, H - blockTop() - 10); q.clip(); q.shadowColor = '#ff7ae8'; q.shadowBlur = 8; q.setTransform(1, 0, 0, 1, 0, 0); q.drawImage(lc, 0, 0); q.restore();
     g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(swCv, 0, 0); g.restore();
   }
+  function wallHit(s, x0, y0, x1, y1) {   // first point on the shape's outline along x0,y0 -> x1,y1 (falls back to its edge circle)
+    const dx = x1 - x0, dy = y1 - y0; let best = 1, hit = null;
+    for (const [P, Q] of s.segs || []) { const ax = s.x + P[0], ay = s.y + P[1], ex = Q[0] - P[0], ey = Q[1] - P[1], den = dx * ey - dy * ex; if (Math.abs(den) < 1e-9) continue;
+      const u = ((ax - x0) * ey - (ay - y0) * ex) / den, v = ((ax - x0) * dy - (ay - y0) * dx) / den; if (u > 0 && u < best && v >= 0 && v <= 1) { best = u; hit = [x0 + dx * u, y0 + dy * u]; } }
+    if (hit) return hit; const L = Math.hypot(s.x - x0, s.y - y0) || 1; return [x0 + (s.x - x0) / L * (L - s.R), y0 + (s.y - y0) / L * (L - s.R)];
+  }
+  function drawField(s, e, t0) {   // the almost-invisible force field forming round the shape; it closes fully (and turns red: light now bends in) once engulfed
+    const full = e >= SPRAWL_FULL, rr = s.R + 7, n = 48, hue = full ? 0 : 290; g.beginPath();
+    for (let k = 0; k <= n; k++) { const a = k / n * Math.PI * 2, w = rr + Math.sin(a * 6 + t0 * 3) * 1.5 + Math.sin(a * 3 - t0 * 2) * 1.2; if (a > Math.PI * 2 * e + .001 && !full) break;   // grows around as it sinks in
+      const x = s.x + Math.cos(a - Math.PI / 2) * w, y = s.y + Math.sin(a - Math.PI / 2) * w; k ? g.lineTo(x, y) : g.moveTo(x, y); }
+    g.strokeStyle = 'hsla(' + hue + ',100%,' + (full ? 62 : 80) + '%,' + (full ? .32 + .12 * Math.sin(t0 * 6) : .12 * e) + ')'; g.lineWidth = full ? 1.6 : 1; g.stroke();
+  }
   const swP = [];   // welder sparks
   function drawSprawl(t0, dt) {   // rims, nozzles and spark streams around engulfed shapes (drawn after the blocks)
     g.save(); g.globalCompositeOperation = 'lighter';
     for (const s of G.stacks) { const e = s.swE || 0; if (e < .02 || !clearable(s)) continue; const Rb = sprawlRb(s, e), hue = s.x < cannon().x ? 275 : 320;
+      drawField(s, e, t0);
       const n = 3 + Math.round(2 * e), spin = t0 * .4 + (s.seed || 0);
       for (let k = 0; k < n; k++) { const a = spin + k * Math.PI * 2 / n, nx = s.x + Math.cos(a) * (Rb + 4), ny = s.y + Math.sin(a) * (Rb + 4); if (ny < blockTop() - 2) continue;   // only welders sitting in the block
         g.fillStyle = 'hsla(' + hue + ',100%,88%,' + (.8 * e) + ')'; g.beginPath(); g.arc(nx, ny, 2.6, 0, 7); g.fill();
-        const v = s.verts && s.verts[(k * 2 + Math.floor(t0 * 3)) % s.verts.length], j = s.verts && s.verts[((k * 2 + Math.floor(t0 * 3)) + 1) % s.verts.length];   // aim at a point on the wall
-        const f = (Math.sin(t0 * 5 + k) + 1) / 2, tx = v ? s.x + v[0] + (j[0] - v[0]) * f : s.x, ty = v ? s.y + v[1] + (j[1] - v[1]) * f : s.y;
-        g.strokeStyle = 'hsla(' + (hue + 20) + ',100%,85%,' + (.35 * e) + ')'; g.lineWidth = 1; g.beginPath(); g.moveTo(nx, ny); g.lineTo(tx, ty); g.stroke();   // faint aiming thread
+        const [tx, ty] = wallHit(s, nx, ny, s.x + Math.cos(a + Math.PI + Math.sin(t0 * 4 + k) * .35) * s.R * .2 - (nx - s.x) * .0, s.y + Math.sin(a + Math.PI + Math.sin(t0 * 4 + k) * .35) * s.R * .2);   // the near wall only: nothing crosses the shape
+        g.strokeStyle = 'hsla(' + (hue + 20) + ',100%,85%,' + (.3 * e) + ')'; g.lineWidth = 1; g.beginPath(); g.moveTo(nx, ny); g.lineTo(tx, ty); g.stroke();   // faint aiming thread
         if (Math.random() < dt * 40 * e) { const dx = tx - nx, dy = ty - ny, L = Math.hypot(dx, dy) || 1; swP.push({ x: nx, y: ny, vx: dx / L * 420, vy: dy / L * 420, tx, ty, life: L / 420, age: 0, h: hue + 30, s }); } } }
     for (let i = swP.length - 1; i >= 0; i--) { const q = swP[i]; q.age += dt; if (q.age > q.life + .25) { swP.splice(i, 1); continue; }
       if (q.age <= q.life) { q.x += q.vx * dt; q.y += q.vy * dt + (q.s ? q.s.vy || 0 : 0) * dt; glowDot(q.x, q.y, 1.4, 'hsl(' + q.h + ',100%,75%)', .8); }
