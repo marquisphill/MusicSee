@@ -2214,7 +2214,18 @@
   // are a further CAL_SLOW finer, easing to normal by CAL_V1 px/s.
   // FLOAT (Phill, Dec 11): no visible pads. Right half of the screen aims, left half moves the cannon; wherever a thumb lands is its centre,
   // and aim uses the calibrated curve around that spot. For recording where his thumbs go naturally.
-  const floatOn = () => (aimMode === 'float' || aimMode === 'raw') && foldMode(), floatC = new Map();
+  const floatOn = () => (aimMode === 'float' || aimMode === 'raw' || aimMode === 'custom') && foldMode(), floatC = new Map();
+  // CUSTOM PAD (Phill, Dec 11): fitted to his 4 recordings (749x696 foldable). The overlays sit where his thumbs naturally went with no pads:
+  // the aim thumb sweeps a band sloping down to the right (a thumb arc), the cannon thumb a lower band on the left. Aim still works anywhere on
+  // the right half, relative to where the thumb lands, with the calibrated speeds; on top, each 1/16-screen spot is scaled by how often a shape
+  // was lit while his thumb was there (CUST_LIT, raw + no-pad runs averaged): slower where he missed, quicker where he hit.
+  const CUST_LIT = { '8,11':0.73,'8,12':0.62,'9,10':0.53,'9,11':0.53,'9,12':0.48,'9,13':0.48,'10,9':0.66,'10,10':0.48,'10,11':0.61,'10,12':0.02,'10,13':0.48,'10,14':0.59,'11,8':0.35,'11,9':0.34,'11,10':0.45,'11,11':0.43,'11,12':0.44,'11,13':0.57,'11,14':0.97,'12,8':0.65,'12,9':0.74,'12,10':0.72,'12,11':0.6,'12,12':0.55,'12,13':0.6,'12,14':0.64,'12,15':0.52,'13,11':0.11,'13,12':0.36,'13,13':0.49,'13,14':0.67,'13,15':0.55,'14,14':0.64,'14,15':0.79 };
+  const CUST_AIM = { cx: .77, cy: .76, a: .2, b: .065, rot: 25 }, CUST_MOVE = { cx: .29, cy: .86, a: .14, b: .05, rot: 20 };   // a, b = half-axes (of W, of H)
+  function custFactor(x, y) {   // 3x3-smoothed lit share around the thumb -> speed factor (0.5 slow .. 1.35 quick); 1 where there's no data
+    const r = Math.floor(y / H * 16), c = Math.floor(x / W * 16); let sum = 0, wt = 0;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const v = CUST_LIT[(r + i) + ',' + (c + j)]; if (v == null) continue; const w = i || j ? .5 : 2; sum += v * w; wt += w; }
+    return wt ? clamp(1 + 1.6 * (sum / wt - .55), .5, 1.35) : 1;
+  }
   // RAW (Phill, Dec 11): no pads and no calibration. Thumb x across the right half maps straight onto the whole aim range (the laser
   // goes where the thumb is), so the recording shows where his thumb naturally sits for each aim and how well it worked there.
   const rawAim = (x) => setAimAng(AIM_MIN + clamp((x - W * .5) / (W * .5 - 12), 0, 1) * (AIM_MAX - AIM_MIN));
@@ -2354,7 +2365,7 @@
       if (sl.id === 'move') { railTarget = clamp(railTarget + dx / (sl.x1 - sl.x0) * (W - 2 * RAIL_PAD) / W, 0, 1); return; }
       if (aimMode === 'raw') { rawAim(e.clientX); return; }
       const jv = joyV.get(e.pointerId) || { t: e.timeStamp, v: 0 }, vdt = Math.max(1, e.timeStamp - jv.t) / 1000, vNow = jv.v * .6 + Math.abs(dx) / vdt * .4; joyV.set(e.pointerId, { t: e.timeStamp, v: vNow });
-      setAimAng(AIM_MIN + clamp(foldVal(sl) + dx / (sl.x1 - sl.x0) * joyGain(sl, e.clientX, e.clientY, vNow, floatC.get(e.pointerId)), 0, 1) * (AIM_MAX - AIM_MIN)); return; }
+      setAimAng(AIM_MIN + clamp(foldVal(sl) + dx / (sl.x1 - sl.x0) * joyGain(sl, e.clientX, e.clientY, vNow, floatC.get(e.pointerId)) * (aimMode === 'custom' ? custFactor(e.clientX, e.clientY) : 1), 0, 1) * (AIM_MAX - AIM_MIN)); return; }
     if (joyOn()) foldJoy.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const jv = joyV.get(e.pointerId) || { t: e.timeStamp, v: 0 }, vdt = Math.max(1, e.timeStamp - jv.t) / 1000, vNow = jv.v * .6 + Math.abs(e.clientX - lx) / vdt * .4; joyV.set(e.pointerId, { t: e.timeStamp, v: vNow });
     const u = clamp(foldVal(sl) + (e.clientX - lx) / (sl.x1 - sl.x0) * (joyOn() ? joyGain(sl, e.clientX, e.clientY, vNow) : fineK(sl, e.clientY)), 0, 1); setAimAng(AIM_MIN + u * (AIM_MAX - AIM_MIN)); }, true);
@@ -2374,6 +2385,11 @@
     g.restore();
   }
   function drawFoldSliders() {
+    if (foldMode() && aimMode === 'custom') { const held = [...foldHeld.values()]; g.save();   // the two see-through blobs
+      for (const [o, id] of [[CUST_AIM, 'aim'], [CUST_MOVE, 'move']]) { const on = held.some((q) => q.id === id);
+        g.beginPath(); g.ellipse(o.cx * W, o.cy * H, o.a * W, o.b * H, o.rot * Math.PI / 180, 0, 7);
+        g.fillStyle = rgba('#FDE8B9', on ? .1 : .05); g.fill(); g.strokeStyle = rgba('#FDE8B9', on ? .45 : .22); g.lineWidth = 1.5; g.stroke(); }
+      g.restore(); }
     if (!foldMode() || floatOn()) return; const held = new Set(foldHeld.values());
     for (const sl of foldSliders()) { const on = [...held].some((q) => q.id === sl.id), u = foldVal(sl), hx = sl.x0 + u * (sl.x1 - sl.x0);
       if (sl.id === 'aim' && joyOn()) { drawJoy(sl, on); continue; }
