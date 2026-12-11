@@ -2217,7 +2217,7 @@
   // THUMB RECORDER (Phill, Dec 11): with "Record my thumbs" on, touches, aim and hits are saved in chunks to this test page's database
   // (collection "thumbs") so Claude can calibrate the "Fast center slow edges" joystick. Off by default; nothing else is kept.
   const REC = { on: false, buf: [], n: 0, sess: Date.now().toString(36), next: 0, db: null, nextS: 0 };
-  { const cb = $('gRec'); if (cb) { cb.checked = false; cb.onchange = () => { REC.on = cb.checked; if (!REC.on) recFlush(); else recDb(); }; } }
+  { const cb = $('gRec'); if (cb) { cb.checked = false; cb.onchange = () => { REC.on = cb.checked; if (!REC.on) { recFlush(); setTimeout(thumbSumAll, 1500); } else recDb(); }; } }
   function recDb() { if (REC.db || !window.claude || !window.claude.use) return; window.claude.use('db').then((d) => { REC.db = d; }).catch(() => {}); }
   const r3 = (v) => Math.round(v * 1000) / 1000;
   function recPush(a) { if (REC.on) REC.buf.push(a); }
@@ -2248,6 +2248,60 @@
     if (t >= REC.next) { REC.next = t + 15; recFlush(); }
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden && REC.on) recFlush(); });
+  // THUMB SUMMARY (Dec 11): the raw recording is too big to read whole, so the page boils each session down to one small doc in
+  // "thumbsum" (where the aim thumb sits on the pad, how far it reaches, stroke sizes and speeds, overshoots, time to light a shape, clears/deaths).
+  function thumbSummarize(docs) {
+    const ev = []; let W0 = 0, H0 = 0, mode = '', fold = false; docs.sort((a, b) => a.n - b.n);
+    for (const d of docs) { W0 = d.W; H0 = d.H; mode = d.mode; fold = d.fold; try { for (const e of JSON.parse(d.ev)) ev.push(e); } catch (e) {} }
+    if (!ev.length) return null; ev.sort((a, b) => a[1] - b[1]);
+    const rx = W0 * JOY_RX, ry = H0 * JOY_RY, pcx = W0 - rx * .42, pcy = H0 - ry * .42, R = Math.min(rx, ry) * .62, D = 180 / Math.PI;
+    const q = (a, f) => { if (!a.length) return null; const b = [...a].sort((x, y) => x - y); return +b[Math.min(b.length - 1, Math.floor(f * b.length))].toFixed(3); };
+    const r2 = (v) => Math.round(v * 100) / 100;
+    const aimP = ev.filter((e) => e[0] === 'p' && e[3] === 'aim'), moveP = ev.filter((e) => e[0] === 'p' && e[3] === 'move'), S = ev.filter((e) => e[0] === 's');
+    const rel = (e) => [(e[4] * W0 - pcx) / R, (e[5] * H0 - pcy) / R];
+    // heat map of the aim thumb, in pad radii around the pad centre (-1.5..1.5, 12 x 12 cells; row 0 = top)
+    const G = 12, heat = Array.from({ length: G }, () => Array(G).fill(0)), downs = [];
+    for (const e of aimP) { const [u, v] = rel(e), i = Math.floor((v + 1.5) / 3 * G), j = Math.floor((u + 1.5) / 3 * G); if (i >= 0 && i < G && j >= 0 && j < G) heat[i][j]++; if (e[2] === 'd' && downs.length < 80) downs.push([r2(u), r2(v)]); }
+    const us = aimP.map((e) => rel(e)[0]), vs = aimP.map((e) => rel(e)[1]), ds = aimP.map((e) => Math.hypot(...rel(e)));
+    const dHist = [0, 0, 0, 0, 0, 0, 0, 0]; for (const d of ds) dHist[Math.min(7, Math.floor(d / .2))]++;
+    // per distance band: thumb speed and aim change per px
+    const bands = Array.from({ length: 6 }, () => ({ n: 0, px: 0, deg: 0, sp: [] }));
+    for (let k = 1; k < aimP.length; k++) { const a = aimP[k], b = aimP[k - 1]; if (a[2] !== 'm' || b[1] > a[1] || a[1] - b[1] > .1) continue;
+      const dx = (a[4] - b[4]) * W0, dt = Math.max(.004, a[1] - b[1]), bd = bands[Math.min(5, Math.floor(Math.hypot(...rel(a)) / .25))]; bd.n++; bd.px += Math.abs(dx); bd.deg += Math.abs(a[7] - b[7]) * D; bd.sp.push(Math.abs(dx) / dt); }
+    const bandOut = bands.map((b, i) => ({ d: `${i * .25}-${(i + 1) * .25}`, n: b.n, degPerPx: b.px ? r2(b.deg / b.px) : null, speedMed: q(b.sp, .5), speedP90: q(b.sp, .9) }));
+    // aim strokes from the 30/s samples: runs of aim change in one direction, split by >150 ms still or a reversal
+    const strokes = []; let cur = null;
+    for (let k = 1; k < S.length; k++) { const da = (S[k][2] - S[k - 1][2]) * D, t = S[k][1];
+      if (Math.abs(da) < .05) { if (cur && t - cur.t1 > .15) { strokes.push(cur); cur = null; } continue; }
+      const sg = Math.sign(da); if (cur && (sg !== cur.sg || t - cur.t1 > .15)) { strokes.push(cur); cur = null; }
+      if (!cur) cur = { t0: S[k - 1][1], t1: t, sg, deg: 0, peak: 0, lit0: S[k - 1][4] }; cur.deg += Math.abs(da); cur.t1 = t; cur.peak = Math.max(cur.peak, Math.abs(da) / Math.max(.01, t - S[k - 1][1])); }
+    if (cur) strokes.push(cur);
+    const litAt = (t) => { for (const s of S) if (s[1] >= t) return s[4]; return 0; };
+    const timeToLit = (t) => { for (const s of S) { if (s[1] < t) continue; if (s[1] > t + 2) return null; if (s[4]) return s[1] - t; } return null; };
+    const sizeH = { '<1': 0, '1-3': 0, '3-10': 0, '10-30': 0, '30+': 0 }; let over = 0, overRatio = [], ttl = [], litEnd = 0;
+    strokes.forEach((st, i) => { const g = st.deg; sizeH[g < 1 ? '<1' : g < 3 ? '1-3' : g < 10 ? '3-10' : g < 30 ? '10-30' : '30+']++;
+      const nx = strokes[i + 1]; if (nx && nx.sg !== st.sg && nx.t0 - st.t1 < .4) { over++; overRatio.push(nx.deg / Math.max(.1, g)); }
+      const tl = timeToLit(st.t1); if (tl != null) ttl.push(tl); if (litAt(st.t1 + .05)) litEnd++; });
+    const big = strokes.filter((s) => s.deg >= 10);
+    const bigFollow = big.map((s) => { const after = strokes.filter((x) => x.t0 > s.t1 && x.t0 - s.t1 < 1.2); return { deg: r2(s.deg), ms: Math.round((s.t1 - s.t0) * 1000), fixes: after.length, fixDeg: r2(after.reduce((m, x) => m + x.deg, 0)), lit: litAt(s.t1 + .05) }; });
+    // light: share of time a shape is lit, overall and while the aim thumb is down
+    let litN = 0; for (const s of S) litN += s[4];
+    const outcomes = ev.filter((e) => e[0] === 'c' || e[0] === 'x' || e[0] === 'l').map((e) => [e[0], r2(e[1]), e[2], e[3]]);
+    const mx = moveP.map((e) => e[4]);
+    return { sess: docs[0].sess, chunks: docs.length, W: W0, H: H0, mode, fold, secs: r2(ev[ev.length - 1][1] - ev[0][1]), pad: { cx: r2(pcx / W0), cy: r2(pcy / H0), R: Math.round(R) },
+      aim: { events: aimP.length, downs: aimP.filter((e) => e[2] === 'd').length, uMed: q(us, .5), vMed: q(vs, .5), uP10: q(us, .1), uP90: q(us, .9), vP10: q(vs, .1), vP90: q(vs, .9), dMed: q(ds, .5), dP90: q(ds, .9), dMax: q(ds, 1), dHist, heat, downs, bands: bandOut },
+      strokes: { n: strokes.length, sizeH, overshoots: over, overRatioMed: q(overRatio, .5), timeToLitMed: q(ttl, .5), timeToLitP90: q(ttl, .9), endLitShare: strokes.length ? r2(litEnd / strokes.length) : null, big: bigFollow.slice(0, 60) },
+      lit: { share: S.length ? r2(litN / S.length) : null }, move: { events: moveP.length, xMed: q(mx, .5), xP10: q(mx, .1), xP90: q(mx, .9) }, outcomes: outcomes.slice(0, 200) };
+  }
+  async function thumbSumAll() {   // summarise any recorded session that has no summary yet (runs when the page opens and when recording stops)
+    if (!REC.db) return; try {
+      const snap = await REC.db.collection('thumbs').get(), by = {}; for (const d of snap.docs) { const x = d.data(); (by[x.sess] = by[x.sess] || []).push(x); }
+      const done = await REC.db.collection('thumbsum').get(), have = new Set(done.docs.map((d) => d.data().sess + ':' + d.data().chunks));
+      for (const sess in by) { if (sess === REC.sess && REC.on) continue; if (have.has(sess + ':' + by[sess].length)) continue; const sm = thumbSummarize(by[sess]); if (sm) await REC.db.collection('thumbsum').doc(sess).set({ sess, chunks: sm.chunks, at: Date.now(), sum: JSON.stringify(sm) }); }
+    } catch (e) {}
+  }
+  const thumbBoot = (k) => { if (window.claude && window.claude.use) window.claude.use('db').then((d) => { if (d) { REC.db = d; thumbSumAll(); } }).catch(() => {}); else if (k < 5) setTimeout(() => thumbBoot(k + 1), 1500); };
+  thumbBoot(0);
   { const cb = $('gSliders'); if (cb) { cb.checked = sliderPref; cb.onchange = () => { sliderPref = cb.checked; try { localStorage.setItem('bhd.sf.sliders', sliderPref ? '1' : '0'); } catch (e) {} }; } }
   function foldSliders() {
     const len = Math.min(W * .27, 280), y = H - stripH() - 62;
@@ -2474,5 +2528,5 @@
     $('gExit').textContent = '✕ Build';
   }
   $('bPlay').onclick = () => bPlay();
-  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, aimAng: () => aimAng, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece, sweetEnd, setLevel, levelBreak, FORM2, clusterRing, colorBlast, makeBarrier, gClear, setWorld, campDeath, bandShow, campPieces, worldProg, worldMelody, clearable };
+  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, aimAng: () => aimAng, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece, sweetEnd, setLevel, levelBreak, FORM2, clusterRing, colorBlast, makeBarrier, gClear, setWorld, campDeath, bandShow, campPieces, worldProg, worldMelody, clearable, thumbSummarize };
 })();
