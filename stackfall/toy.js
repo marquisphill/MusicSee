@@ -1218,11 +1218,7 @@
   function drawLaserFx(t) {
     for (const q of G.suckP || []) glowDot(q.x, q.y, q.soft ? 1.2 : 1.6, q.c, q.soft ? .5 : .95);
     for (const s of G.stacks) { if (!clearable(s)) continue;
-      // burned holes: a glowing ring in the wall
-      for (const [hx, hy] of s.holes) { const x = s.x + hx, y = s.y + hy, fl = Math.max(0, 1 - (t - (s.holeFlash || -9)) / .6);
-        const hr = HOLE_W;   // Phill (Dec 10): a burned hole is as wide as a shape's regular opening (G_DOOR 40 = 2 x HOLE_W)
-        if (fl > 0) glowDot(x, y, hr + 1 + 10 * fl, '#FFB347', fl); g.fillStyle = '#0B0118'; g.beginPath(); g.arc(x, y, hr, 0, 7); g.fill();   // a dark gap in the wall (the glow only flashes as it opens)
-        g.strokeStyle = rgba('#FFE14D', .85); g.lineWidth = 2; g.beginPath(); g.arc(x, y, hr, 0, 7); g.stroke(); }
+      // burned holes: drawn by drawShape as a normal opening (Phill, Dec 11: no circle)
       // light inside: beams bouncing off the inner walls, and a soft glow
       if (s.entry && t - (s.lightAt || -9) < .12) { const pts = innerBeams(s);
         g.save(); g.beginPath(); s.verts.forEach(([vx, vy], i) => i ? g.lineTo(s.x + vx, s.y + vy) : g.moveTo(s.x + vx, s.y + vy)); g.closePath(); g.clip();
@@ -2099,6 +2095,19 @@
     const N = a > 0 ? 8 : 1;
     for (let i = 0; i <= N; i++) { if (i === 0 && !first) continue; const u = i / N, p = meltPt(s, P[0] + (Q[0] - P[0]) * u, P[1] + (Q[1] - P[1]) * u, t, a); (i === 0 ? g.moveTo : g.lineTo).call(g, p[0], p[1]); }
   }
+  // Phill (Dec 11): a burned hole looks exactly like a normal opening: a gap in the wall (HOLE_W each side, the same 40 px as G_DOOR)
+  // with the same soft dotted line across it. holeCut splits the walls around each hole; holeDoors gives the gaps' end points.
+  function holeCut(s) {
+    if (!s.holes || !s.holes.length) return { segs: s.segs, doors: [] };
+    if (s._hc && s._hc.n === s.holes.length) return s._hc;
+    let segs = s.segs.map(([P, Q]) => [P, Q]); const doors = [];
+    for (const [hx, hy] of s.holes) { let bi = -1, bu = 0, bd = 1e9;
+      segs.forEach(([P, Q], i) => { const ex = Q[0] - P[0], ey = Q[1] - P[1], L2 = ex * ex + ey * ey || 1, u = clamp(((hx - P[0]) * ex + (hy - P[1]) * ey) / L2, 0, 1), d = Math.hypot(P[0] + ex * u - hx, P[1] + ey * u - hy); if (d < bd) { bd = d; bi = i; bu = u; } });
+      if (bi < 0) continue; const [P, Q] = segs[bi], L = Math.hypot(Q[0] - P[0], Q[1] - P[1]) || 1, du = HOLE_W / L, u0 = Math.max(0, bu - du), u1 = Math.min(1, bu + du);
+      const at = (u) => [P[0] + (Q[0] - P[0]) * u, P[1] + (Q[1] - P[1]) * u], A = at(u0), B = at(u1), rep = [];
+      if (u0 > .001) rep.push([P, A]); if (u1 < .999) rep.push([B, Q]); segs.splice(bi, 1, ...rep); doors.push([A, B]); }
+    return (s._hc = { n: s.holes.length, segs, doors });
+  }
   function drawShape(s, t) {
     const fl = Math.max(0, 1 - (t - s.flash) / .25), left = LASER ? Math.ceil(s.lightLeft) : s.need - s.got, k = LASER ? 1 - s.lightLeft / s.lightT : s.got / s.need, a = meltAmt(s);
     const outline = () => { g.beginPath(); const v = s.verts; for (let i = 0; i < v.length; i++) meltLine(s, v[i], v[(i + 1) % v.length], t, a, i === 0); g.closePath(); };
@@ -2107,8 +2116,8 @@
     g.save(); outline(); g.clip(); g.fillStyle = rgba(s.col, .18 + .1 * fl + .25 * a); g.fillRect(s.x - s.R - 20, s.y + s.R - 2 * s.R * k, 2 * s.R + 40, 2 * s.R * k + s.R); g.restore();
     // walls: glow harder and run hot (toward white) as they melt
     g.lineWidth = 3 + 2 * a; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = rgba(s.col, .7 + .3 * fl); g.shadowColor = s.col; g.shadowBlur = 14 + 16 * fl + 34 * a;
-    g.beginPath(); for (const [P, Q] of s.segs) meltLine(s, P, Q, t, a, true); g.stroke();
-    if (a > .05) { g.lineWidth = 1.5; g.strokeStyle = rgba('#FFF4EA', .55 * a); g.shadowColor = '#FFF4EA'; g.shadowBlur = 10 * a; g.beginPath(); for (const [P, Q] of s.segs) meltLine(s, P, Q, t, a, true); g.stroke(); }
+    const hc = holeCut(s); g.beginPath(); for (const [P, Q] of hc.segs) meltLine(s, P, Q, t, a, true); g.stroke();
+    if (a > .05) { g.lineWidth = 1.5; g.strokeStyle = rgba('#FFF4EA', .55 * a); g.shadowColor = '#FFF4EA'; g.shadowBlur = 10 * a; g.beginPath(); for (const [P, Q] of hc.segs) meltLine(s, P, Q, t, a, true); g.stroke(); }
     g.shadowBlur = 0; g.lineCap = 'butt'; g.lineJoin = 'miter';
     if (s.solid) return;   // cluster pieces / bumpers: no count, no opening, no label
     drawLit(s, t);
@@ -2121,7 +2130,9 @@
       g.shadowBlur = 0; g.lineCap = 'butt'; }
     // the opening: a soft dotted line
     const ds = s.doorSeg, o1 = meltPt(s, ds[0][0], ds[0][1] * (s.n > 12 ? .995 : 1), t, a), o2 = meltPt(s, ds[1][0], ds[1][1] * (s.n > 12 ? .995 : 1), t, a);
-    g.setLineDash([1, 7]); g.lineWidth = 2; g.strokeStyle = rgba('#FDE8B9', .55 + .3 * Math.sin(t * 6)); g.beginPath(); g.moveTo(o1[0], o1[1]); g.lineTo(o2[0], o2[1]); g.stroke(); g.setLineDash([]);
+    g.setLineDash([1, 7]); g.lineWidth = 2; g.strokeStyle = rgba('#FDE8B9', .55 + .3 * Math.sin(t * 6)); g.beginPath(); g.moveTo(o1[0], o1[1]); g.lineTo(o2[0], o2[1]);
+    for (const [A, B] of hc.doors) { const p1 = meltPt(s, A[0], A[1], t, a), p2 = meltPt(s, B[0], B[1], t, a); g.moveTo(p1[0], p1[1]); g.lineTo(p2[0], p2[1]); }   // burned holes: the same opening look
+    g.stroke(); g.setLineDash([]);
     // text sags and stretches with the shape
     const tc = s.lp ? meltPt(s, s.lp[0], s.lp[1], t, a) : meltPt(s, 0, s.n === 3 ? s.R * .18 : 0, t, a);
     g.save(); g.translate(tc[0], tc[1]); g.scale(1 + .08 * a * Math.sin(t * 2 + s.id), 1 + .35 * a); g.rotate(.08 * a * Math.sin(t * 1.3 + s.id));
