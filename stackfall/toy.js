@@ -1088,6 +1088,9 @@
   // ---------- LASER VERSION ----------
   const clearable = (o) => o && !o.solid && !o.bh && !o.prism && !o.bumper && o.lightT != null;
   const segDist = (px, py, ax, ay, bx, by) => { const ex = bx - ax, ey = by - ay, L2 = ex * ex + ey * ey || 1, u = clamp(((px - ax) * ex + (py - ay) * ey) / L2, 0, 1); return Math.hypot(px - ax - ex * u, py - ay - ey * u); };
+  // Phill (Dec 11): bounced light counts less the further it is from the main beam: x BOUNCE_K per bounce (main 1, 1st bounce .6, 2nd .36, 3rd .22 ...),
+  // so faint far-out beams can't clear a shape that's barely on screen.
+  const BOUNCE_K = .6, bounceW = (k) => Math.pow(BOUNCE_K, Math.max(0, k || 0));
   function laserStep(dt, t) {
     if (G.over) return;
     const sp = sightPath(), P = G.fast ? 2 : 1, goal = sp.goal && sp.goal.s;
@@ -1098,7 +1101,7 @@
     if (G.shieldIcon && near(G.shieldIcon.x, G.shieldIcon.y, SHIELD_R + 3)) { burst(G.shieldIcon.x, G.shieldIcon.y, '#C792FF', t, 30); G.shieldIcon = null; G.shieldUntil = t + SHIELD_SEC; G.shieldNext = t + SHIELD_SEC + 15; }
     // light inside a shape: its timer runs down and it plays its chord notes on the 8th notes
     if (clearable(goal) && sp.entry) {
-      goal.lightAt = t; goal.entry = { x: sp.entry.x - goal.x, y: sp.entry.y - goal.y, dx: sp.entry.dx, dy: sp.entry.dy }; goal.lightLeft -= dt * P * (sprawlOn() ? 1 - SPRAWL_SLOW * (goal.swE || 0) : 1);   // Sprawl: harder to clear while it's being engulfed
+      goal.lightAt = t; goal.entry = { x: sp.entry.x - goal.x, y: sp.entry.y - goal.y, dx: sp.entry.dx, dy: sp.entry.dy }; goal.lightLeft -= dt * P * bounceW(sp.goalK) * (sprawlOn() ? 1 - SPRAWL_SLOW * (goal.swE || 0) : 1);   // Sprawl: harder to clear while it's being engulfed
       if (t >= (goal.noteAt || 0)) { goal.noteAt = t + 30 / T.bpm; gHit(goal, { banked: false }, t); goal.flash = t; }
       if (goal.lightLeft <= 0) { goal.lightLeft = 0; gClear(goal, t); }
     }
@@ -1578,7 +1581,7 @@
         if (pb) { px += dx * pb.s; py += dy * pb.s; rec.pts.push([px, py]);
           const dist = Math.hypot(pb.mx - px, pb.my - py), cx = px + dx * dist * .6, cy = py + dy * dist * .6, bp = [];
           for (let q = 0; q <= 12; q++) { const u = q / 12, w = 1 - u; bp.push([w * w * px + 2 * w * u * cx + u * u * pb.mx, w * w * py + 2 * w * u * cy + u * u * pb.my]); }
-          rec.bend = { k, pts: bp }; rec.goal = { s: pb.o }; rec.entry = { x: pb.mx, y: pb.my, dx: -pb.nx, dy: -pb.ny }; if (k === 0) { rec.pull = pb.close; rec.pullAim = Math.atan2(pb.my - c.y, pb.mx - c.x); } return null; } }
+          rec.bend = { k, pts: bp }; rec.goalK = k; rec.goal = { s: pb.o }; rec.entry = { x: pb.mx, y: pb.my, dx: -pb.nx, dy: -pb.ny }; if (k === 0) { rec.pull = pb.close; rec.pullAim = Math.atan2(pb.my - c.y, pb.mx - c.x); } return null; } }
       if (!kind || tt + best > BALL_LIFE - .3) { if (rec) { const tl = Math.max(0, BALL_LIFE - .3 - tt); rec.pts.push([px + rx * tl, py + ry * tl]); } return null; }
       px += rx * best; py += ry * best; wy += vy * best; tt += best;
       if (rec) { let qx = px, qy = py;   // draw the bounce ON the wall (the ball's centre turns BALL_R away from it)
@@ -1589,9 +1592,9 @@
         for (let q = 0; q <= 12; q++) { const u = q / 12, w = 1 - u; bp.push([w * w * px + 2 * w * u * cx + u * u * hole.x, w * w * py + 2 * w * u * cy + u * u * hole.y]); }
         rec.bend = { k, pts: bp }; rec.goal = { s: hole }; return [px, wy]; }
       if (kind === 'hole') { if (rec) rec.goal = { s: hole }; return first || [px, wy]; }
-      if (kind === 'door') { if (rec) { rec.goal = { s: door }; rec.entry = { x: px, y: py, dx: rx / rs, dy: ry / rs }; } return null; }
+      if (kind === 'door') { if (rec) { rec.goalK = k; rec.goal = { s: door }; rec.entry = { x: px, y: py, dx: rx / rs, dy: ry / rs }; } return null; }
       if (rec && LASER && kind === 'seg' && seg[6] && seg[6].holes && seg[6].holes.length && seg[6].holes.some(([hx, hy]) => Math.hypot(seg[6].x + hx - px, seg[6].y + hy - py) < HOLE_W)) {
-        rec.goal = { s: seg[6], hole: true }; rec.entry = { x: px, y: py, dx: rx / rs, dy: ry / rs }; return null; }   // laser version: a burned hole lets the light in
+        rec.goalK = k; rec.goal = { s: seg[6], hole: true }; rec.entry = { x: px, y: py, dx: rx / rs, dy: ry / rs }; return null; }   // laser version: a burned hole lets the light in
       if (rec && rec.hits && kind === 'seg' && seg[6] && seg[6].notes && !seg[6].solid && !seg[6].bh) rec.hits.push({ o: seg[6], x: px, y: py, k });
       if (rec && kind === 'seg' && seg[6] && seg[6].prism && !seg[6].blue && k < 2) {   // Phill: only the main beam (7 rays) or the second beam (3 rays) refracts; later beams just bounce off
         rec.pts[rec.pts.length - 1] = [px - seg[4] * BALL_R, py - seg[5] * BALL_R]; rec.prism = { o: seg[6], dir: [rx / rs, ry / rs], rays: k === 0 ? PRISM_RAYS : 3 }; return null; }
