@@ -2242,7 +2242,10 @@
   // and aim when they change some other way. Shown only on a near-square, wide screen (an unfolded foldable).
   // Phill (Dec 8): the 🔊 menu can turn the foldable's sliders on for a slab phone too (testing; bhd.sf.sliders)
   let sliderPref = false; try { sliderPref = localStorage.getItem('bhd.sf.sliders') === '1'; } catch (e) {}
-  const foldMode = () => sliderPref || (W >= 600 && W / H > .72 && W / H < 1.45);
+  // Phill (Dec 11, slab recording): the slot-block joysticks work on closed foldables and regular phones too: picking one in Aim control
+  // turns it on for any screen (no separate "Slider controls" tick needed). Other modes keep the slab default (aim at the finger).
+  const BLOCK_SET = new Set(['blocksFloat', 'blocksSlider', 'blocksDuo', 'blocksDuo2', 'blocksDuo3', 'blocksDuo4', 'bankDuo']);
+  const foldMode = () => sliderPref || BLOCK_SET.has(aimMode) || (W >= 600 && W / H > .72 && W / H < 1.45);
   // AIM MODE test toggle (Phill, Dec 11): 'scrub' = slider, finer when dragged below; 'joyFast' = round joystick pad, fast near its centre, fine at the edge;
   // 'joyFine' = the reverse. The joystick never jumps on touch: thumb travel turns the aim, scaled by how far the thumb is from the pad's centre.
   let aimMode = 'scrub'; try { aimMode = localStorage.getItem('bhd.sf.aimMode') || 'scrub'; } catch (e) {}
@@ -2459,7 +2462,7 @@
       if ((aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'bankDuo') && sl.id === 'move') { const bank = aimMode === 'bankDuo';   // DUO 3 (Phill, Dec 11): duo, plus the LEFT thumb can steer the aim. His cannon thumb slid
         // along a line tilted ~MOVE_ROT (his recordings), so motion along it slides exactly as before; a push across it (beyond DUO_DEAD x the
         // along part) turns the aim at DUO3_K of the right thumb's rate, FIT speeds: up = aim right, down = aim left.
-        const ca = Math.cos(MOVE_ROT), sa = Math.sin(MOVE_ROT), along = dx * ca + dy * sa, across = dx * sa - dy * ca, ac = Math.sign(across) * Math.max(0, Math.abs(across) - DUO_DEAD * Math.abs(along));
+        const mr = moveRot(), ca = Math.cos(mr), sa = Math.sin(mr), along = dx * ca + dy * sa, across = dx * sa - dy * ca, ac = Math.sign(across) * Math.max(0, Math.abs(across) - DUO_DEAD * Math.abs(along));
         railTarget = clamp(railTarget + along / (sl.x1 - sl.x0) * (W - 2 * RAIL_PAD) / W * Math.max(bank ? BANK_SLIDE_FLOOR : .8, fitK(e.pointerId, along, e.timeStamp)), 0, 1);
         if (ac) { const as = foldSliders().find((q) => q.id === 'aim'); setAimAng(AIM_MIN + clamp(foldVal(as) + ac * (bank ? BANK_LEFT_K * bankK() : DUO3_K) / (as.x1 - as.x0) * fitK('a' + e.pointerId, ac, e.timeStamp), 0, 1) * (AIM_MAX - AIM_MIN)); }
         return; }
@@ -2532,13 +2535,18 @@
   // SLOT BLOCKS (Phill, Dec 11, drawing): instead of sliders or pads, two see-through blocks fill the lower screen, one each side of the
   // cannon, and always leave a perfect slot for the laser. Their inner edges re-form in real time with the cannon and the laser's angle,
   // so it feels like your thumbs are shaping the blocks around the light. Input = "No pads (calibrated v2)" or "Slider (calibrated)".
-  const BLOCK_SLOT = 20, BLOCK_POCKET = 36, blockTop = () => H * .5;
+  const BLOCK_SLOT = 20, BLOCK_POCKET = 36, blockTop = () => H * (W / H < .72 ? .62 : .5);   // tall phones: thumbs sit 100-230 px up (slab data), so the blocks can be shorter
   // Dec 11 (Phill): directional hints that aren't arrows, plus 3D slot edges that flow with the control. Left block (cannon) carries a
   // vertical grain that streams sideways with the slide (and drifts outward from the cannon at rest: "I move left/right"). Right block (aim)
   // carries contour arcs around the cannon that flow round as you aim: smooth flowing dashes for the no-pads type (plus a ripple where the
   // thumb lands, since it's relative to that spot), dial-like notches for the slider type. The slot's walls are bevelled faces whose depth
   // leans with the motion, and the wall the laser swings into bulges away from it like soft material, settling when you stop.
-  const DUO_ROT = 25 * Math.PI / 180, DUO_DEAD = .35, DUO_SLIDE = 1.2, DUO2_K = 1.3, DUO3_K = .6, MOVE_ROT = 15 * Math.PI / 180;
+  const DUO_ROT = 25 * Math.PI / 180, DUO_DEAD = .35, DUO_SLIDE = 1.2, DUO2_K = 1.3, DUO3_K = .6, MOVE_ROT = 15 * Math.PI / 180, SLAB_MOVE_ROT = 40 * Math.PI / 180;
+  // Slab data (Phill, Dec 11, 411x829 closed phone, bank joystick, W1 L1-10, best run yet: lit 71%, overshoot fix .57x, time-to-light p90 .49 s):
+  // aim thumb ~110 px in from the right and ~200 px up, sweeping the same ~25 deg down-right arc; cannon thumb ~120 px from the left and
+  // ~100 px up, but on a tall phone it slides along a steeper ~40 deg down-right line (thumb pivoting from the lower corner), so portrait
+  // screens use SLAB_MOVE_ROT for the left thumb's slide/aim split. Speeds stay as they are (they scored best).
+  const moveRot = () => (W / H < .72 ? SLAB_MOVE_ROT : MOVE_ROT);
   // BANK SHOT ALLEY joystick (W2, Claude's design for Phill, Dec 11): duo 3 controls + the opening pull, tuned for banking. A bank turns a
   // small aim change into a big miss at the far end, so aim gets finer the longer the first two legs are (bankK: 420 px / length, .45-1);
   // the left thumb's aim nudge is stronger (BANK_LEFT_K) for fine bank corrections, and its slide can go finer (BANK_SLIDE_FLOOR).
