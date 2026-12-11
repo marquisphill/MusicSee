@@ -880,7 +880,7 @@
     G.formNo = 0; G.lastForm = null; G.t0 = now();
     // the 100-level game is the main game; ?level=2 (old endless level 2) and the checker test page keep the endless cascade
     { const qs = new URLSearchParams(location.search); G.camp = LASER && !CHECKER && !qs.get('level') && !window.SF_START_LEVEL; G.won = false; G.deaths = 0; G.band = null; G.bandNext = 0; G.bandLvl = 0; G.lvlBreak = 0;
-      if (G.camp) { setWorld(clamp(Math.round(+qs.get('world') || 1), 1, 10), now()); G.spawnNext = 0; } }   // ?world=N: start at world N (Phill: test link)
+      if (G.camp) { setWorld(clamp(Math.round(+qs.get('world') || window.SF_START_WORLD || 1), 1, 10), now()); G.lvlNext = G.lvlNow = clamp(Math.round(+qs.get('lv') || window.SF_START_LVL || 1), 1, 10); G.spawnNext = 0; } }   // test links (Phill): ?world=N&lv=L start at world N, level L
     if (!G.camp) gFormation();   // Phill (Dec 7): shapes only ever cascade in from the top, the first ones too (the 100-level game spawns level 1 itself)
     $('gRate').parentElement.hidden = LASER;   // laser version: no fire rate to show
     $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in the shapes. +5 for each one you clear. Don’t let one reach the bottom!');
