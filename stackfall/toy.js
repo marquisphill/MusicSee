@@ -820,7 +820,9 @@
   // A band of shifting colour rises from the bottom edge into the lower third, behind the shapes: always on level 9 and the boss, and
   // whenever a shape gets close to the bottom (the same danger check as the shield). Light that leaves a bounce at about 45 degrees
   // and passes through the band charges it (Phill's pick: a skill shot like the grid). Full = colour blast: only the shapes inside clear.
-  const BAND_TOP = .62, BAND_RISE = 1.1, BAND_CHARGE = 1.5, BAND_GAP = 12;
+  const BAND_TOP = .62, BAND_RISE = 1.1, BAND_CHARGE = 1.5, BAND_GAP = 12, BAND_BEAMS = 1;   // Phill: only the main beam (the bright one from the cannon) counts and gets the readout
+  const beamDeg = (A, B) => Math.atan2(Math.abs(B[1] - A[1]), Math.abs(B[0] - A[0])) * 180 / Math.PI;
+  const bandBeamOk = (A, B, top) => Math.max(A[1], B[1]) > top + 4 && Math.abs(beamDeg(A, B) - 45) <= MIRROR_TOL * 180 / Math.PI;
   const bandTop = () => H * BAND_TOP;
   function dangerNow() { const live = G.stacks.filter((s) => !s.solid && !s.bh), low = Math.max(0, ...live.map((s) => s.y + s.R));
     return (live.length >= 5 && low > H * .66) || (live.length >= 3 && low > H - 130); }
@@ -834,10 +836,9 @@
     if (dangerNow()) b.calm = t;
     if ((b.why === 'danger' && t - b.calm > 4) || (b.why === 'level' && G.lvlNow < 9 && t - b.calm > 4)) { b.gone = t; return; }   // the trouble passed: it sinks away
     const top = bandY(t), sp = LASER && t - b.t0 > BAND_RISE * .6 ? sightPath() : null, P = (sp && sp.pts) || [];
-    // Phill (Dec 10): a skill shot like the grid. Only light that LEAVES a bounce (wall, ceiling, shape or line) at about 45 degrees
-    // (within MIRROR_TOL, the grid's 5 degrees) and passes through the band charges it. The straight beam from the cannon never counts.
-    let lit = false; for (let i = 1; i < Math.min(P.length - 1, 12) && !lit; i++) { const A = P[i], B = P[i + 1];
-      if (Math.max(A[1], B[1]) <= top + 4) continue; const a = Math.atan2(Math.abs(B[1] - A[1]), Math.abs(B[0] - A[0])); if (Math.abs(a - Math.PI / 4) <= MIRROR_TOL) lit = true; }
+    // Phill (Dec 10): a skill shot like the grid. Only the MAIN beam counts (Phill: readouts on the other beams flashed everywhere):
+    // it has to run at about 45 degrees (within MIRROR_TOL) through the band.
+    let lit = false; for (let i = 0; i < Math.min(P.length - 1, BAND_BEAMS) && !lit; i++) if (bandBeamOk(P[i], P[i + 1], top)) lit = true;
     b.lit = lit; b.charge = clamp(b.charge + (lit ? dt / BAND_CHARGE : -dt * .35), 0, 1);
     if (b.charge >= 1) bandBlast(t, top);
   }
@@ -2203,18 +2204,19 @@
   // line, with the angle in degrees right next to that point. It turns bright when the bounce leaves at 45 deg (the grid lights).
   // Phill (Dec 10): while the colour blast band is up, the same kind of readout as the grid's: an arc and the degrees at the bounce
   // whose light runs into the band (angle from level), mint inside the 45 degree window that charges it.
-  function drawBandAngle() {
-    const b = G.band; if (!LASER || !G.on || G.over || !b || b.gone) return; const sp = sightPath(), P = (sp && sp.pts) || []; if (P.length < 3) return;
-    const top = bandY(now()); let i = 1; for (let k = 1; k < Math.min(P.length - 1, 12); k++) if (Math.max(P[k][1], P[k + 1][1]) > top + 4) { i = k; break; }
-    const A = P[i], B = P[i + 1], dx = B[0] - A[0], dy = B[1] - A[1]; if (Math.hypot(dx, dy) < 2) return;
-    const deg = Math.atan2(Math.abs(dy), Math.abs(dx)) * 180 / Math.PI, good = Math.abs(deg - 45) <= MIRROR_TOL * 180 / Math.PI;
-    const a1 = dx >= 0 ? 0 : Math.PI, a2 = Math.atan2(dy, dx); let da = a2 - a1; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
-    const col = good ? '#7CFFCB' : '#FDE8B9', r = 24; g.save(); g.lineCap = 'round';
-    g.strokeStyle = rgba(col, .5); g.lineWidth = 1.5; g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(A[0] + Math.cos(a1) * (r + 8), A[1]); g.stroke();
-    g.strokeStyle = rgba(col, .85); g.lineWidth = 2; g.beginPath(); g.arc(A[0], A[1], r, a1, a1 + da, da < 0); g.stroke();
-    const mid = a1 + da / 2, tx = clamp(A[0] + Math.cos(mid) * (r + 24), 28, W - 28), ty = clamp(A[1] + Math.sin(mid) * (r + 16), 66, H - 14);   // kept below the top bar
-    g.font = '700 13px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = rgba('#0B0118', .7); g.fillRect(tx - 24, ty - 10, 48, 20); g.fillStyle = col; g.fillText(deg.toFixed(1) + '°', tx, ty);
+  function drawBandAngle() {   // ONE readout, on the main beam only (Phill)
+    const b = G.band; if (!LASER || !G.on || G.over || !b || b.gone) return; const sp = sightPath(), P = (sp && sp.pts) || []; if (P.length < 2) return;
+    const top = bandY(now()), tol = MIRROR_TOL * 180 / Math.PI; g.save(); g.lineCap = 'round'; g.font = '700 13px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (let i = 0; i < Math.min(P.length - 1, BAND_BEAMS); i++) {
+      const A = P[i], B = P[i + 1], dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy); if (L < 30) continue;
+      const deg = beamDeg(A, B), good = Math.abs(deg - 45) <= tol, col = good ? '#7CFFCB' : '#FDE8B9', r = 22;
+      // the arc sits a little way along the beam (the main beam's start is under the cannon), measured from level
+      const o = i === 0 ? Math.min(90, L * .35) : 0, ox = A[0] + dx / L * o, oy = A[1] + dy / L * o;
+      const a1 = dx >= 0 ? 0 : Math.PI, a2 = Math.atan2(dy, dx); let da = a2 - a1; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+      g.strokeStyle = rgba(col, .5); g.lineWidth = 1.5; g.beginPath(); g.moveTo(ox, oy); g.lineTo(ox + Math.cos(a1) * (r + 8), oy); g.stroke();
+      g.strokeStyle = rgba(col, .85); g.lineWidth = 2; g.beginPath(); g.arc(ox, oy, r, a1, a1 + da, da < 0); g.stroke();
+      const mid = a1 + da / 2, tx = clamp(ox + Math.cos(mid) * (r + 24), 28, W - 28), ty = clamp(oy + Math.sin(mid) * (r + 16), 66, H - 14);   // kept below the top bar
+      g.fillStyle = rgba('#0B0118', .7); g.fillRect(tx - 24, ty - 10, 48, 20); g.fillStyle = col; g.fillText(deg.toFixed(1) + '°', tx, ty); }
     g.textAlign = 'left'; g.restore();
   }
   function drawHitAngle() {
