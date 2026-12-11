@@ -748,6 +748,7 @@
   // Each world brings in one piece the game already has. 3 lives per world; the 3rd death sends you back to level 1 of that world.
   // Beat world 10's boss = the win screen, then you can keep playing the old endless cascade. ?world=N starts at world N (testing).
   // ======================================================================
+  const bossUp = () => G.camp && G.bossOn && G.stacks.some((o) => o.bh && o.y + o.R > 0);   // a boss black hole is on screen
   const CAMP_LIVES = 3, WORLD_BREAK = 4, DEATH_BREAK = 2;
   const RAMP = [.2, .8, 1.3, 1.8, 2.2, .9, 2.2, 2.6, 3.0, 3.4];   // the plan's difficulty curve inside every world (levels 1-10)
   const campDiff = () => clamp(((G.world - 1) * .6 + RAMP[(G.spawning || G.lvlNow || 1) - 1]) / 8.8, 0, 1);
@@ -1861,10 +1862,12 @@
     // pitch-down zone, the whole cascade glides a little faster (eased, up to 2.2x) until the screen has enough again.
     if (!G.custom) {
       const fieldBot = H - stripH() - 90, clr = G.stacks.filter((o) => !o.solid && !o.bh), nView = clr.filter((o) => o.y > 60 && o.y < fieldBot).length;
-      const low = Math.max(-1e9, ...clr.map((o) => o.y + o.R)); G.sparse = nView < 4 + Math.round(2 * gDiff()); const want = G.sparse && (t - G.t0 > 20 || CHECKER) && low < Math.min(zoneTop() - 150, 70 + (fieldBot - 70) * .55) ? 2.2 : 1;   // never in the easy opening, never pushing shapes toward the zone   // sparse also lets a deeper queue build up out of sight
+      const low = Math.max(-1e9, ...clr.map((o) => o.y + o.R)); G.sparse = nView < 4 + Math.round(2 * gDiff()); const want = !bossUp() && G.sparse && (t - G.t0 > 20 || CHECKER) && low < Math.min(zoneTop() - 150, 70 + (fieldBot - 70) * .55) ? 2.2 : 1;   // never in the easy opening, never pushing shapes toward the zone   // sparse also lets a deeper queue build up out of sight
       G.catchK = (G.catchK || 1) + (want - (G.catchK || 1)) * Math.min(1, dt * (want > 1 ? 1.2 : 3));
     } else G.catchK = 1;
-    const c = cannon(), fall = gFall() * dt * G.catchK;
+    // Phill (Dec 10): world 9's boss was impossible. A boss hole needs up to 18 s of light, but it fell at the world's top speed and the
+    // sparse-field glide (2.2x) crossed the screen in ~10 s. While a boss hole is up: no glide, and everything falls at world 1's speed.
+    const c = cannon(), fall = (bossUp() ? 17 : gFall()) * dt * G.catchK;
     // the cannon fires by itself
     if (!LASER) fireAcc += dt * gFireRate();   // laser version: no cannon balls
     while (fireAcc >= 1) { fireAcc--; const sp = G.fast ? 0 : (Math.random() - .5) * .03, ax = aim.x * Math.cos(sp) - aim.y * Math.sin(sp), ay = aim.x * Math.sin(sp) + aim.y * Math.cos(sp);
