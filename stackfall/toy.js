@@ -850,7 +850,7 @@
     G.band.gone = t; G.band.blastAt = t; G.bandNext = t + BAND_GAP; G.sightCache = null;
   }
   // LEVEL UP (test, Phill Dec 11): a light wave sweeps up from the cannon, a row of 10 level pips shows under the top bar with the new one popping, and the HUD counter pulses. No text.
-  const LVLUP_SEC = 1.6;
+  const LVLUP_SEC = 2.2;
   function lvlUpShow(t, n) {
     G.lvlUp = { t0: t, n }; const el = $('gLvl');
     if (el) { el.classList.remove('lvlpop'); void el.offsetWidth; el.classList.add('lvlpop'); }
@@ -866,6 +866,12 @@
       g.fillStyle = grd; g.fillRect(0, y - 6, W, 76);
       g.strokeStyle = `hsla(${hue},100%,85%,${.9 * wa})`; g.lineWidth = 2; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
     }
+    { const ta = e < .08 ? e / .08 : Math.pow(1 - clamp((e - .25) / 1.95, 0, 1), 1.6), txt = `Level ${L.n}`;   // Phill: full-screen "Level N", flashes in fast, fades slowly
+      let fs = Math.min(W * .26, H * .2); g.font = `900 ${fs}px system-ui, -apple-system, Segoe UI, sans-serif`; const tw = g.measureText(txt).width;
+      if (tw > W * .9) { fs *= W * .9 / tw; g.font = `900 ${fs}px system-ui, -apple-system, Segoe UI, sans-serif`; }
+      const sc = 1 + .06 * (1 - ease(e / .5)); g.save(); g.translate(W / 2, H * .42); g.scale(sc, sc); g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.shadowColor = `hsla(${hue},100%,60%,${ta})`; g.shadowBlur = 30; g.fillStyle = `hsla(${hue},100%,${e < .15 ? 95 : 72}%,${.9 * ta})`; g.fillText(txt, 0, 0);
+      g.shadowBlur = 0; g.lineWidth = 1.5; g.strokeStyle = `rgba(255,255,255,${.6 * ta})`; g.strokeText(txt, 0, 0); g.restore(); }
     const pa = clamp(e / .25, 0, 1) * (1 - clamp((e - 1.2) / .4, 0, 1)), gap = Math.min(26, W / 14), px0 = W / 2 - gap * 4.5, py = 74;   // the pips
     for (let i = 1; i <= 10; i++) {
       const x = px0 + (i - 1) * gap, done = i < L.n, now_ = i === L.n;
