@@ -2215,7 +2215,8 @@
   // are a further CAL_SLOW finer, easing to normal by CAL_V1 px/s.
   // FLOAT (Phill, Dec 11): no visible pads. Right half of the screen aims, left half moves the cannon; wherever a thumb lands is its centre,
   // and aim uses the calibrated curve around that spot. For recording where his thumbs go naturally.
-  const floatOn = () => (aimMode === 'float' || aimMode === 'raw' || aimMode === 'custom' || aimMode === 'custom2' || aimMode === 'orbs') && foldMode(), floatC = new Map();
+  const floatOn = () => (aimMode === 'float' || aimMode === 'raw' || aimMode === 'custom' || aimMode === 'custom2' || isOrbs() || aimMode === 'floatFit' || aimMode === 'reticle') && foldMode(), floatC = new Map();
+  function isOrbs() { return aimMode === 'orbs' || aimMode === 'orbsFit'; }
   // FLOATING BALLS (Phill, Dec 11): two balls the thumbs push around (no jump on touch; each ball moves with the thumb's motion).
   // Phill: the LEFT ball aims (slides on a horizontal track; calibrated no-pad speed curve). The RIGHT ball IS the cannon: the right thumb
   // pushes it anywhere on screen and the laser comes out of it. It has decorative pixel thrusters (they do nothing).
@@ -2256,6 +2257,25 @@
   const joyGain = (sl, x, y, v, c) => { if (aimMode === 'joyCal' || c) { const p = joyPad(), d = Math.hypot(x - (c ? c.x : p.cx), y - (c ? c.y : p.cy)) / p.R, k = clamp((d - CAL_R0) / (CAL_R1 - CAL_R0), 0, 1), f = 1 - k * k * (3 - 2 * k), sv = clamp(((v || 0) - CAL_V0) / (CAL_V1 - CAL_V0), 0, 1); return (CAL_LO + (JOY_HI - CAL_LO) * f) * (CAL_SLOW + (1 - CAL_SLOW) * sv); }
     const p = joyPad(), d = clamp(Math.hypot(x - p.cx, y - p.cy) / p.R, 0, 1), f = aimMode === 'joyFast' ? 1 - d : d; return JOY_LO + (JOY_HI - JOY_LO) * f; };
   const foldJoy = new Map();   // pointer id -> thumb spot, for drawing
+  // FIT (Dec 11, from all 6 of Phill's recordings): one speed rule shared by the "calibrated" modes. (1) Pointer ballistics: his thumb moves
+  // slowly most of the time (median 26-40 px/s) when fine-tuning, and makes 30-80 deg swings in 0.2-0.6 s otherwise, so slow motion is extra
+  // fine (FIT_LO) and fast motion is boosted (FIT_HI), like a laptop trackpad. (2) Overshoot catch: ~30-50% of his big swings overshot and
+  // came back, so for FIT_REV_MS after a fast stroke, moving back the other way runs at FIT_REV.
+  const FIT_LO = .45, FIT_V0 = 40, FIT_V1 = 150, FIT_V2 = 520, FIT_HI = 1.7, FIT_REV = .45, FIT_REV_MS = 320, fitS = new Map();
+  function fitK(id, d, ts) {   // d = signed thumb motion (px) along the control's axis this event
+    const st = fitS.get(id) || { t: ts, v: 0, dir: 0, peak: 0, peakT: -1e9 }, dt = Math.max(1, ts - st.t) / 1000, v = st.v * .6 + Math.abs(d) / dt * .4, dir = Math.sign(d);
+    let k = v < FIT_V0 ? FIT_LO : v < FIT_V1 ? FIT_LO + (1 - FIT_LO) * (v - FIT_V0) / (FIT_V1 - FIT_V0) : 1 + (FIT_HI - 1) * clamp((v - FIT_V1) / (FIT_V2 - FIT_V1), 0, 1);
+    if (dir && st.dir && dir !== st.dir && st.peak > FIT_V1 && ts - st.peakT < FIT_REV_MS) k *= FIT_REV;   // coming back from an overshoot
+    if (dir) { if (dir !== st.dir) { st.peak = 0; } st.dir = dir; } if (v > st.peak) { st.peak = v; st.peakT = ts; }
+    st.t = ts; st.v = v; fitS.set(id, st); return k;
+  }
+  // CROSSHAIR (Claude's concept, Dec 11): you don't steer an angle, you put a crosshair where you want the light to go. The right thumb moves
+  // it like a laptop cursor (XH_GAIN x the FIT ballistics), the barrel always points at it, and it stays put when the left thumb slides the
+  // cannon, so the laser keeps hitting the spot you chose. Put it on a wall to bank.
+  const XH_GAIN = 2.2, xh = { x: null, y: null };
+  const xhInit = () => { if (xh.x != null) return; const c = cannon(); xh.x = c.x + Math.cos(aimAng) * 320; xh.y = c.y + Math.sin(aimAng) * 320; };
+  const xhClamp = () => { const c = cannon(); xh.x = clamp(xh.x, 6, W - 6); xh.y = clamp(xh.y, 4, c.y - 30); };
+  const xhAim = () => { xhInit(); xhClamp(); const c = cannon(); setAimAng(Math.atan2(xh.y - c.y, xh.x - c.x)); };
   // THUMB RECORDER (Phill, Dec 11): with "Record my thumbs" on, touches, aim and hits are saved in chunks to this test page's database
   // (collection "thumbs") so Claude can calibrate the "Fast center slow edges" joystick. Off by default; nothing else is kept.
   const REC = { on: false, buf: [], n: 0, sess: Date.now().toString(36), next: 0, db: null, nextS: 0 };
@@ -2270,7 +2290,7 @@
     else { recDb(); try { const k = 'bhd.sf.rec'; const old = JSON.parse(localStorage.getItem(k) || '[]'); old.push(doc); localStorage.setItem(k, JSON.stringify(old.slice(-40))); } catch (e) {} }
   }
   function recCtl(x, y) {   // which control a touch landed on
-    if (!foldMode()) return 'slab'; if (floatOn()) return y < 56 ? 'other' : (x > W / 2) !== (aimMode === 'orbs') ? 'aim' : 'move'; const [mv, am] = foldSliders();
+    if (!foldMode()) return 'slab'; if (floatOn()) return y < 56 ? 'other' : (x > W / 2) !== isOrbs() ? 'aim' : 'move'; const [mv, am] = foldSliders();
     if (joyOn() ? inJoy(x, y) : x > am.x0 - 30 && x < am.x1 + 30 && Math.abs(y - am.y) < 34) return 'aim';
     if (x > mv.x0 - 30 && x < mv.x1 + 30 && Math.abs(y - mv.y) < 34) return 'move'; return 'other';
   }
@@ -2377,7 +2397,7 @@
   }
   cv.addEventListener('pointerdown', (e) => {
     if (!ctx || !foldMode() || (typeof B !== 'undefined' && B.on)) return;
-    if (floatOn()) { if (e.clientY < 56) return; const fs = foldSliders().find((q) => q.id === ((e.clientX > W / 2) !== (aimMode === 'orbs') ? 'aim' : 'move'));
+    if (floatOn()) { if (e.clientY < 56) return; const fs = foldSliders().find((q) => q.id === ((e.clientX > W / 2) !== isOrbs() ? 'aim' : 'move'));
       e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); foldHeld.set(e.pointerId, fs); floatC.set(e.pointerId, { x: e.clientX, y: e.clientY }); foldLastX.set(e.pointerId, e.clientX); if (aimMode === 'raw' && fs.id === 'aim') rawAim(e.clientX); return; }
     const sl = foldSliders().find((q) => q.id === 'aim' && joyOn() ? inJoy(e.clientX, e.clientY) : e.clientX > q.x0 - 30 && e.clientX < q.x1 + 30 && Math.abs(e.clientY - q.y) < 34); if (!sl) return;
     e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); foldHeld.set(e.pointerId, sl); if (sl.id === 'aim' && joyOn()) foldJoy.set(e.pointerId, { x: e.clientX, y: e.clientY }); else foldSet(sl, e.clientX);
@@ -2391,17 +2411,20 @@
     if (sl.id !== 'aim' && !floatOn()) { foldSet(sl, e.clientX); return; }
     const lx = foldLastX.has(e.pointerId) ? foldLastX.get(e.pointerId) : e.clientX; foldLastX.set(e.pointerId, e.clientX);
     if (floatOn()) { const dx = e.clientX - lx;
-      if (sl.id === 'move' && aimMode !== 'orbs') { railTarget = clamp(railTarget + dx / (sl.x1 - sl.x0) * (W - 2 * RAIL_PAD) / W, 0, 1); return; }
+      const fc = floatC.get(e.pointerId), ly = fc.ly ?? e.clientY, dy = e.clientY - ly; fc.ly = e.clientY;
+      if (aimMode === 'reticle' && sl.id === 'aim') { xhInit(); const k = XH_GAIN * fitK(e.pointerId, Math.hypot(dx, dy) * (dx + dy >= 0 ? 1 : -1), e.timeStamp); xh.x += dx * k; xh.y += dy * k; xhAim(); return; }
+      if (sl.id === 'move' && !isOrbs()) { railTarget = clamp(railTarget + dx / (sl.x1 - sl.x0) * (W - 2 * RAIL_PAD) / W * (aimMode === 'floatFit' || aimMode === 'reticle' ? Math.max(.8, fitK(e.pointerId, dx, e.timeStamp)) : 1), 0, 1); return; }
+      if ((aimMode === 'orbsFit' || aimMode === 'floatFit') && sl.id === 'aim') { setAimAng(AIM_MIN + clamp(foldVal(sl) + dx / (sl.x1 - sl.x0) * fitK(e.pointerId, dx, e.timeStamp), 0, 1) * (AIM_MAX - AIM_MIN)); return; }
       if (aimMode === 'raw') { rawAim(e.clientX); return; }
-      if (aimMode === 'orbs' && sl.id === 'move') { const fc = floatC.get(e.pointerId), ly = fc.ly ?? e.clientY; fc.ly = e.clientY; orbMInit(); const bx = orbMBox();
-        orbM.x = clamp(orbM.x + dx, bx.x0, bx.x1); orbM.y = clamp(orbM.y + e.clientY - ly, bx.y0, bx.y1);
+      if (isOrbs() && sl.id === 'move') { orbMInit(); const bx = orbMBox(), mk = aimMode === 'orbsFit' ? Math.max(.8, fitK(e.pointerId, Math.hypot(dx, dy) * (dx + dy >= 0 ? 1 : -1), e.timeStamp)) : 1;
+        orbM.x = clamp(orbM.x + dx * mk, bx.x0, bx.x1); orbM.y = clamp(orbM.y + dy * mk, bx.y0, bx.y1);
         railTarget = railX = clamp(orbM.x / W, 0, 1); return; }
       const jv = joyV.get(e.pointerId) || { t: e.timeStamp, v: 0 }, vdt = Math.max(1, e.timeStamp - jv.t) / 1000, vNow = jv.v * .6 + Math.abs(dx) / vdt * .4; joyV.set(e.pointerId, { t: e.timeStamp, v: vNow });
       setAimAng(AIM_MIN + clamp(foldVal(sl) + dx / (sl.x1 - sl.x0) * joyGain(sl, e.clientX, e.clientY, vNow, floatC.get(e.pointerId)) * (aimMode === 'custom' ? custFactor(e.clientX, e.clientY) : aimMode === 'custom2' ? custFactor2(e.clientX, e.clientY) : 1), 0, 1) * (AIM_MAX - AIM_MIN)); return; }
     if (joyOn()) foldJoy.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const jv = joyV.get(e.pointerId) || { t: e.timeStamp, v: 0 }, vdt = Math.max(1, e.timeStamp - jv.t) / 1000, vNow = jv.v * .6 + Math.abs(e.clientX - lx) / vdt * .4; joyV.set(e.pointerId, { t: e.timeStamp, v: vNow });
-    const u = clamp(foldVal(sl) + (e.clientX - lx) / (sl.x1 - sl.x0) * (joyOn() ? joyGain(sl, e.clientX, e.clientY, vNow) : fineK(sl, e.clientY)), 0, 1); setAimAng(AIM_MIN + u * (AIM_MAX - AIM_MIN)); }, true);
-  const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId); foldLastX.delete(e.pointerId); foldJoy.delete(e.pointerId); joyV.delete(e.pointerId); floatC.delete(e.pointerId);
+    const u = clamp(foldVal(sl) + (e.clientX - lx) / (sl.x1 - sl.x0) * (joyOn() ? joyGain(sl, e.clientX, e.clientY, vNow) : aimMode === 'scrubFit' ? fitK(e.pointerId, e.clientX - lx, e.timeStamp) : fineK(sl, e.clientY)), 0, 1); setAimAng(AIM_MIN + u * (AIM_MAX - AIM_MIN)); }, true);
+  const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId); foldLastX.delete(e.pointerId); foldJoy.delete(e.pointerId); joyV.delete(e.pointerId); floatC.delete(e.pointerId); fitS.delete(e.pointerId);
     if (sl.id === 'aim' && firing && firing.key) firing = null; try { localStorage.setItem('bhd.toy.aim', aimAng); localStorage.setItem('bhd.toy.rail', railTarget); } catch (err) {} };
   cv.addEventListener('pointerup', foldUp, true); cv.addEventListener('pointercancel', foldUp, true);
   function drawJoy(sl, on) {   // round see-through pad; rings brighter where the aim is fast
@@ -2445,8 +2468,13 @@
     g.restore();
   }
   function drawFoldSliders() {
-    if (foldMode() && aimMode === 'orbs') { orbMInit(); orbC = { x: orbM.x, y: orbM.y }; drawOrbs(); return; }
+    if (foldMode() && isOrbs()) { orbMInit(); orbC = { x: orbM.x, y: orbM.y }; drawOrbs(); return; }
     orbC = null;
+    if (foldMode() && aimMode === 'reticle') { xhAim(); const on = [...foldHeld.values()].some((q) => q.id === 'aim'); g.save();   // crosshair; barrel follows it as the cannon slides
+      g.strokeStyle = rgba('#FDE8B9', on ? .9 : .55); g.lineWidth = 1.6; g.beginPath(); g.arc(xh.x, xh.y, 11, 0, 7); g.stroke();
+      for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; g.beginPath(); g.moveTo(xh.x + Math.cos(a) * 6, xh.y + Math.sin(a) * 6); g.lineTo(xh.x + Math.cos(a) * 17, xh.y + Math.sin(a) * 17); g.stroke(); }
+      g.fillStyle = rgba('#FDE8B9', on ? .95 : .7); g.beginPath(); g.arc(xh.x, xh.y, 1.8, 0, 7); g.fill(); g.restore(); }
+    else xh.x = null;
     if (foldMode() && (aimMode === 'custom' || aimMode === 'custom2')) { const held = [...foldHeld.values()]; g.save();   // the two see-through blobs
       const v2 = aimMode === 'custom2', blobs = v2 ? [[{ x: W - CUST2_AIM.fr, y: H - CUST2_AIM.up, a: CUST2_AIM.a, b: CUST2_AIM.b, rot: CUST2_AIM.rot }, 'aim'], [{ x: CUST2_MOVE.fl, y: H - CUST2_MOVE.up, a: CUST2_MOVE.a, b: CUST2_MOVE.b, rot: CUST2_MOVE.rot }, 'move']]
         : [[{ x: CUST_AIM.cx * W, y: CUST_AIM.cy * H, a: CUST_AIM.a * W, b: CUST_AIM.b * H, rot: CUST_AIM.rot }, 'aim'], [{ x: CUST_MOVE.cx * W, y: CUST_MOVE.cy * H, a: CUST_MOVE.a * W, b: CUST_MOVE.b * H, rot: CUST_MOVE.rot }, 'move']];
