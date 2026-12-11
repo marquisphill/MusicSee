@@ -1103,7 +1103,9 @@
     }
     // the black hole drinks light: every HOLE_FEED s of light counts as one ball (its melody note plays).
     // Phill (Dec 7): much longer than shapes, since stray and background beams also feed it (was .35 s)
-    G.suckP = (G.suckP || []).filter((q) => { const hh = q.h; if (!G.stacks.includes(hh)) return false; const ddx = hh.x - q.x, ddy = hh.y - q.y, d = Math.hypot(ddx, ddy); q.v += dt * 520; const m = Math.min(d, q.v * dt); q.x += ddx / (d || 1) * m; q.y += ddy / (d || 1) * m; return d > 3 && t - q.t0 < 2; });
+    G.suckP = (G.suckP || []).filter((q) => { const hh = q.h; if (!G.stacks.includes(hh)) return false; const ddx = (q.tx ?? hh.x) - q.x, ddy = (q.ty ?? hh.y) - q.y, d = Math.hypot(ddx, ddy); q.v += dt * 520; const m = Math.min(d, q.v * dt); q.x += ddx / (d || 1) * m; q.y += ddy / (d || 1) * m; return d > 3 && t - q.t0 < 2; });
+    if (goal && !goal.bh && sp.bend && pullOn() && G.frameNo % 2 === 0) for (let j = 0; j < 2; j++) { const bp = sp.bend.pts, q = bp[Math.floor(Math.random() * bp.length * .7)], e = sp.entry;   // half the black hole's specks, one colour, into the opening
+      G.suckP.push({ x: q[0] + (Math.random() - .5) * 14, y: q[1] + (Math.random() - .5) * 14, v: 50 + Math.random() * 60, t0: t, h: goal, tx: e ? e.x : goal.x, ty: e ? e.y : goal.y, soft: true, c: SOLID_COL }); }
     if (goal && goal.bh && sp.bend) for (let j = 0; j < 4; j++) { const bp = sp.bend.pts, q = bp[Math.floor(Math.random() * bp.length * .6)];   // tiny glowing specks stream into the hole
       G.suckP.push({ x: q[0] + (Math.random() - .5) * 18, y: q[1] + (Math.random() - .5) * 18, v: 60 + Math.random() * 80, t0: t, h: goal, c: ['#FDC626', '#FFF4EA', '#F525C4', '#C792FF'][j] }); }
     // Phill (Dec 7, latest): back near the 1.2 s it was before "much much longer", a tad longer: HOLE_FEED 1.5 s per count
@@ -1212,7 +1214,7 @@
     return out;
   }
   function drawLaserFx(t) {
-    for (const q of G.suckP || []) glowDot(q.x, q.y, 1.6, q.c, .95);
+    for (const q of G.suckP || []) glowDot(q.x, q.y, q.soft ? 1.2 : 1.6, q.c, q.soft ? .5 : .95);
     for (const s of G.stacks) { if (!clearable(s)) continue;
       // burned holes: a glowing ring in the wall
       for (const [hx, hy] of s.holes) { const x = s.x + hx, y = s.y + hy, fl = Math.max(0, 1 - (t - (s.holeFlash || -9)) / .6);
@@ -2217,8 +2219,30 @@
     }
     return { pts, goal, touched };
   }
+  // PULL LOOK (Phill, Dec 11): in the pull joysticks the laser is ONE solid colour (no white core, no gold bend). When an opening pulls it in,
+  // light spews into the shape like the black hole's specks but half as many and subtler, and the beam's hidden core charges up: a hotter
+  // line inside the same colour that pulses brighter the closer the aim is to the opening's centre, with charge pulses running into it.
+  const SOLID_COL = '#F525C4';
+  function drawSolidSight(t, sp) {
+    const pts = sp.pts, bend = sp.bend, pull = sp.pull || 0, pulled = !!bend && !!sp.goal && !sp.goal.s.bh;
+    const path = (arr) => { g.beginPath(); arr.forEach(([x, y], q) => q ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
+    for (let i = pts.length - 2; i >= 0; i--) { const a = beamAlpha(i), main = i === 0, seg = [pts[i], pts[i + 1]];
+      g.strokeStyle = rgba(SOLID_COL, a * (main ? .55 : .35)); g.lineWidth = main ? 8 : i === 1 ? 5 : 3.5; path(seg);
+      g.strokeStyle = rgba(SOLID_COL, a * (main ? .95 : .7)); g.lineWidth = main ? 2.6 : i === 1 ? 1.6 : 1.1; path(seg); }
+    if (bend) { const a = beamAlpha(bend.k), main = bend.k === 0;
+      g.strokeStyle = rgba(SOLID_COL, Math.max(.3, a) * .55); g.lineWidth = main ? 8 : 5; path(bend.pts); g.strokeStyle = rgba(SOLID_COL, Math.max(.4, a) * .95); g.lineWidth = main ? 2.6 : 1.6; path(bend.pts); }
+    if (pulled) {   // the invisible core charges up along the whole pulled path
+      const full = [...pts.slice(0, bend.k + 2), ...bend.pts], q = .35 + .65 * pull, pulse = .6 + .4 * Math.sin(t * 9);
+      g.strokeStyle = 'hsla(318,100%,' + (70 + 15 * pull) + '%,' + (q * pulse * .55) + ')'; g.lineWidth = 1.2 + 1.2 * pull; path(full);
+      let L = 0; const segL = []; for (let i = 1; i < full.length; i++) { const l = Math.hypot(full[i][0] - full[i - 1][0], full[i][1] - full[i - 1][1]); segL.push(l); L += l; }
+      for (let k = 0; k < 3; k++) { let d = ((t * 260 + k * L / 3) % L), i = 0; while (i < segL.length - 1 && d > segL[i]) { d -= segL[i]; i++; }   // charge pulses running into the opening
+        const f = segL[i] ? d / segL[i] : 0, x = full[i][0] + (full[i + 1][0] - full[i][0]) * f, y = full[i][1] + (full[i + 1][1] - full[i][1]) * f;
+        glowDot(x, y, 1.6 + pull, SOLID_COL, .35 + .4 * q); } }
+  }
   function drawSight(t) {
     if (G.over) return; const { pts, goal } = sightPath(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+    const sp0 = G.on ? sightPath() : null, solid = !!sp0 && pullOn() && !(goal && goal.s.bh);
+    if (solid) { drawSolidSight(t, sp0); g.lineCap = 'butt'; g.globalCompositeOperation = 'source-over'; return; }
     for (let i = pts.length - 2; i >= 0; i--) {   // faint ones first so the main beam sits on top
       const a = beamAlpha(i), main = i === 0, [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
       g.strokeStyle = rgba(goal && goal.s.bh ? '#FDC626' : '#F525C4', a * (main ? .5 : .35)); g.lineWidth = main ? 9 : i === 1 ? 6 : 4; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
