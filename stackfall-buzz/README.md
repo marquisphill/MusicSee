@@ -11,4 +11,4 @@ One world that runs for the whole of Phill's track "Buzz Town" (G# minor, 175 BP
 - Light inside a shape plays the section's part: intro arp to the F# pedal, verse falling pairs, drop C#6 pedal riff, heavy 3-step arp, breakdown/bridge drop riff opening up, outro falling pairs fading.
 - Bass rolls 2 bars at each section start, then only while you keep light in shapes (1 bar of grace). Silent bars 32, 56, 88; risers into 17, 49, 73, 81.
 - A formation every 4 bars, sized by the section. 3 lives; a death clears the screen and the song plays on.
-- Test link: `?bar=N` starts the song at bar N.
+- Test link: `?bar=N` or `#barN` starts the song at bar N.

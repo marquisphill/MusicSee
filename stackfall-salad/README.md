@@ -9,4 +9,4 @@ It uses the shared song engine in `../stackfall-buzz/toy.js` (`window.SF_SONG = 
 - Sections (bars): intro 1, groove 9, groove 17, cascade 25, groove 33, bridge 49, breakdown 65, build 73, groove 81, climax 89, breakdown 105, final cascade 113.
 - Light in a shape plays: the intro's G-F-E♭ motif, the groove's bouncing octave stabs, a sparkling arpeggio falling 3 octaves a bar, a warm bridge arp, a rising build, and high climax 16ths.
 - Bass: sub on the chord root; it pulses on beats 1 and 3 in the breakdowns, and there's no bass in the intro. Risers into bars 9, 25, 81, 89 and 113.
-- Test link: `?bar=N` starts the song at bar N.
+- Test link: `?bar=N` or `#barN` starts the song at bar N.

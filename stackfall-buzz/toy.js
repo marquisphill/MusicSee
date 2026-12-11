@@ -527,7 +527,7 @@
   function buzzInit(t) {
     T.bpm = SONG.bpm; G.sweetNext = 1e9;   // no black holes in a song world
     SCALE = BZ_SCALE.slice(); GPROG = BZ_CH; MEL_Q = BZ_CH.map(() => BZ_LEAD.slice()); MEL_LEAD = BZ_CH.map(() => BZ_LEAD.map((m, i) => [i, m, 1]));
-    const start = clamp(Math.round(+new URLSearchParams(location.search).get('bar') || window.SF_START_BAR || 1), 1, BZ_BARS);   // test link: ?bar=N starts the song at bar N
+    const hb = /bar(\d+)/.exec(location.hash || ''), start = clamp(Math.round(+new URLSearchParams(location.search).get('bar') || (hb && +hb[1]) || window.SF_START_BAR || 1), 1, BZ_BARS);   // also #bar89 (the artifact viewer passes only a hash)   // test link: ?bar=N starts the song at bar N
     G.ct0 = t + .4 - (start - 1) * bzBar(); G.chord = -1; G.melNext = null; G.arpNext = null; G.melRoles = null;
     G.buzz = { phase: 'song', block: -1, sect: -1, endAt: 0, lastBar: 0 }; G.buzzD = .05; G.bzCut = 1200; G.bzLightAt = -9; G.bzBassUntil = 0; G.bzRiffNext = null; G.bzBassNext = null;
     G.lives = BZ_LIVES; buzzBassOff(t); G.spawnNext = 0; $('gChord').textContent = BZ_CH[bzChord(start)].name;
