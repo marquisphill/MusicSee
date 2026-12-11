@@ -484,7 +484,7 @@
     { name: 'Rainbow orb', scaleName: 'Whole tone', scale: [0, 2, 4, 6, 8, 10], prog: [[0, 'aug7'], [2, 'aug7'], [4, 'aug7'], [2, 'aug7']] },
     { name: 'Finale', scaleName: 'Phrygian dominant', scale: [0, 1, 4, 5, 7, 8, 10], prog: [[0, 'dom7'], [1, 'maj7'], [5, 'mM7'], [10, 'm7']] },
   ];
-  const WORLD_TITLE = ["First Light", "Bank Shot Alley", "Prism Garden", "Odd Angles", "Blue Hour", "Welding Hall", "Minor Moon", "Mirror Grid", "Rainbow Drift", "Event Horizon"];   // shown as the world fades in (Set A, pending Phill's pick)
+  const WORLD_TITLE = ["First Light", "Bank Shot Alley", "Prism Garden", "Odd Angles", "Blue Hour", "Welding Hall", "Minor Moon", "Mirror Grid", "Rainbow Drift", "Event Horizon"];   // shown as the world fades in (Phill chose Set A, Dec 11)
   const WORLD_HOME = (w) => (2 * (w - 1)) % 12;   // C D E F# G# Bb C D E F#
   let SCALE = [0, 2, 4, 5, 7, 9, 11];             // the scale in use, as pitch classes (C major until a world sets it)
   function worldProg(w) { const W0 = WORLDS[w - 1], home = WORLD_HOME(w);
