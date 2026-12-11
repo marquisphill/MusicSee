@@ -1436,7 +1436,9 @@
     // a little hold so a beam flickering on an edge doesn't restart the chord (that was the harsh stab)
     if (sp && sp.fan.length > 0 && G.stacks.includes(sp.prism && sp.prism.o)) G.prOnAt = t; if (sp && sp.blue && G.stacks.includes(sp.blue)) G.blueOnAt = t;
     const prOn = t - (G.prOnAt || -9) < .35, blueOn = t - (G.blueOnAt || -9) < .35;
-    pullPadStep(pullOn() && sp && sp.pull ? sp.pull : 0, t); if (pullOn() && sp && sp.pullAim != null && G.on && !G.paused) { const da = Math.atan2(Math.sin(sp.pullAim - aimAng), Math.cos(sp.pullAim - aimAng)); setAimAng(aimAng + da * Math.min(1, dt * PULL_AIM_RATE)); }   // Phill: the pull also nudges the barrel toward the opening prismPadStep(prOn, t); if (prPad) prPad.out.gain.setTargetAtTime(blueOn ? PR_GAIN * .4 : PR_GAIN, t, .3);   // the clear prism steps back while the blue one sings bluePadStep(blueOn, t);
+    pullPadStep(pullOn() && sp && sp.pull ? sp.pull : 0, t); if (pullOn() && sp && sp.pullAim != null && G.on && !G.paused) { const da = Math.atan2(Math.sin(sp.pullAim - aimAng), Math.cos(sp.pullAim - aimAng)); setAimAng(aimAng + da * Math.min(1, dt * PULL_AIM_RATE)); }   // Phill: the pull also nudges the barrel toward the opening
+    prismPadStep(prOn, t); if (prPad) prPad.out.gain.setTargetAtTime(blueOn ? PR_GAIN * .4 : PR_GAIN, t, .3);   // the clear prism steps back while the blue one sings
+    bluePadStep(blueOn, t);
   }
   // the prism's chord: big detuned saws, wide voicing of the current chord, lots of reverb; glides when the chord changes
   const hold = (prm, t) => { if (prm.cancelAndHoldAtTime) prm.cancelAndHoldAtTime(t); else { const v = prm.value; prm.cancelScheduledValues(t); prm.setValueAtTime(v, t); } };   // no jump when a chord lets go
@@ -1534,7 +1536,7 @@
           const sIn = Math.max(.5, -B - Math.sqrt(disc)), sOut = -B + Math.sqrt(disc); if (sOut <= .5) continue;
           for (let q = 0; q <= 8; q++) { const s2 = sIn + (sOut - sIn) * q / 8, ex = px + dx * s2, ey = py + dy * s2; if ((ex - mx) * nx + (ey - my) * ny < -2) continue;   // in front of the opening
             if (s2 / rs < best && (!pb || s2 < pb.s)) pb = { s: s2, o, mx, my, nx, ny, close: clamp(1 - Math.abs(ox * dy - oy * dx) / Rs, 0, 1) }; break; } }
-        let rp = null; if (repN < 6) for (const sg of segs) { const o = sg[6]; if (!o || o.barrier || o.bh) continue;
+        let rp = null; if (repN < 6) for (const sg of segs) { const o = sg[6]; if (!o || o.barrier || o.bh || o.prism) continue;   // diamonds never push light away
           for (const [ex, ey] of [[sg[0], sg[1]], [sg[2], sg[3]]]) { const s2 = (ex - px) * dx + (ey - py) * dy; if (s2 < 2 || s2 / rs >= best || (pb && s2 >= pb.s) || (rp && s2 >= rp.s)) continue;
             const perp = (ex - px) * dy - (ey - py) * dx; if (Math.abs(perp) < REP_W && !(repLast && repLast[0] === ex && repLast[1] === ey)) rp = { s: s2, ex, ey, perp }; } }
         if (rp) { const s0 = Math.max(1, rp.s - REP_W * 1.5); px += dx * s0; py += dy * s0; rec.pts.push([px, py]); repN++; repLast = [rp.ex, rp.ey];   // a smooth curve away from the corner (light only, never the barrel)
@@ -2239,21 +2241,24 @@
         const f = segL[i] ? d / segL[i] : 0, x = full[i][0] + (full[i + 1][0] - full[i][0]) * f, y = full[i][1] + (full[i + 1][1] - full[i][1]) * f;
         glowDot(x, y, 1.6 + pull, SOLID_COL, .35 + .4 * q); } }
   }
+  function drawFan() {   // the prism's rainbow (shared by both laser looks)
+    for (const f of (G.on && sightPath().fan) || []) {   // the prism's rainbow: fans out inside the crystal, then leaves in many directions
+      g.strokeStyle = rgba(f.col, .75); g.lineWidth = 1.5; g.beginPath(); g.moveTo(f.entry[0], f.entry[1]); g.lineTo(f.x1, f.y1); g.stroke();
+      g.strokeStyle = rgba(f.col, .3); g.lineWidth = f.blue ? 8 : 6; g.beginPath(); g.moveTo(f.x1, f.y1); g.lineTo(f.x2, f.y2); g.stroke();
+      if (f.blue) { g.strokeStyle = rgba('#FFFFFF', .5); g.lineWidth = .8; g.beginPath(); g.moveTo(f.x1, f.y1); g.lineTo(f.x2, f.y2); g.stroke(); }
+      g.strokeStyle = rgba(f.col, .85); g.lineWidth = 1.6; g.beginPath(); g.moveTo(f.x1, f.y1); g.lineTo(f.x2, f.y2); g.stroke(); }
+  }
   function drawSight(t) {
     if (G.over) return; const { pts, goal } = sightPath(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
     const sp0 = G.on ? sightPath() : null, solid = !!sp0 && pullOn() && !(goal && goal.s.bh);
-    if (solid) { drawSolidSight(t, sp0); g.lineCap = 'butt'; g.globalCompositeOperation = 'source-over'; return; }
+    if (solid) { drawSolidSight(t, sp0); drawFan(); g.lineCap = 'butt'; g.globalCompositeOperation = 'source-over'; return; }
     for (let i = pts.length - 2; i >= 0; i--) {   // faint ones first so the main beam sits on top
       const a = beamAlpha(i), main = i === 0, [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
       g.strokeStyle = rgba(goal && goal.s.bh ? '#FDC626' : '#F525C4', a * (main ? .5 : .35)); g.lineWidth = main ? 9 : i === 1 ? 6 : 4; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
       g.strokeStyle = rgba('#FFF4EA', a); g.lineWidth = main ? 2.4 : i === 1 ? 1.5 : 1; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
       if (i > 0 && i < 3) { g.fillStyle = rgba('#FDE8B9', a); g.beginPath(); g.arc(x1, y1, 3, 0, 7); g.fill(); }
     }
-    for (const f of (G.on && sightPath().fan) || []) {   // the prism's rainbow: fans out inside the crystal, then leaves in many directions
-      g.strokeStyle = rgba(f.col, .75); g.lineWidth = 1.5; g.beginPath(); g.moveTo(f.entry[0], f.entry[1]); g.lineTo(f.x1, f.y1); g.stroke();
-      g.strokeStyle = rgba(f.col, .3); g.lineWidth = f.blue ? 8 : 6; g.beginPath(); g.moveTo(f.x1, f.y1); g.lineTo(f.x2, f.y2); g.stroke();
-      if (f.blue) { g.strokeStyle = rgba('#FFFFFF', .5); g.lineWidth = .8; g.beginPath(); g.moveTo(f.x1, f.y1); g.lineTo(f.x2, f.y2); g.stroke(); }
-      g.strokeStyle = rgba(f.col, .85); g.lineWidth = 1.6; g.beginPath(); g.moveTo(f.x1, f.y1); g.lineTo(f.x2, f.y2); g.stroke(); }
+    drawFan();
     const bend = G.on && sightPath().bend;
     if (bend) { const a = beamAlpha(bend.k), main = bend.k === 0, line = () => { g.beginPath(); bend.pts.forEach(([x, y], q) => q ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
       g.strokeStyle = rgba('#FDC626', Math.max(.25, a) * .5); g.lineWidth = main ? 9 : 5; line(); g.strokeStyle = rgba('#FFF4EA', Math.max(.35, a)); g.lineWidth = main ? 2.2 : 1.3; line(); }
