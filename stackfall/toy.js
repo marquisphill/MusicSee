@@ -1564,7 +1564,7 @@
           for (let q = 0; q <= 10 && tB > tA; q++) { const d2 = tA + (tB - tA) * q / 10, sx = px + dx * d2, sy = py + dy * d2, an = Math.atan2(sy - hole.y, sx - hole.x);
             if (Math.abs(Math.atan2(Math.sin(an - hole.gapA), Math.cos(an - hole.gapA))) < hole.ga / 2 + .08) { if (d2 / rs < best) { best = d2 / rs; kind = 'suck'; } break; } } } }
       if (rec && LASER && pullOn()) {   // DUO 4 (Phill, Dec 11): openings pull the light in like the black hole's mouth; shape corners push it away a little
-        let pb = null; for (const dr of doors) { const o = dr[4]; if (!o.doorN) continue; if (sprawlOn() && (o.swE || 0) < SPRAWL_FULL) continue; /* Sprawl: light bends only into fully engulfed shapes (the red zone) */ const mx = (dr[0] + dr[2]) / 2, my = (dr[1] + dr[3]) / 2, nx = o.doorN[0], ny = o.doorN[1];
+        let pb = null; for (const dr of doors) { const o = dr[4]; if (!o.doorN) continue; const mx = (dr[0] + dr[2]) / 2, my = (dr[1] + dr[3]) / 2, nx = o.doorN[0], ny = o.doorN[1];
           if (dx * nx + dy * ny > .2) continue;   // only light heading into the opening
           const Rs = Math.hypot(dr[2] - dr[0], dr[3] - dr[1]) / 2 + PULL_EXTRA, ox = px - mx, oy = py - my, B = ox * dx + oy * dy, disc = B * B - (ox * ox + oy * oy - Rs * Rs); if (disc < 0) continue;
           const sIn = Math.max(.5, -B - Math.sqrt(disc)), sOut = -B + Math.sqrt(disc); if (sOut <= .5) continue;
@@ -2695,7 +2695,7 @@
     for (const s of [...G.stacks]) { const e = sprawlEng(s); s.swE = (s.swE || 0) + (e - (s.swE || 0)) * Math.min(1, dt * 6); if (e <= 0 || !G.stacks.includes(s)) continue;
       s.lightLeft -= dt * SPRAWL_RATE * e; s.lightAt = t; if (s.lightLeft <= 0) { s.lightLeft = 0; gClear(s, t); } }
   }
-  const sprawlRb = (s, e) => (s.R + SPRAWL_PAD) * (.6 + .4 * e);
+  const sprawlRb = (s, e) => s.R + 6 + (SPRAWL_PAD - 6) * e;   // always clear of the shape: the blocks form AROUND it, never over it
   function sprawlHoles(q, grow) {   // the empty space each engulfed shape pushes into the blocks: a bubble round the shape plus a soft neck up to where it came in
     const T = blockTop(); q.beginPath();
     for (const s of G.stacks) { const e = s.swE || 0; if (e < .02 || !clearable(s)) continue; const Rb = sprawlRb(s, e) + grow, top = T - 30, nk = Rb * .55 + grow, wob = Math.sin(performance.now() / 600 + (s.seed || 0)) * 4;
@@ -2741,7 +2741,7 @@
   function drawSprawl(t0, dt) {   // rims, nozzles and spark streams around engulfed shapes (drawn after the blocks)
     g.save(); g.globalCompositeOperation = 'lighter';
     for (const s of G.stacks) { const e = s.swE || 0; if (e < .02 || !clearable(s)) continue; const Rb = sprawlRb(s, e), hue = s.x < cannon().x ? 275 : 320;
-      drawField(s, e, t0);
+      if (s.d > 0) drawField(s, e, t0);   // Phill: the only overlay is in the red (pitch) zone, as usual
       const n = 3 + Math.round(2 * e), spin = t0 * .4 + (s.seed || 0);
       for (let k = 0; k < n; k++) { const a = spin + k * Math.PI * 2 / n, nx = s.x + Math.cos(a) * (Rb + 4), ny = s.y + Math.sin(a) * (Rb + 4); if (ny < blockTop() - 2) continue;   // only welders sitting in the block
         g.fillStyle = 'hsla(' + hue + ',100%,88%,' + (.8 * e) + ')'; g.beginPath(); g.arc(nx, ny, 2.6, 0, 7); g.fill();
