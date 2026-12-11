@@ -2206,8 +2206,11 @@
   { const se = $('gAimMode'); if (se) { se.value = aimMode; se.onchange = () => { aimMode = se.value; try { localStorage.setItem('bhd.sf.aimMode', aimMode); } catch (e) {} }; } }
   const JOY_LO = .2, JOY_HI = 1.5;   // gain vs. the plain slider at the slow and fast ends
   const joyOn = () => aimMode === 'joyFast' || aimMode === 'joyFine';
-  const joyPad = (sl) => ({ cx: (sl.x0 + sl.x1) / 2, cy: sl.y, R: Math.min(140, (sl.x1 - sl.x0) / 2) });
-  const joyGain = (sl, x, y) => { const p = joyPad(sl), d = clamp(Math.hypot(x - p.cx, y - p.cy) / p.R, 0, 1), f = aimMode === 'joyFast' ? 1 - d : d; return JOY_LO + (JOY_HI - JOY_LO) * f; };
+  // Phill (Dec 11, drawing): the pad fills the whole bottom-right corner: a quarter-ellipse from the corner (JOY_RX of the width, JOY_RY of the height).
+  const JOY_RX = .46, JOY_RY = .44;
+  const joyPad = () => { const rx = W * JOY_RX, ry = H * JOY_RY; return { rx, ry, cx: W - rx * .42, cy: H - ry * .42, R: Math.min(rx, ry) * .62 }; };
+  const inJoy = (x, y) => { const p = joyPad(); return x <= W && y <= H && ((W - x) / p.rx) ** 2 + ((H - y) / p.ry) ** 2 <= 1; };
+  const joyGain = (sl, x, y) => { const p = joyPad(), d = clamp(Math.hypot(x - p.cx, y - p.cy) / p.R, 0, 1), f = aimMode === 'joyFast' ? 1 - d : d; return JOY_LO + (JOY_HI - JOY_LO) * f; };
   const foldJoy = new Map();   // pointer id -> thumb spot, for drawing
   { const cb = $('gSliders'); if (cb) { cb.checked = sliderPref; cb.onchange = () => { sliderPref = cb.checked; try { localStorage.setItem('bhd.sf.sliders', sliderPref ? '1' : '0'); } catch (e) {} }; } }
   function foldSliders() {
@@ -2222,7 +2225,7 @@
   }
   cv.addEventListener('pointerdown', (e) => {
     if (!ctx || !foldMode() || (typeof B !== 'undefined' && B.on)) return;
-    const sl = foldSliders().find((q) => q.id === 'aim' && joyOn() ? Math.hypot(e.clientX - joyPad(q).cx, e.clientY - joyPad(q).cy) < joyPad(q).R + 30 : e.clientX > q.x0 - 30 && e.clientX < q.x1 + 30 && Math.abs(e.clientY - q.y) < 34); if (!sl) return;
+    const sl = foldSliders().find((q) => q.id === 'aim' && joyOn() ? inJoy(e.clientX, e.clientY) : e.clientX > q.x0 - 30 && e.clientX < q.x1 + 30 && Math.abs(e.clientY - q.y) < 34); if (!sl) return;
     e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); foldHeld.set(e.pointerId, sl); if (sl.id === 'aim' && joyOn()) foldJoy.set(e.pointerId, { x: e.clientX, y: e.clientY }); else foldSet(sl, e.clientX);
     if (sl.id === 'aim' && !G.on) firing = { key: true };   // in the toy, holding the aim handle fires (like holding the aim thumb)
   }, true);
@@ -2239,8 +2242,9 @@
     if (sl.id === 'aim' && firing && firing.key) firing = null; try { localStorage.setItem('bhd.toy.aim', aimAng); localStorage.setItem('bhd.toy.rail', railTarget); } catch (err) {} };
   cv.addEventListener('pointerup', foldUp, true); cv.addEventListener('pointercancel', foldUp, true);
   function drawJoy(sl, on) {   // round see-through pad; rings brighter where the aim is fast
-    const p = joyPad(sl), th = [...foldJoy.values()][0], kx = on && th ? th.x : p.cx, ky = on && th ? th.y : p.cy;
-    g.save();
+    const p = joyPad(), th = [...foldJoy.values()][0], kx = on && th ? th.x : p.cx, ky = on && th ? th.y : p.cy;
+    g.save(); g.beginPath(); g.ellipse(W, H, p.rx, p.ry, 0, Math.PI, Math.PI * 1.5); g.lineTo(W, H); g.closePath();
+    g.fillStyle = rgba('#FDE8B9', on ? .05 : .03); g.fill(); g.strokeStyle = rgba('#FDE8B9', on ? .35 : .2); g.lineWidth = 1.5; g.stroke(); g.clip();   // the corner zone
     for (let i = 3; i >= 1; i--) { const d = i / 3, fast = aimMode === 'joyFast' ? 1 - d + 1 / 3 : d;
       g.fillStyle = rgba('#FDE8B9', (on ? .05 : .03) + .06 * fast); g.beginPath(); g.arc(p.cx, p.cy, p.R * d, 0, 7); g.fill();
       g.strokeStyle = rgba('#FDE8B9', on ? .4 : .22); g.lineWidth = 1.2; g.stroke(); }
