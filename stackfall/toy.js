@@ -971,6 +971,21 @@
     if (!T.muted) { if (b.banked) voiceDest = bankVerb(); gPlay(s, n.m - gBend(s), t + .005); voiceDest = null; }   // Phill: bank-shot balls ring with reverb
     b.note = n.i; b.hitAt = t; s.fx.push({ at: t, i: n.i, o: n.o, len: .12 });
   }
+  // Phill (Dec 11): light from a BOUNCED beam plays a quiet pad note instead of the main arpeggio sound (the main beam keeps the arpeggio).
+  // Same note order as the arpeggio, but a soft sine/triangle pad: slow attack (SOFT_ATK), short sustain, gentle release, a little reverb,
+  // quieter the more bounces out it is.
+  const SOFT_ATK = .14, SOFT_HOLD = .1, SOFT_REL = .4, SOFT_GAIN = .032;
+  function gSoftHit(s, t, k) {
+    if (t - (s.lastHit || 0) < HIT_GAP) return; s.lastHit = t;
+    const seq = sequence(s, s.notes.map((_, i) => i)), n = s.dir === 'random' ? seq[Math.floor(Math.random() * seq.length)] : seq[s.i % seq.length]; s.i++;
+    s.fx.push({ at: t, i: n.i, o: n.o, len: .12, soft: true });
+    if (T.muted || !ctx) return; const when = t + .005, m = n.m - gBend(s), pk = SOFT_GAIN * (.45 + .55 * Math.pow(.6, Math.max(0, k - 1)));
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); lp.type = 'lowpass'; lp.frequency.value = 1100; lp.Q.value = .4;
+    lp.connect(out); out.connect(master); wet.gain.value = .45; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
+    out.gain.setValueAtTime(0, when); out.gain.linearRampToValueAtTime(pk, when + SOFT_ATK); out.gain.setValueAtTime(pk, when + SOFT_ATK + SOFT_HOLD); out.gain.exponentialRampToValueAtTime(.0001, when + SOFT_ATK + SOFT_HOLD + SOFT_REL);
+    const end = when + SOFT_ATK + SOFT_HOLD + SOFT_REL + .05;
+    for (const [type, det, g0] of [['sine', -6, .7], ['triangle', 6, .35]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; o.connect(og); og.connect(lp); o.start(when); o.stop(end); }
+  }
   let bankVerbIn = null;
   function bankVerb() {   // the player's own sound, sent into a 2.2 s reverb
     if (bankVerbIn && bankVerbIn.context === ctx) return bankVerbIn;
@@ -1105,7 +1120,7 @@
     // light inside a shape: its timer runs down and it plays its chord notes on the 8th notes
     if (clearable(goal) && sp.entry) {
       goal.lightAt = t; goal.entry = { x: sp.entry.x - goal.x, y: sp.entry.y - goal.y, dx: sp.entry.dx, dy: sp.entry.dy }; goal.lightLeft -= dt * P * bounceW(sp.goalK) * (sprawlOn() ? 1 - SPRAWL_SLOW * (goal.swE || 0) : 1);   // Sprawl: harder to clear while it's being engulfed
-      if (t >= (goal.noteAt || 0)) { goal.noteAt = t + 30 / T.bpm; gHit(goal, { banked: false }, t); goal.flash = t; }
+      if (t >= (goal.noteAt || 0)) { goal.noteAt = t + 30 / T.bpm; (sp.goalK > 0 ? gSoftHit(goal, t, sp.goalK) : gHit(goal, { banked: false }, t)); goal.flash = t; }
       if (goal.lightLeft <= 0) { goal.lightLeft = 0; gClear(goal, t); }
     }
     if (sprawlOn()) sprawlStep(dt * P, t);
