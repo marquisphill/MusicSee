@@ -799,7 +799,7 @@
   function campStep(t) {   // which level you're on, level events, and the end of a world
     const alive = new Set(G.stacks.filter((s) => clearable(s)).map((s) => s.lvl));
     let cur = Math.min(10, G.lvlNext); for (let n = 1; n < G.lvlNext; n++) if (alive.has(n) || (n === 10 && !G.bossWon)) { cur = n; break; }
-    if (cur !== G.lvlNow) { G.lvlNow = cur; if (!G.sweet) G.fast = false; gHud(); }
+    if (cur !== G.lvlNow) { if (cur > G.lvlNow) lvlUpShow(t, cur); G.lvlNow = cur; if (!G.sweet) G.fast = false; gHud(); }
     if ((cur === 9 || cur === 10) && G.bandLvl !== G.world * 100 + cur && !G.lvlBreak) { if (bandShow(t, 'level')) G.bandLvl = G.world * 100 + cur; }   // Phill: the hard spike and the boss always get the colour blast band
     if (G.bossWon && !G.worldDone) {   // world cleared: everything left blasts away, a short break, then the next world
       G.worldDone = true; G.band = null;
@@ -848,6 +848,34 @@
     if (!T.muted && ctx) blastSound(t);
     for (const s of [...G.stacks]) { if (!clearable(s) || s.y + s.R * .4 < top) continue; for (let q = 0; q < 3; q++) burst(s.x, s.y, `hsl(${Math.random() * 360},95%,62%)`, t, 14); gClear(s, t); }
     G.band.gone = t; G.band.blastAt = t; G.bandNext = t + BAND_GAP; G.sightCache = null;
+  }
+  // LEVEL UP (test, Phill Dec 11): a light wave sweeps up from the cannon, a row of 10 level pips shows under the top bar with the new one popping, and the HUD counter pulses. No text.
+  const LVLUP_SEC = 1.6;
+  function lvlUpShow(t, n) {
+    G.lvlUp = { t0: t, n }; const el = $('gLvl');
+    if (el) { el.classList.remove('lvlpop'); void el.offsetWidth; el.classList.add('lvlpop'); }
+  }
+  function drawLvlUp(t) {
+    const L = G.lvlUp; if (!L) return; const e = t - L.t0; if (e > LVLUP_SEC) { G.lvlUp = null; return; }
+    const hue = (G.world * 36 + 180) % 360, ease = (x) => 1 - Math.pow(1 - clamp(x, 0, 1), 3);
+    g.save(); g.globalCompositeOperation = 'lighter';
+    const p = ease(e / .9), y0 = H - stripH(), y = y0 - p * y0, wa = (1 - clamp((e - .6) / .4, 0, 1));   // the wave
+    if (wa > 0) {
+      const grd = g.createLinearGradient(0, y - 6, 0, y + 70);
+      grd.addColorStop(0, `hsla(${hue},100%,75%,${.55 * wa})`); grd.addColorStop(.12, `hsla(${hue + 30},100%,60%,${.25 * wa})`); grd.addColorStop(1, `hsla(${hue + 60},100%,50%,0)`);
+      g.fillStyle = grd; g.fillRect(0, y - 6, W, 76);
+      g.strokeStyle = `hsla(${hue},100%,85%,${.9 * wa})`; g.lineWidth = 2; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
+    }
+    const pa = clamp(e / .25, 0, 1) * (1 - clamp((e - 1.2) / .4, 0, 1)), gap = Math.min(26, W / 14), px0 = W / 2 - gap * 4.5, py = 74;   // the pips
+    for (let i = 1; i <= 10; i++) {
+      const x = px0 + (i - 1) * gap, done = i < L.n, now_ = i === L.n;
+      let r = i === 10 ? 6 : 4, a = pa * (done ? .85 : .3);
+      if (now_) { const k = ease((e - .35) / .35); r = (i === 10 ? 6 : 4) * (1 + 1.4 * (1 - k)) ; a = pa * (e > .35 ? 1 : .3);
+        if (e > .35 && e < 1.2) { const rk = (e - .35) / .85; g.strokeStyle = `hsla(${hue},100%,75%,${(1 - rk) * pa})`; g.lineWidth = 2; g.beginPath(); g.arc(x, py, 6 + rk * 26, 0, 7); g.stroke(); } }
+      g.fillStyle = done || (now_ && e > .35) ? `hsla(${hue + i * 8},100%,70%,${a})` : `rgba(255,255,255,${a})`;
+      g.beginPath(); g.arc(x, py, r, 0, 7); g.fill();
+    }
+    g.restore();
   }
   function drawBand(t) {
     const b = G.band; if (!b) return; const top = bandY(t), bot = H, a = b.gone ? Math.max(0, 1 - (t - b.gone) / .5) : 1, k = b.charge;
@@ -2192,7 +2220,7 @@
     g.strokeStyle = rgba('#AC4FFB', moving ? .55 : .25); g.lineWidth = 1; g.setLineDash([2, 8]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
     g.fillStyle = rgba('#FDE8B9', moving ? .5 : .28); g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('◀ slide to move ▶', 12, y + 8);
     if (firing && !firing.key) { g.strokeStyle = rgba('#FDE8B9', .45); g.lineWidth = 1.5; g.beginPath(); g.arc(firing.x, firing.y, 18, 0, 7); g.stroke(); }
-    drawShield(t); drawSight(t); drawHitAngle(); drawBandAngle(); drawFoldSliders();
+    drawShield(t); drawSight(t); drawHitAngle(); drawBandAngle(); if (G.camp) drawLvlUp(t); drawFoldSliders();
   }
   function drawCannon(t) {
     drawStrip(t);
