@@ -2217,8 +2217,15 @@
     e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); foldHeld.set(e.pointerId, sl); foldSet(sl, e.clientX);
     if (sl.id === 'aim' && !G.on) firing = { key: true };   // in the toy, holding the aim handle fires (like holding the aim thumb)
   }, true);
-  cv.addEventListener('pointermove', (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldSet(sl, e.clientX); }, true);
-  const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId);
+  // FINE AIM (Phill, Dec 11): after the first touch the aim slider moves by thumb travel, and the higher the thumb is above the slider,
+  // the finer each px is (full speed within FINE_NEAR px, down to 1/FINE_MAX at FINE_FAR px above), like video scrubbing. The move slider is unchanged.
+  const FINE_NEAR = 30, FINE_FAR = 220, FINE_MAX = 5, foldLastX = new Map();
+  const fineK = (sl, y) => { const up = clamp((sl.y - y - FINE_NEAR) / (FINE_FAR - FINE_NEAR), 0, 1); return 1 / (1 + (FINE_MAX - 1) * up); };
+  cv.addEventListener('pointermove', (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation();
+    if (sl.id !== 'aim') { foldSet(sl, e.clientX); return; }
+    const lx = foldLastX.has(e.pointerId) ? foldLastX.get(e.pointerId) : e.clientX; foldLastX.set(e.pointerId, e.clientX); G.fineK = fineK(sl, e.clientY);
+    const u = clamp(foldVal(sl) + (e.clientX - lx) / (sl.x1 - sl.x0) * G.fineK, 0, 1); setAimAng(AIM_MIN + u * (AIM_MAX - AIM_MIN)); }, true);
+  const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId); foldLastX.delete(e.pointerId); G.fineK = 1;
     if (sl.id === 'aim' && firing && firing.key) firing = null; try { localStorage.setItem('bhd.toy.aim', aimAng); localStorage.setItem('bhd.toy.rail', railTarget); } catch (err) {} };
   cv.addEventListener('pointerup', foldUp, true); cv.addEventListener('pointercancel', foldUp, true);
   function drawFoldSliders() {
@@ -2405,5 +2412,5 @@
     $('gExit').textContent = '✕ Build';
   }
   $('bPlay').onclick = () => bPlay();
-  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece, sweetEnd, setLevel, levelBreak, FORM2, clusterRing, colorBlast, makeBarrier, gClear, setWorld, campDeath, bandShow, campPieces, worldProg, worldMelody, clearable };
+  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, aimAng: () => aimAng, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece, sweetEnd, setLevel, levelBreak, FORM2, clusterRing, colorBlast, makeBarrier, gClear, setWorld, campDeath, bandShow, campPieces, worldProg, worldMelody, clearable };
 })();
