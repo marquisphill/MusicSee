@@ -2207,12 +2207,18 @@
   let aimMode = 'scrub'; try { aimMode = localStorage.getItem('bhd.sf.aimMode') || 'scrub'; } catch (e) {}
   { const se = $('gAimMode'); if (se) { se.value = aimMode; se.onchange = () => { aimMode = se.value; try { localStorage.setItem('bhd.sf.aimMode', aimMode); } catch (e) {} }; } }
   const JOY_LO = .2, JOY_HI = 1.5;   // gain vs. the plain slider at the slow and fast ends
-  const joyOn = () => aimMode === 'joyFast' || aimMode === 'joyFine';
+  const joyOn = () => aimMode === 'joyFast' || aimMode === 'joyFine' || aimMode === 'joyCal';
+  // CALIBRATED (Dec 11, from Phill's recording: 6 min, worlds 1-3): his aim thumb rests right on the pad centre and stays within ~0.4 of the
+  // pad radius (never reaches the slow edge), and most moves are slow micro-corrections (median 26 px/s). So 'joyCal' keeps the fast core
+  // (JOY_HI) only within CAL_R0 of the radius and is fully fine (CAL_LO) by CAL_R1, inside his real reach; slow thumb moves (< CAL_V0 px/s)
+  // are a further CAL_SLOW finer, easing to normal by CAL_V1 px/s.
+  const CAL_R0 = .12, CAL_R1 = .45, CAL_LO = .25, CAL_V0 = 40, CAL_V1 = 150, CAL_SLOW = .5, joyV = new Map();
   // Phill (Dec 11, drawing): the pad fills the whole bottom-right corner: a quarter-ellipse from the corner (JOY_RX of the width, JOY_RY of the height).
   const JOY_RX = .46, JOY_RY = .44;
   const joyPad = () => { const rx = W * JOY_RX, ry = H * JOY_RY; return { rx, ry, cx: W - rx * .42, cy: H - ry * .42, R: Math.min(rx, ry) * .62 }; };
   const inJoy = (x, y) => { const p = joyPad(); return x <= W && y <= H && ((W - x) / p.rx) ** 2 + ((H - y) / p.ry) ** 2 <= 1; };
-  const joyGain = (sl, x, y) => { const p = joyPad(), d = clamp(Math.hypot(x - p.cx, y - p.cy) / p.R, 0, 1), f = aimMode === 'joyFast' ? 1 - d : d; return JOY_LO + (JOY_HI - JOY_LO) * f; };
+  const joyGain = (sl, x, y, v) => { if (aimMode === 'joyCal') { const p = joyPad(), d = Math.hypot(x - p.cx, y - p.cy) / p.R, k = clamp((d - CAL_R0) / (CAL_R1 - CAL_R0), 0, 1), f = 1 - k * k * (3 - 2 * k), sv = clamp(((v || 0) - CAL_V0) / (CAL_V1 - CAL_V0), 0, 1); return (CAL_LO + (JOY_HI - CAL_LO) * f) * (CAL_SLOW + (1 - CAL_SLOW) * sv); }
+    const p = joyPad(), d = clamp(Math.hypot(x - p.cx, y - p.cy) / p.R, 0, 1), f = aimMode === 'joyFast' ? 1 - d : d; return JOY_LO + (JOY_HI - JOY_LO) * f; };
   const foldJoy = new Map();   // pointer id -> thumb spot, for drawing
   // THUMB RECORDER (Phill, Dec 11): with "Record my thumbs" on, touches, aim and hits are saved in chunks to this test page's database
   // (collection "thumbs") so Claude can calibrate the "Fast center slow edges" joystick. Off by default; nothing else is kept.
@@ -2327,15 +2333,16 @@
     if (sl.id !== 'aim') { foldSet(sl, e.clientX); return; }
     const lx = foldLastX.has(e.pointerId) ? foldLastX.get(e.pointerId) : e.clientX; foldLastX.set(e.pointerId, e.clientX);
     if (joyOn()) foldJoy.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    const u = clamp(foldVal(sl) + (e.clientX - lx) / (sl.x1 - sl.x0) * (joyOn() ? joyGain(sl, e.clientX, e.clientY) : fineK(sl, e.clientY)), 0, 1); setAimAng(AIM_MIN + u * (AIM_MAX - AIM_MIN)); }, true);
-  const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId); foldLastX.delete(e.pointerId); foldJoy.delete(e.pointerId);
+    const jv = joyV.get(e.pointerId) || { t: e.timeStamp, v: 0 }, vdt = Math.max(1, e.timeStamp - jv.t) / 1000, vNow = jv.v * .6 + Math.abs(e.clientX - lx) / vdt * .4; joyV.set(e.pointerId, { t: e.timeStamp, v: vNow });
+    const u = clamp(foldVal(sl) + (e.clientX - lx) / (sl.x1 - sl.x0) * (joyOn() ? joyGain(sl, e.clientX, e.clientY, vNow) : fineK(sl, e.clientY)), 0, 1); setAimAng(AIM_MIN + u * (AIM_MAX - AIM_MIN)); }, true);
+  const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId); foldLastX.delete(e.pointerId); foldJoy.delete(e.pointerId); joyV.delete(e.pointerId);
     if (sl.id === 'aim' && firing && firing.key) firing = null; try { localStorage.setItem('bhd.toy.aim', aimAng); localStorage.setItem('bhd.toy.rail', railTarget); } catch (err) {} };
   cv.addEventListener('pointerup', foldUp, true); cv.addEventListener('pointercancel', foldUp, true);
   function drawJoy(sl, on) {   // round see-through pad; rings brighter where the aim is fast
     const p = joyPad(), th = [...foldJoy.values()][0], kx = on && th ? th.x : p.cx, ky = on && th ? th.y : p.cy;
     g.save(); g.beginPath(); g.ellipse(W, H, p.rx, p.ry, 0, Math.PI, Math.PI * 1.5); g.lineTo(W, H); g.closePath();
     g.fillStyle = rgba('#FDE8B9', on ? .05 : .03); g.fill(); g.strokeStyle = rgba('#FDE8B9', on ? .35 : .2); g.lineWidth = 1.5; g.stroke(); g.clip();   // the corner zone
-    for (let i = 3; i >= 1; i--) { const d = i / 3, fast = aimMode === 'joyFast' ? 1 - d + 1 / 3 : d;
+    for (let i = 3; i >= 1; i--) { const d = i / 3, fast = aimMode !== 'joyFine' ? 1 - d + 1 / 3 : d;
       g.fillStyle = rgba('#FDE8B9', (on ? .05 : .03) + .06 * fast); g.beginPath(); g.arc(p.cx, p.cy, p.R * d, 0, 7); g.fill();
       g.strokeStyle = rgba('#FDE8B9', on ? .4 : .22); g.lineWidth = 1.2; g.stroke(); }
     g.fillStyle = rgba('#2a0f48', on ? .55 : .35); g.strokeStyle = rgba('#FDE8B9', on ? .95 : .6); g.lineWidth = 2;
