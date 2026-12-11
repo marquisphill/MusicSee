@@ -414,7 +414,7 @@
   // LASER VERSION (Phill, Dec 7: test page blackhole/laser.html sets window.STACK_LASER). No cannon balls: the laser itself clears
   // shapes. Light that gets in (through the opening, or a hole it burned) bounces around inside and runs the shape's clear timer.
   // Hitting a wall burns a hole if the laser stays in one spot (BURN_SPAN px) for BURN_SEC. The rainbow orb doubles laser power.
-  const HOLE_FEED = 1.5, LASER = !!window.STACK_LASER, BURN_SEC = 1.5, BURN_SPAN = 40, HOLE_W = 20, LIGHT_K = .5;   // LIGHT_K: seconds of light per ball the shape would need
+  const HOLE_FEED = 1.5, LASER = !!window.STACK_LASER, BURN_SEC = 1.5, BURN_SPAN = 40, HOLE_W = 20, LIGHT_K = .25;   // LIGHT_K: seconds of light per ball the shape would need
   const G = { on: false, over: false, stacks: [], cleared: 0, landed: 0, t0: 0, best: 0, spawnNext: 0, score: 0, boostUntil: 0, boostRate: 0, sweet: null, sweetNext: 0, groupsDone: 0 };
   try { G.best = +(localStorage.getItem(LASER ? 'bhd.toy.bestL' : 'bhd.toy.best2') || 0); } catch (e) {}   // best SCORE (bhd.toy.best was best stacks, before scoring)
   // Sustain (Phill): how long each ball sound rings. At the bottom every new hit on a shape cuts the last one off, so fast hits never
@@ -580,7 +580,7 @@
   }
   // PRISM (Phill): a crystal. Balls bounce off it, but laser light goes in, fans out like a rainbow and leaves in many directions.
   // A shape held in that rainbow light for PRISM_SEC seconds clears. While the light fans out, a big reverb saw chord plays.
-  const BLUE_CLEAR_X = 2, PRISM_R = 30, PRISM_SEC = 3, PRISM_RAYS = 7, PRISM_FAN = 1.9;
+  const BLUE_CLEAR_X = 2, PRISM_R = 30, PRISM_SEC = 1.5, PRISM_RAYS = 7, PRISM_FAN = 1.9;
   // BLUE DIAMOND (Phill, Dec 6): only light coming OUT of a clear prism makes it refract (the cannon's own beam just bounces off).
   // It splits that light into even more beams (BLUE_RAYS), and while it fans, a richer chord plays: extended voicings
   // (9ths, 13ths, #11 on F) with bright harmonics and a slow shimmer.
@@ -636,7 +636,8 @@
     if (REG[kind]) { [shape, n] = REG[kind]; geo = rotGeo(makeShape(n, R, null), faceAng(face)); } else { shape = kind; geo = oddGeo(kind, R, face); n = geo.v.length; }
     const ds = geo.doorSeg, Rb = Math.max(...geo.v.map(([a, b]) => Math.hypot(a, b)));
     Object.assign(st, { gx: true, x, y, R: Rb, shape, n, verts: geo.v, segs: geo.segs, doorSeg: ds, doorN: geo.doorN, dc: [(ds[0][0] + ds[1][0]) / 2, (ds[0][1] + ds[1][1]) / 2], need, got: 0, role, wind: geo.wind, lp: geo.lp });
-    st.lightT = st.lightLeft = Math.max(1.5, need * LIGHT_K); st.holes = [];   // laser version: seconds of light to clear
+    st.lightT = st.lightLeft = Math.max(.75, need * LIGHT_K);   // Phill (Dec 10): half the light it used to take (LIGHT_K .5 -> .25, floor 1.5 -> .75 s)
+    st.holes = [];   // laser version: seconds of light to clear
     gSetChord(st); gCount++; st.next = 0; return st;
   }
   // ---------- FORMATIONS (the "levels": the cascade is built from these patterns) ----------
