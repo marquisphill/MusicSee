@@ -818,9 +818,8 @@
   }
   // ---------- COLOUR BLAST BAND (Phill, Dec 10) ----------
   // A band of shifting colour rises from the bottom edge into the lower third, behind the shapes: always on level 9 and the boss, and
-  // whenever a shape gets close to the bottom (the same danger check as the shield). Light that has already bounced once and passes
-  // through the band charges it (aim at the shape in trouble and its bounce comes back down through the band). Full = colour blast:
-  // only the shapes inside the band clear.
+  // whenever a shape gets close to the bottom (the same danger check as the shield). Light that leaves a bounce at about 45 degrees
+  // and passes through the band charges it (Phill's pick: a skill shot like the grid). Full = colour blast: only the shapes inside clear.
   const BAND_TOP = .62, BAND_RISE = 1.1, BAND_CHARGE = 1.5, BAND_GAP = 12;
   const bandTop = () => H * BAND_TOP;
   function dangerNow() { const live = G.stacks.filter((s) => !s.solid && !s.bh), low = Math.max(0, ...live.map((s) => s.y + s.R));
@@ -835,7 +834,10 @@
     if (dangerNow()) b.calm = t;
     if ((b.why === 'danger' && t - b.calm > 4) || (b.why === 'level' && G.lvlNow < 9 && t - b.calm > 4)) { b.gone = t; return; }   // the trouble passed: it sinks away
     const top = bandY(t), sp = LASER && t - b.t0 > BAND_RISE * .6 ? sightPath() : null, P = (sp && sp.pts) || [];
-    let lit = false; for (let i = 1; i < Math.min(P.length - 1, 8) && !lit; i++) if (Math.max(P[i][1], P[i + 1][1]) > top + 4) lit = true;   // bounced light in the band
+    // Phill (Dec 10): a skill shot like the grid. Only light that LEAVES a bounce (wall, ceiling, shape or line) at about 45 degrees
+    // (within MIRROR_TOL, the grid's 5 degrees) and passes through the band charges it. The straight beam from the cannon never counts.
+    let lit = false; for (let i = 1; i < Math.min(P.length - 1, 12) && !lit; i++) { const A = P[i], B = P[i + 1];
+      if (Math.max(A[1], B[1]) <= top + 4) continue; const a = Math.atan2(Math.abs(B[1] - A[1]), Math.abs(B[0] - A[0])); if (Math.abs(a - Math.PI / 4) <= MIRROR_TOL) lit = true; }
     b.lit = lit; b.charge = clamp(b.charge + (lit ? dt / BAND_CHARGE : -dt * .35), 0, 1);
     if (b.charge >= 1) bandBlast(t, top);
   }
