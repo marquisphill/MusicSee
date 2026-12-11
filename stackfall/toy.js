@@ -2275,7 +2275,7 @@
   // "thumbsum" (where the aim thumb sits on the pad, how far it reaches, stroke sizes and speeds, overshoots, time to light a shape, clears/deaths).
   function thumbSummarize(docs) {
     const ev = []; let W0 = 0, H0 = 0, mode = '', fold = false; docs.sort((a, b) => a.n - b.n);
-    for (const d of docs) { W0 = d.W; H0 = d.H; mode = d.mode; fold = d.fold; try { for (const e of JSON.parse(d.ev)) ev.push(e); } catch (e) {} }
+    for (const d of docs) { W0 = d.W; H0 = d.H; mode = d.mode; fold = d.fold; try { for (const e of JSON.parse(d.ev)) { e.W = d.W; e.H = d.H; ev.push(e); } } catch (e) {} }
     if (!ev.length) return null; ev.sort((a, b) => a[1] - b[1]);
     const rx = W0 * JOY_RX, ry = H0 * JOY_RY, pcx = W0 - rx * .42, pcy = H0 - ry * .42, R = Math.min(rx, ry) * .62, D = 180 / Math.PI;
     const q = (a, f) => { if (!a.length) return null; const b = [...a].sort((x, y) => x - y); return +b[Math.min(b.length - 1, Math.floor(f * b.length))].toFixed(3); };
@@ -2319,18 +2319,28 @@
         for (const e of P) { while (si < S.length - 1 && S[si + 1][1] <= e[1]) si++; if (S[si] && S[si][4]) lit[Math.min(GS - 1, Math.floor(e[5] * GS))][Math.min(GS - 1, Math.floor(e[4] * GS))]++; }
         lit = lit.map((row, i) => row.map((v, j) => hm[i][j] >= 15 ? r2(v / hm[i][j]) : null)); }
       scr[ctl] = { n: P.length, downs: dn.length, litShare: lit, x: [q(X, .1), q(X, .5), q(X, .9)], y: [q(Y, .1), q(Y, .5), q(Y, .9)], heat: hm, downPts: dn.slice(0, 60) }; }
+    // CORNER-ANCHORED (Phill, Dec 11): the screen size can change mid-run (full screen on/off) while his hands stay put, so thumbs are
+    // also measured in px from the bottom corners: aim from the bottom-RIGHT, move from the bottom-LEFT. 30 px cells, 14 across x 10 up.
+    const corner = {}, CS = 30, CX = 14, CY = 10; let si2 = 0;
+    for (const ctl of ['aim', 'move']) { const P = ev.filter((e) => e[0] === 'p' && e[3] === ctl); if (!P.length) continue;
+      const hm = Array.from({ length: CY }, () => Array(CX).fill(0)), lt = Array.from({ length: CY }, () => Array(CX).fill(0)), dxs = [], dys = [], sizes = {}; si2 = 0;
+      for (const e of P) { const fx = ctl === 'aim' ? e.W - e[4] * e.W : e[4] * e.W, fy = e.H - e[5] * e.H; dxs.push(fx); dys.push(fy); sizes[e.W + 'x' + e.H] = (sizes[e.W + 'x' + e.H] || 0) + 1;
+        const r = Math.floor(fy / CS), c = Math.floor(fx / CS); if (r < 0 || r >= CY || c < 0 || c >= CX) continue; hm[r][c]++;
+        while (si2 < S.length - 1 && S[si2 + 1][1] <= e[1]) si2++; if (S[si2] && S[si2][4]) lt[r][c]++; }
+      corner[ctl] = { sizes, fromSide: [q(dxs, .1), q(dxs, .5), q(dxs, .9)], fromBottom: [q(dys, .1), q(dys, .5), q(dys, .9)], cell: CS, heat: hm,
+        litShare: ctl === 'aim' ? lt.map((row, i) => row.map((v, j) => hm[i][j] >= 15 ? r2(v / hm[i][j]) : null)) : null }; }
     // per touch: how far the thumb travels from where it landed (screen px), for float mode
     const reach = []; { const st = {}; let id = 0; for (const e of aimP) { if (e[2] === 'd') st.c = [e[4] * W0, e[5] * H0]; else if (st.c) reach.push(Math.hypot(e[4] * W0 - st.c[0], e[5] * H0 - st.c[1])); } }
     return { sess: docs[0].sess, chunks: docs.length, W: W0, H: H0, mode, fold, secs: r2(ev[ev.length - 1][1] - ev[0][1]), pad: { cx: r2(pcx / W0), cy: r2(pcy / H0), R: Math.round(R) },
       aim: { events: aimP.length, downs: aimP.filter((e) => e[2] === 'd').length, uMed: q(us, .5), vMed: q(vs, .5), uP10: q(us, .1), uP90: q(us, .9), vP10: q(vs, .1), vP90: q(vs, .9), dMed: q(ds, .5), dP90: q(ds, .9), dMax: q(ds, 1), dHist, heat, downs, bands: bandOut },
       strokes: { n: strokes.length, sizeH, overshoots: over, overRatioMed: q(overRatio, .5), timeToLitMed: q(ttl, .5), timeToLitP90: q(ttl, .9), endLitShare: strokes.length ? r2(litEnd / strokes.length) : null, big: bigFollow.slice(0, 60) },
-      lit: { share: S.length ? r2(litN / S.length) : null }, screen: scr, reachFromDown: { med: q(reach, .5), p90: q(reach, .9), max: q(reach, 1) }, v: 3, move: { events: moveP.length, xMed: q(mx, .5), xP10: q(mx, .1), xP90: q(mx, .9) }, outcomes: outcomes.slice(0, 200) };
+      lit: { share: S.length ? r2(litN / S.length) : null }, screen: scr, reachFromDown: { med: q(reach, .5), p90: q(reach, .9), max: q(reach, 1) }, corner, v: 4, move: { events: moveP.length, xMed: q(mx, .5), xP10: q(mx, .1), xP90: q(mx, .9) }, outcomes: outcomes.slice(0, 200) };
   }
   async function thumbSumAll() {   // summarise any recorded session that has no summary yet (runs when the page opens and when recording stops)
     if (!REC.db) return; try {
       const snap = await REC.db.collection('thumbs').get(), by = {}; for (const d of snap.docs) { const x = d.data(); (by[x.sess] = by[x.sess] || []).push(x); }
       const done = await REC.db.collection('thumbsum').get(), have = new Set(done.docs.map((d) => d.data().sess + ':' + d.data().chunks + ':' + (d.data().v || 1)));
-      for (const sess in by) { if (sess === REC.sess && REC.on) continue; if (have.has(sess + ':' + by[sess].length + ':3')) continue; const sm = thumbSummarize(by[sess]); if (sm) await REC.db.collection('thumbsum').doc(sess).set({ sess, chunks: sm.chunks, v: 3, at: Date.now(), sum: JSON.stringify(sm) }); }
+      for (const sess in by) { if (sess === REC.sess && REC.on) continue; if (have.has(sess + ':' + by[sess].length + ':4')) continue; const sm = thumbSummarize(by[sess]); if (sm) await REC.db.collection('thumbsum').doc(sess).set({ sess, chunks: sm.chunks, v: 4, at: Date.now(), sum: JSON.stringify(sm) }); }
     } catch (e) {}
   }
   const thumbBoot = (k) => { if (window.claude && window.claude.use) window.claude.use('db').then((d) => { if (d) { REC.db = d; thumbSumAll(); } }).catch(() => {}); else if (k < 5) setTimeout(() => thumbBoot(k + 1), 1500); };
