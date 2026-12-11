@@ -381,7 +381,10 @@
   $('gSoundBtn').onclick = () => gSoundOpen(true);
   $('gSoundDone').onclick = () => gSoundOpen(false);
   $('gsound').onclick = (e) => { if (e.target.id === 'gsound') gSoundOpen(false); };
-  $('goRetry').onclick = () => G.custom ? bPlay() : gStart();
+  $('goRetry').onclick = () => G.custom ? bPlay() : G.won ? campEndless() : gStart();
+  if ($('goAgain')) $('goAgain').onclick = () => gStart();
+  function campEndless() {   // after the win: the old endless cascade carries on (Phill)
+    G.won = false; G.over = false; G.camp = false; $('gameover').hidden = true; setLevel(1, now()); G.sweetNext = now() + 10; G.spawnNext = 0; gHud(); }
   $('goToy').onclick = (e) => { e.preventDefault(); const c = G.custom; gExit(); if (c) bOpen(true); };
   $('presetBtn').onclick = () => { select(null); showPresets($('presets').hidden); };
   $('presetClose').onclick = () => showPresets(false);
@@ -423,7 +426,7 @@
   const SHAPES = [['triangle', 3], ['square', 4], ['pentagon', 5], ['hexagon', 6], ['circle', 22]];
   const G_DOOR = 40, G_HOLD = 2.5, CANNON_R = 26;
   // DIFFICULTY (Phill: start easy and satisfying, get harder). 0 at the start, 1 after ~6 minutes (clears push it a little too).
-  const gDiff = () => G.on ? clamp((now() - G.t0) / 360 + G.cleared / 150, 0, 1) : 0;
+  const gDiff = () => G.on ? (G.camp ? campDiff() : clamp((now() - G.t0) / 360 + G.cleared / 150, 0, 1)) : 0;
   const gFall = () => 17 * (1 + 1.2 * gDiff());                          // px per second
   // Fire rate (Phill): a steady default; every 5 cleared stacks (Phill, Dec 6) = 10 s boost; clearing a sweet spot = 10 s of an even faster boost
   const G_RATE = 1.5, G_BOOST = 6, G_SWEET_BOOST = 10, BOOST_SEC = 10;
@@ -462,6 +465,38 @@
   // harmony-a-third-below and diamond voicing stays in key.
   const GPROG_L2 = [{ name: 'Am7', root: 9, iv: [0, 3, 7, 10] }, { name: 'Fmaj7', root: 5, iv: [0, 4, 7, 11] }, { name: 'Dm7', root: 2, iv: [0, 3, 7, 10] }, { name: 'Em7', root: 4, iv: [0, 3, 7, 10] }];
   let GPROG = GPROG_L1;
+  // ---------- THE 100-LEVEL GAME (Phill, Dec 10): 10 worlds x 10 levels ----------
+  // Each world has its own scale (Phill picked the list) and its home note rises a whole step every world (C D E F# G# Bb, then round
+  // again). Each world's 4-chord progression stays inside its scale. q = chord shape (semitones above the chord root), r = chord root
+  // above the world's home note. These replace the old level 1 / level 2 progressions while the 100-level game is on.
+  const Q = { maj7: [0, 4, 7, 11], m7: [0, 3, 7, 10], dom7: [0, 4, 7, 10], six: [0, 4, 7, 9], sus47: [0, 5, 7, 10], six2: [0, 2, 7, 9], aug7: [0, 4, 8, 10], mM7: [0, 3, 7, 11] };
+  const QNAME = { maj7: 'maj7', m7: 'm7', dom7: '7', six: '6', sus47: '7sus4', six2: '6sus2', aug7: '7♯5', mM7: 'm(maj7)' };
+  const PCN = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+  const WORLDS = [
+    { name: 'Open doors', scaleName: 'Ionian', scale: [0, 2, 4, 5, 7, 9, 11], prog: [[0, 'maj7'], [9, 'm7'], [5, 'maj7'], [7, 'six']] },
+    { name: 'Banks', scaleName: 'Mixolydian', scale: [0, 2, 4, 5, 7, 9, 10], prog: [[0, 'dom7'], [10, 'maj7'], [5, 'maj7'], [7, 'm7']] },
+    { name: 'Clear diamonds', scaleName: 'Lydian', scale: [0, 2, 4, 6, 7, 9, 11], prog: [[0, 'maj7'], [2, 'dom7'], [7, 'maj7'], [11, 'm7']] },
+    { name: 'Odd shapes', scaleName: 'Dorian', scale: [0, 2, 3, 5, 7, 9, 10], prog: [[0, 'm7'], [5, 'dom7'], [3, 'maj7'], [10, 'maj7']] },
+    { name: 'Blue diamonds', scaleName: 'Major pentatonic', scale: [0, 2, 4, 7, 9], prog: [[0, 'six'], [9, 'm7'], [2, 'sus47'], [7, 'six2']] },
+    { name: 'Burns', scaleName: 'Phrygian', scale: [0, 1, 3, 5, 7, 8, 10], prog: [[0, 'm7'], [1, 'maj7'], [8, 'maj7'], [10, 'm7']] },
+    { name: 'Minor key', scaleName: 'Aeolian', scale: [0, 2, 3, 5, 7, 8, 10], prog: [[0, 'm7'], [8, 'maj7'], [5, 'm7'], [7, 'm7']] },
+    { name: 'Lines and grid', scaleName: 'Harmonic minor', scale: [0, 2, 3, 5, 7, 8, 11], prog: [[0, 'mM7'], [5, 'm7'], [8, 'maj7'], [7, 'dom7']] },
+    { name: 'Rainbow orb', scaleName: 'Whole tone', scale: [0, 2, 4, 6, 8, 10], prog: [[0, 'aug7'], [2, 'aug7'], [4, 'aug7'], [2, 'aug7']] },
+    { name: 'Finale', scaleName: 'Phrygian dominant', scale: [0, 1, 4, 5, 7, 8, 10], prog: [[0, 'dom7'], [1, 'maj7'], [5, 'mM7'], [10, 'm7']] },
+  ];
+  const WORLD_HOME = (w) => (2 * (w - 1)) % 12;   // C D E F# G# Bb C D E F#
+  let SCALE = [0, 2, 4, 5, 7, 9, 11];             // the scale in use, as pitch classes (C major until a world sets it)
+  function worldProg(w) { const W0 = WORLDS[w - 1], home = WORLD_HOME(w);
+    return W0.prog.map(([r, q]) => { const root = (home + r) % 12; return { name: PCN[root] + QNAME[q], root, iv: Q[q] }; }); }
+  // the lead line for each chord: 8 quarter notes walking the chord's own tones, with a passing note from the scale. Same contours
+  // as the hand-written level 1 lines, so the diamond melody keeps its feel in every key.
+  function worldMelody(prog) {
+    const shapes = [[1, 2, 3, 2, 2.5, 2, 1, 0], [0, 1, 2, 2.5, 2, 1, 0, 1], [1, 2, 3, 2.5, 2, 1, 0.5, 1], [0, 2, 3, 2, 1, 0, -0.5, 0]];
+    const up = (m) => { for (let k = 1; k < 12; k++) if (SCALE.includes((m + k) % 12)) return m + k; return m + 1; };
+    const dn = (m) => { for (let k = 1; k < 12; k++) if (SCALE.includes(((m - k) % 12 + 12) % 12)) return m - k; return m - 1; };
+    return prog.map((ch, ci) => { let lo = 71 + ((ch.root - 71) % 12 + 12) % 12; if (lo > 76) lo -= 12; const ct = [...ch.iv, 12].map((iv) => lo + iv);
+      return shapes[ci % 4].map((x) => x === Math.floor(x) ? ct[x] : x < 0 ? dn(ct[0]) : up(ct[Math.floor(x)])); });
+  }
   const GROLES = [{ name: 'low', base: 48, pick: [0, 2] }, { name: 'mid', base: 60, pick: [0, 1, 2, 3] }, { name: 'high', base: 72, pick: [0, 1, 2, 3] }];
   const gChordDur = () => 8 * 60 / T.bpm;
   const holeUp = () => !!(G.sweet && G.sweet.hole && !G.sweet.hole.cleared && G.stacks.includes(G.sweet.hole));
@@ -652,19 +687,22 @@
   const NEED_X = 1;   // ball counts multiplier (Phill asked for +30% before the counting bug was found; set to 1.3 to bring it back)
   function gFormation(baseY) {
     if (CHECKER) return barrierRow(baseY);   // Phill (Dec 8): the checker test is ONLY barriers, coming down in rows, one kind after another
-    const L2 = G.level === 2, FS = L2 ? FORM2 : FORM, d = gDiff(), pool = (L2 ? FORM_TABLE2 : FORM_TABLE).filter(([n, a, b]) => d >= a && d <= b && n !== G.lastForm);
+    const L2 = G.camp ? G.world >= 7 : G.level === 2, FS = L2 ? FORM2 : FORM, d = gDiff(), pool = (L2 ? FORM_TABLE2 : FORM_TABLE).filter(([n, a, b]) => d >= a && d <= b && n !== G.lastForm);
     let pick = null; if (G.formNo < 3) pick = (L2 ? ['houseRow', 'arrowGarden', 'kitePair'] : ['wallBanks', 'prismGarden', 'staircase'])[G.formNo];   // the opening run: one bank, a prism, a staircase
     if (G.forceForm) pick = G.forceForm;
     if (!pick) { let tot = pool.reduce((a, r) => a + r[3], 0), r = Math.random() * tot; for (const row of pool) { r -= row[3]; if (r <= 0) { pick = row[0]; break; } } pick = pick || pool[0][0]; }
     G.lastForm = pick; G.formNo++;
+    const campOn = G.camp && G.spawning;   // the 100-level game builds each level from its world and stage instead
     const mirror = Math.random() < .5, flip = { left: 'right', right: 'left' }, Rf = Math.min(46, W * .115);
-    const pcs = FS[pick](d), top = Math.min(...pcs.map((q) => q.y)), base = baseY != null ? baseY : -Rf - 20;
+    const pcs = campOn ? campPieces(G.world, G.spawning) : FS[pick](d), top = Math.min(...pcs.map((q) => q.y)), base = baseY != null ? baseY : -Rf - 20;
     for (const q of pcs) {
       const x = clamp((mirror ? 1 - q.x : q.x) * W, Rf + EDGE_GAP, W - Rf - EDGE_GAP), f = mirror ? (typeof q.f === 'number' ? Math.PI - q.f : flip[q.f] || q.f) : q.f;
       // Phill: early shapes cleared before they were even fully in view, so the first minutes need a few more balls (+3, fading out by d = .4)
       // Phill (Dec 7): shapes were clearing too fast. The real cause was a bug (one ball counted many times); NEED_X is the extra on top
       const need = Math.round(((q.need || Math.max(2, Math.round(2 + d * 7 + (Math.random() - .5) * 2))) + Math.round(3 * Math.max(0, 1 - d / .4))) * NEED_X);
       const py = base + q.y; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - py) < o.R + Rf + 12)) continue;   // never on top of something already there
+      if (q.k === 'line') { G.stacks.push(makeBarrier(x, py, BARRIER_KINDS[(G.barNo = (G.barNo || 0) + 1) % BARRIER_KINDS.length], Math.PI / 2 + (Math.random() - .5) * 1.2, Rf * .72)); continue; }   // Lines and grid world on
+      if (q.k === 'orb') { if (!G.orb) G.orb = { x, y: py, t0: now() - 1 }; continue; }   // Rainbow orb world on: it cascades in with the level
       let st = gPiece(x, py, q.k, f || 'down', need, Rf);
       if (!st.solid && !st.prism && !st.bumper && st.doorSeg) {   // make sure the opening can be hit; otherwise turn it until it can
         const solids = G.stacks.filter((o) => o.solid || o.bumper || o.prism); let best = canHit(st, solids), bestSt = st; const orig = best;
@@ -676,19 +714,20 @@
       }
       G.stacks.push(st); if (baseY != null && py > 0 && G.cleared > 0) burst(x, py, st.col || '#FDE8B9', now(), 10);   // shapes filling a gap pop in with a sparkle
     }
-    if (LASER && Math.random() < .55 && G.stacks.filter((o) => o.prism && !o.blue).length < 3) {   // Phill (laser version): more diamonds
+    if (LASER && !campOn && Math.random() < .55 && G.stacks.filter((o) => o.prism && !o.blue).length < 3) {   // Phill (laser version): more diamonds
       for (let tr = 0; tr < 8; tr++) { const x = W * (.15 + Math.random() * .7), y = base + top * Math.random() - 30; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - y) < o.R + 60)) continue; G.stacks.push(makePrism(x, y)); break; } }
-    if (LASER && L2 && G.stacks.filter((o) => o.barrier).length < 2 && Math.random() < .6) {   // Phill (Dec 8): level 2 brings the grid-making line barriers (up to 2), cycling flat / upright
+    if (LASER && L2 && !campOn && G.stacks.filter((o) => o.barrier).length < 2 && Math.random() < .6) {   // Phill (Dec 8): level 2 brings the grid-making line barriers (up to 2), cycling flat / upright
       for (let tr = 0; tr < 10; tr++) { const x = W * (.18 + Math.random() * .64), y = base + top - 40 - tr * 30, R = Rf * .72; if (G.stacks.some((o) => Math.hypot(o.x - x, o.y - y) < o.R + R * 2 + 10)) continue;   // just above the formation
         G.stacks.push(makeBarrier(x, y, BARRIER_KINDS[(G.barNo = (G.barNo || 0) + 1) % BARRIER_KINDS.length], Math.PI / 2 + (Math.random() - .5) * 1.2, R)); break; } }
-    { const prs = G.stacks.filter((o) => o.prism && !o.blue), pr = prs[Math.floor(Math.random() * prs.length)], nb = G.stacks.filter((o) => o.blue).length;
+    // Phill (Dec 10): nothing pops in. A blue diamond only joins a clear one that is still above the screen, so they fall in together
+    if (!campOn) { const prs = G.stacks.filter((o) => o.prism && !o.blue && o.y + o.R < 0), pr = prs[Math.floor(Math.random() * prs.length)], nb = G.stacks.filter((o) => o.blue).length;
       if (pr && nb < (LASER ? 2 : 1) && Math.random() < (LASER ? .85 : .45)) placeBlue(pr); }   // often a blue diamond joins a clear one (laser version: more often, up to 2)
     return base + top - Rf;   // the formation's top edge
   }
   // LEVELS (Phill, Dec 8): after L2_HOLES black holes, a quick break with no new shapes, then level 2: new shapes, minor key.
   const L2_HOLES = 3, L2_BREAK = 5;
   function setLevel(n, t) {
-    G.level = n; GPROG = n === 2 ? GPROG_L2 : GPROG_L1; MEL_Q = n === 2 ? MEL_Q2 : MEL_Q1; MEL_LEAD = melLead(MEL_Q);
+    G.level = n; SCALE = [0, 2, 4, 5, 7, 9, 11]; GPROG = n === 2 ? GPROG_L2 : GPROG_L1; MEL_Q = n === 2 ? MEL_Q2 : MEL_Q1; MEL_LEAD = melLead(MEL_Q);
     G.formNo = 0; G.lastForm = null; G.ct0 = t; G.chord = -1; G.melNext = null; G.arpNext = null;
   }
   function levelBreak(t) {
@@ -696,8 +735,125 @@
     G.stacks = G.stacks.filter((s) => s.group || s.y + s.R > 0);   // the queue still hidden above the screen goes, so a real gap shows
   }
   function levelStep(t) {
-    if (G.lvlBreak && t >= G.lvlBreak) { G.lvlBreak = 0; setLevel(2, t); }
+    if (G.lvlBreak && t >= G.lvlBreak) { G.lvlBreak = 0;
+      if (!G.camp) setLevel(2, t);
+      else if (G.worldDone) { G.worldDone = false; if (G.world >= 10) { campWin(t); return false; } setWorld(G.world + 1, t); } }
     return !G.lvlBreak;   // false during the break: the director waits
+  }
+  // ======================================================================
+  // THE 100-LEVEL GAME (Phill, Dec 10; plan: https://claude.ai/artifact/XMjYwVUJi3YviBEnU9W2Z3)
+  // 10 worlds x 10 levels. A level = one formation in the continuous cascade; its number ticks on once all of its shapes are cleared.
+  // Inside every world: 1 intro (breather), 2-4 learn, 5 twist, 6 breather, 7-8 test, 9 the hard spike, 10 the black hole boss.
+  // Each world brings in one piece the game already has. 3 lives per world; the 3rd death sends you back to level 1 of that world.
+  // Beat world 10's boss = the win screen, then you can keep playing the old endless cascade. ?world=N starts at world N (testing).
+  // ======================================================================
+  const CAMP_LIVES = 3, WORLD_BREAK = 4, DEATH_BREAK = 2;
+  const RAMP = [.2, .8, 1.3, 1.8, 2.2, .9, 2.2, 2.6, 3.0, 3.4];   // the plan's difficulty curve inside every world (levels 1-10)
+  const campDiff = () => clamp(((G.world - 1) * .6 + RAMP[(G.spawning || G.lvlNow || 1) - 1]) / 8.8, 0, 1);
+  const W_KINDS = [['tri', 'sq', 'pent', 'hex', 'circ'], [], [], ['L', 'T', 'U', 'chev', 'para'], [], [], ['house', 'arrow', 'zed', 'bow', 'kite', 'trap', 'oct'], [], [], []];
+  const LAYOUTS = {
+    3: [[[.2, 0], [.5, -90], [.8, 0]], [[.2, 0], [.5, -95], [.8, -190]], [[.5, 0], [.22, -120], [.78, -120]]],
+    4: [[[.25, 0], [.75, -95], [.25, -190], [.75, -285]], [[.5, 0], [.2, -110], [.8, -110], [.5, -220]], [[.2, 0], [.8, 0], [.35, -150], [.65, -150]]],
+    5: [[[.2, 0], [.8, 0], [.5, -100], [.2, -200], [.8, -200]], [[.5, 0], [.18, -80], [.82, -80], [.33, -210], [.67, -210]]],
+    6: [[[.2, 0], [.5, -50], [.8, 0], [.2, -170], [.5, -220], [.8, -170]], [[.2, 0], [.8, 0], [.5, -90], [.2, -190], [.8, -190], [.5, -280]]],
+  };
+  const campStage = (l) => l === 1 || l === 6 ? 'breather' : l === 10 ? 'boss' : l === 9 ? 'spike' : l === 5 ? 'twist' : l >= 7 ? 'test' : 'learn';
+  function campPieces(w, l) {   // one level's formation: pieces {x, y, k, f, need?} like the FORM patterns
+    const stage = campStage(l), easy = stage === 'breather' || stage === 'boss';
+    const n = easy ? 3 : stage === 'learn' ? (l >= 3 ? 4 : 3) : stage === 'twist' ? 4 : stage === 'test' ? 5 : 6;
+    let kinds = []; for (let k = 0; k < w; k++) kinds = kinds.concat(W_KINDS[k]);
+    const fresh = W_KINDS[w - 1].length ? W_KINDS[w - 1] : null, prev = w > 1 && W_KINDS[w - 2].length ? W_KINDS[w - 2] : null;
+    const faces = w === 1 ? ['down'] : w === 2 ? (l === 1 ? ['left', 'right'] : ['left', 'right', 'up', 'down'])
+      : easy ? ['down', 'left', 'right'] : ['down', 'left', 'right', 'up', Math.PI * .75, Math.PI * .25];
+    const pcs = RND(LAYOUTS[n]).map(([x, y]) => {
+      const k = fresh && (l === 1 || Math.random() < .6) ? RND(fresh) : stage === 'twist' && prev && Math.random() < .5 ? RND(prev) : RND(kinds);
+      let f = RND(faces); if (w === 6 && !easy && Math.random() < .5) f = 'up';   // Burns: openings facing away, so burning through a wall is the quick way in
+      return { x, y, k, f, need: easy ? 2 + Math.round(w * .3) : undefined }; });
+    const below = (pc, h) => { for (const q of pcs) q.y -= h; pcs.push(Object.assign({ y: 0 }, pc)); };   // a piece under the formation
+    const odds = (from, intro, later) => w < from ? 0 : w === from ? (l === 1 ? 1 : intro) : later;
+    if (Math.random() < odds(2, .45, .25) && !easy) below({ x: RND([.3, .7]), k: 'bump4' }, 130);
+    let pr = null; if (Math.random() < odds(3, .7, .35) || (w >= 5 && l === 1 && w === 5)) { pr = { x: RND([.35, .5, .65]), k: 'prism' }; below(pr, 150); }
+    if (pr && Math.random() < odds(5, .75, .3)) pcs.push({ x: pr.x + (pr.x < .5 ? .3 : -.3), y: -25, k: 'blue' });   // the blue diamond falls in WITH its clear one
+    if (Math.random() < odds(8, .7, .4) && (!easy || (w === 8 && l === 1))) pcs.push({ x: .25 + Math.random() * .5, y: Math.min(...pcs.map((q) => q.y)) - 120, k: 'line' });
+    if (w >= 9 && !easy && Math.random() < (w === 9 ? .5 : .3)) pcs.push({ x: .15 + Math.random() * .7, y: Math.min(...pcs.map((q) => q.y)) - 70, k: 'orb' });
+    return pcs;
+  }
+  function setWorld(w, t) {
+    G.world = w; G.lives = CAMP_LIVES; G.lvlNext = 1; G.lvlNow = 1; G.bossOn = false; G.bossWon = false; G.worldDone = false; G.band = null; G.fast = false;
+    SCALE = WORLDS[w - 1].scale.map((i) => (i + WORLD_HOME(w)) % 12); GPROG = worldProg(w); MEL_Q = worldMelody(GPROG); MEL_LEAD = melLead(MEL_Q);
+    G.formNo = 0; G.lastForm = null; G.ct0 = t; G.chord = -1; G.melNext = null; G.arpNext = null; G.melRoles = null; if ($('gChord')) $('gChord').textContent = GPROG[0].name;
+    G.worldT0 = t; gHud();
+  }
+  function campDirector(t) {   // the next level's formation once the last one has come in; level 10 also brings the black hole boss
+    if (G.lvlNext > 10) return;
+    const live = G.stacks.filter((o) => !o.solid && !o.bh).length, cap = (G.sparse ? 10 : 7) + Math.round(campDiff() * 3), highest = Math.min(Infinity, ...G.stacks.map((o) => o.y - o.R));
+    if (live >= cap || highest <= (G.sparse ? -420 : -40) || t <= G.spawnNext) return;
+    const n = G.lvlNext, Rf = Math.min(46, W * .115); G.spawning = n;
+    gFormation(Math.min(-Rf - 20, highest - 70 - Rf));
+    G.spawning = 0; for (const s of G.stacks) if (s.lvl == null) s.lvl = n;
+    if (n === 10) { G.bossOn = true; G.sweetNext = t; }
+    G.lvlNext++; G.spawnNext = t + .5;
+  }
+  function campStep(t) {   // which level you're on, level events, and the end of a world
+    const alive = new Set(G.stacks.filter((s) => clearable(s)).map((s) => s.lvl));
+    let cur = Math.min(10, G.lvlNext); for (let n = 1; n < G.lvlNext; n++) if (alive.has(n) || (n === 10 && !G.bossWon)) { cur = n; break; }
+    if (cur !== G.lvlNow) { G.lvlNow = cur; if (!G.sweet) G.fast = false; gHud(); }
+    if ((cur === 9 || cur === 10) && G.bandLvl !== G.world * 100 + cur && !G.lvlBreak) { if (bandShow(t, 'level')) G.bandLvl = G.world * 100 + cur; }   // Phill: the hard spike and the boss always get the colour blast band
+    if (G.bossWon && !G.worldDone) {   // world cleared: everything left blasts away, a short break, then the next world
+      G.worldDone = true; G.band = null;
+      for (const s of [...G.stacks]) { if (s.y + s.R < 0) { G.stacks = G.stacks.filter((x) => x !== s); continue; } if (clearable(s)) gClear(s, t); else { burst(s.x, s.y, s.col || '#BFF3FF', t, 12); G.stacks = G.stacks.filter((x) => x !== s); } }
+      G.lvlBreak = t + WORLD_BREAK; gHud();
+    }
+  }
+  function campDeath(t) {   // a shape reached the bottom: lose a life and try the level again; the 3rd one restarts the world
+    G.lives--; G.deaths = (G.deaths || 0) + 1; const c = cannon(); burst(c.x, c.y, '#F525C4', t, 30);
+    for (const s of G.stacks) if (s.y + s.R > 0) burst(s.x, s.y, s.col || '#BFF3FF', t, 10);
+    G.stacks = []; T.balls = []; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.band = null; G.bossOn = false; G.bossWon = false;
+    burnSound(t, null); bhDrone(t, false); dronesStopAll(); lzPadOff(t);
+    if (G.lives <= 0) setWorld(G.world, t); else G.lvlNext = G.lvlNow;
+    G.lvlBreak = t + DEATH_BREAK; G.worldDone = false; gHud();
+  }
+  function campWin(t) {   // all 100 levels: the win screen (with the option to keep playing endless)
+    G.camp = false; G.won = true; G.band = null; gOver(t, 'win');
+  }
+  // ---------- COLOUR BLAST BAND (Phill, Dec 10) ----------
+  // A band of shifting colour rises from the bottom edge into the lower third, behind the shapes: always on level 9 and the boss, and
+  // whenever a shape gets close to the bottom (the same danger check as the shield). Light that has already bounced once and passes
+  // through the band charges it (aim at the shape in trouble and its bounce comes back down through the band). Full = colour blast:
+  // only the shapes inside the band clear.
+  const BAND_TOP = .62, BAND_RISE = 1.1, BAND_CHARGE = 1.5, BAND_GAP = 12;
+  const bandTop = () => H * BAND_TOP;
+  function dangerNow() { const live = G.stacks.filter((s) => !s.solid && !s.bh), low = Math.max(0, ...live.map((s) => s.y + s.R));
+    return (live.length >= 5 && low > H * .66) || (live.length >= 3 && low > H - 130); }
+  function bandShow(t, why) { if (G.band) { if (why === 'level') G.band.why = 'level'; return true; } G.band = { t0: t, why, charge: 0, gone: 0, calm: t }; return true; }
+  function bandY(t) { const b = G.band; if (!b) return H; const up = Math.min(1, (t - b.t0) / BAND_RISE), e = 1 - Math.pow(1 - up, 3);
+    let y = H - (H - bandTop()) * e; if (b.gone) y += (H - bandTop()) * Math.min(1, (t - b.gone) / .5); return y; }
+  function bandStep(dt, t) {
+    if (!G.band && G.camp && !G.lvlBreak && t > (G.bandNext || 0) && dangerNow()) bandShow(t, 'danger');
+    const b = G.band; if (!b) return;
+    if (b.gone) { if (t - b.gone > .5) G.band = null; return; }
+    if (dangerNow()) b.calm = t;
+    if ((b.why === 'danger' && t - b.calm > 4) || (b.why === 'level' && G.lvlNow < 9 && t - b.calm > 4)) { b.gone = t; return; }   // the trouble passed: it sinks away
+    const top = bandY(t), sp = LASER && t - b.t0 > BAND_RISE * .6 ? sightPath() : null, P = (sp && sp.pts) || [];
+    let lit = false; for (let i = 1; i < Math.min(P.length - 1, 8) && !lit; i++) if (Math.max(P[i][1], P[i + 1][1]) > top + 4) lit = true;   // bounced light in the band
+    b.lit = lit; b.charge = clamp(b.charge + (lit ? dt / BAND_CHARGE : -dt * .35), 0, 1);
+    if (b.charge >= 1) bandBlast(t, top);
+  }
+  function bandBlast(t, top) {
+    if (!T.muted && ctx) blastSound(t);
+    for (const s of [...G.stacks]) { if (!clearable(s) || s.y + s.R * .4 < top) continue; for (let q = 0; q < 3; q++) burst(s.x, s.y, `hsl(${Math.random() * 360},95%,62%)`, t, 14); gClear(s, t); }
+    G.band.gone = t; G.band.blastAt = t; G.bandNext = t + BAND_GAP; G.sightCache = null;
+  }
+  function drawBand(t) {
+    const b = G.band; if (!b) return; const top = bandY(t), bot = H, a = b.gone ? Math.max(0, 1 - (t - b.gone) / .5) : 1, k = b.charge;
+    g.save(); g.globalCompositeOperation = 'lighter';
+    const grd = g.createLinearGradient(0, 0, W, 0), sh = (t * 60) % 360;
+    for (let q = 0; q <= 6; q++) grd.addColorStop(q / 6, `hsla(${(sh + q * 60) % 360},95%,60%,${(.07 + .22 * k) * a})`);
+    g.fillStyle = grd; g.fillRect(0, top, W, bot - top);
+    const fade = g.createLinearGradient(0, top, 0, top + 70); fade.addColorStop(0, `rgba(255,255,255,${(.10 + .25 * k) * a})`); fade.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = fade; g.fillRect(0, top, W, 70);
+    g.lineWidth = 2 + 3 * k; g.strokeStyle = `hsla(${(sh + 180) % 360},100%,72%,${(.45 + .5 * k) * a})`; g.beginPath(); g.moveTo(0, top); g.lineTo(W, top); g.stroke();
+    if (b.blastAt && t - b.blastAt < .5) { g.fillStyle = `rgba(255,255,255,${.35 * (1 - (t - b.blastAt) / .5)})`; g.fillRect(0, top, W, bot - top); }
+    g.restore();
   }
   function barrierRow(baseY) {   // Phill (Dec 8): one at a time, scattered, with lots of room around each so nothing gets in the way
     const Rf = Math.min(46, W * .115), R = Rf * .72, y = (baseY != null ? baseY : -Rf - 20) - 230, side = (G.barSide = !G.barSide);
@@ -717,21 +873,27 @@
     G.on = true; G.over = false; fireAcc = 0; G.stacks = []; G.cleared = 0; G.landed = 0; G.score = 0; G.boostUntil = 0; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.shieldUntil = 0; G.shieldNext = 0; G.sweetNext = now() + 22; G.groupsDone = 0; G.sweetsCleared = 0; G.clearLog = []; G.t0 = now(); G.spawnNext = 0; gCount = 0; G.ct0 = now(); G.chord = 0; G.zone = G.zoneShow = ZONE_MIN; G.melt = 0; G.catchK = 1; G.melRoles = null; G.melNext = null; G.lvlBreak = 0; setLevel(+(new URLSearchParams(location.search).get('level') || window.SF_START_LEVEL) === 2 ? 2 : 1, now()); dronesStopAll(); lzPadOff(now()); $('gChord').textContent = GPROG[0].name;   // ?level=2 jumps straight to level 2 for testing
     T.balls = []; T.sparks = []; select(null); showPresets(false); $('gameover').hidden = true; $('toast').classList.remove('show');
     G.formNo = 0; G.lastForm = null; G.t0 = now();
-    gFormation();   // Phill (Dec 7): shapes only ever cascade in from the top, the first ones too
+    // the 100-level game is the main game; ?level=2 (old endless level 2) and the checker test page keep the endless cascade
+    { const qs = new URLSearchParams(location.search); G.camp = LASER && !CHECKER && !qs.get('level') && !window.SF_START_LEVEL; G.won = false; G.deaths = 0; G.band = null; G.bandNext = 0; G.bandLvl = 0; G.lvlBreak = 0;
+      if (G.camp) { setWorld(clamp(Math.round(+qs.get('world') || 1), 1, 10), now()); G.spawnNext = 0; } }   // ?world=N: start at world N (Phill: test link)
+    if (!G.camp) gFormation();   // Phill (Dec 7): shapes only ever cascade in from the top, the first ones too (the 100-level game spawns level 1 itself)
     $('gRate').parentElement.hidden = LASER;   // laser version: no fire rate to show
     $('bar').hidden = true; $('gbar').hidden = false; gHud(); toast('Land balls in the shapes. +5 for each one you clear. Don’t let one reach the bottom!');
   }
   function gExit() { gSoundOpen(false); burnSound(0, null); bhDrone(0, false); dronesStopAll(); lzPadOff(now()); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
   function gOver(t, done) {
     burnSound(t, null); bhDrone(t, false);
-    $('gameover').querySelector('h2').textContent = done ? 'Cascade cleared' : 'Game over';
+    $('gameover').querySelector('h2').textContent = done === 'win' ? 'You beat Stack Fall!' : done ? 'Cascade cleared' : 'Game over';
+    $('goRetry').textContent = done === 'win' ? 'Keep playing (endless)' : 'Play again'; if ($('goAgain')) $('goAgain').hidden = done !== 'win';
     dronesStopAll(); lzPadOff(now());
     G.over = true; G.sweet = null; const secs = Math.round(t - G.t0), sc = Math.round(G.score), best = sc > G.best; if (best) { G.best = sc; try { localStorage.setItem(LASER ? 'bhd.toy.bestL' : 'bhd.toy.best2', G.best); } catch (e) {} }
-    $('goBody').textContent = `Score ${sc}. You cleared ${G.cleared} stack${G.cleared === 1 ? '' : 's'}${G.sweetsCleared ? ` and ${G.sweetsCleared} sweet spot${G.sweetsCleared === 1 ? '' : 's'}` : ''} in ${secs}s.`;
+    if (done === 'win') { $('goBody').textContent = `All 100 levels in ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}. Score ${sc}.`; }
+    else $('goBody').textContent = `Score ${sc}. You cleared ${G.cleared} stack${G.cleared === 1 ? '' : 's'}${G.sweetsCleared ? ` and ${G.sweetsCleared} sweet spot${G.sweetsCleared === 1 ? '' : 's'}` : ''} in ${secs}s.`;
     $('goSmall').textContent = best ? 'New best!' : `Best: ${G.best}`; $('gameover').hidden = false;
     const c = cannon(); burst(c.x, c.y, '#F525C4', t, 30);
   }
   function gHud() {
+    const lv = $('gLvlWrap'); if (lv) { lv.hidden = !G.camp; if (G.camp) { $('gLvl').textContent = `W${G.world}-${G.lvlNow || 1}`; $('gLives').textContent = '●'.repeat(Math.max(0, G.lives)) + '○'.repeat(Math.max(0, CAMP_LIVES - G.lives)); } }   // Phill: small counter + 3 life dots
     const sc = Math.round(G.score); $('gScore').textContent = sc; $('gScore').classList.toggle('neg', sc < 0); $('gBest').textContent = G.best;
     const left = G.boostUntil - now(); $('gRate').textContent = gFireRate().toFixed(1); $('gBoost').textContent = left > 0 ? `⚡${Math.ceil(left)}` : ''; }
   // ball vs one wall segment (works from both sides; the segment ends act as round corners)
@@ -911,7 +1073,9 @@
   const MEL_Q2 = [[76, 72, 69, 72, 76, 79, 77, 76], [77, 76, 72, 69, 72, 76, 77, 81], [74, 77, 81, 77, 74, 72, 74, 77], [76, 79, 83, 79, 74, 71, 74, 76]];   // level 2, over Am7 Fmaj7 Dm7 Em7
   const melLead = (q) => q.map((row) => row.map((m, i) => [i * 2, m, 2]));
   let MEL_Q = MEL_Q1, MEL_LEAD = melLead(MEL_Q);   // per chord: [8th step 0-15, midi, length in 8ths]
-  const CMAJ = [0, 2, 4, 5, 7, 9, 11], thirdBelow = (m) => { const pc = ((m % 12) + 12) % 12, i = CMAJ.indexOf(pc), j = i - 2, oct = Math.floor((m - pc) / 12); return j >= 0 ? oct * 12 + CMAJ[j] : (oct - 1) * 12 + CMAJ[j + 7]; };
+  // the harmony: two steps down the scale in use (a diatonic third in 7-note scales; the 100-level game's worlds set SCALE)
+  const thirdBelow = (m) => { const pc = ((m % 12) + 12) % 12, sc = [...SCALE].sort((a, b) => a - b), n = sc.length, i = sc.indexOf(pc), oct = Math.floor((m - pc) / 12);
+    if (i < 0) return m - 4; const j = i - 2; return j >= 0 ? oct * 12 + sc[j] : (oct - 1) * 12 + sc[j + n]; };
   let melVerbNode = null;
   function melVerb() { if (melVerbNode && melVerbNode.context === ctx) return melVerbNode;
     const len = Math.floor(ctx.sampleRate * 2.2), buf = ctx.createBuffer(2, len, ctx.sampleRate);
@@ -1124,7 +1288,7 @@
   // When the laser's bounces cross each other and make a grid of diamond/square cells, every cell fills with its own random colour,
   // faded and far away at first. Keep the grid up and the colours get brighter (G.ck 0 -> 1 over CK_RISE s); at full brightness a
   // COLOUR BLAST clears every shape on screen. Losing the grid lets the colours fade back down.
-  const CHECKER = !!window.SF_CHECKER, ckLive = () => CHECKER || (LASER && G.level === 2), CK_MIN = 1, CK_RISE = 3, MIRROR_TOL = 5 * Math.PI / 180;
+  const CHECKER = !!window.SF_CHECKER, ckLive = () => CHECKER || (LASER && (G.camp ? G.world >= 8 : G.level === 2)), CK_MIN = 1, CK_RISE = 3, MIRROR_TOL = 5 * Math.PI / 180;
   let REAL_MIRROR = true;   // Phill (Dec 8): accurate physics. Lines reflect like real mirrors; false = the old 45-degree snap
   let ckFrame = -9;
   // Phill (Dec 8): ONLY the barriers make the grid. Only the beam from its first barrier bounce onward counts (rec.snapAt).
@@ -1237,7 +1401,10 @@
   // pronounced, singing tone, a brighter filter with a slow shimmer, lots of reverb. Glides when the chord changes.
   const BLUE_EXT = { Cmaj7: [0, 7, 11, 14, 16, 21], Am7: [0, 7, 10, 14, 15, 17], Fmaj7: [0, 7, 11, 14, 16, 18], G6: [0, 7, 10, 14, 16, 21], Dm7: [0, 7, 10, 14, 15, 17], Em7: [0, 7, 10, 15, 17, 19] };
   let bluePad = null;
-  function blueNotes() { const ch = GPROG[Math.max(0, G.chord)], r = 48 + ch.root - (ch.root > 6 ? 12 : 0); return (BLUE_EXT[ch.name] || [0, 7, 11, 14, 16, 21]).map((iv, i) => r + iv + (i ? 12 : 0)); }
+  // the same kind of voicing worked out from the scale in use (root, 5th, 7th, then 9th, 3rd and 13th an octave up), for any world's chords
+  function scaleExt(ch) { const inS = (iv) => SCALE.includes((ch.root + iv) % 12), pick = (a) => a.find(inS);
+    const nine = pick([2, 1, 3]), thirteen = pick([9, 8, 10]); return [0, ch.iv[2], ch.iv[3], nine != null ? 12 + nine : 12 + ch.iv[2], 12 + ch.iv[1], thirteen != null ? 12 + thirteen : 24]; }
+  function blueNotes() { const ch = GPROG[Math.max(0, G.chord)], r = 48 + ch.root - (ch.root > 6 ? 12 : 0); return ((G.camp ? scaleExt(ch) : BLUE_EXT[ch.name]) || [0, 7, 11, 14, 16, 21]).map((iv, i) => r + iv + (i ? 12 : 0)); }
   function bluePadStep(on, t) {
     if (!ctx || T.muted || G.paused || !G.on) on = false;
     if (!on) { if (bluePad) { const p = bluePad; bluePad = null; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, .4); for (const o of p.oscs) o.o.stop(t + 3); p.lfo.stop(t + 3); if (p.lfo.vib) p.lfo.vib.stop(t + 3); } return; }
@@ -1359,10 +1526,10 @@
     burst(b.x, b.y, RAINBOW[b.bounces % 6], t, 5); b.dead = true; return true; }
   const ballSpeed = () => BALL_SPEED * (G.on && G.fast ? ORB_SPEED : 1);
   const ORB_LEAD = 1.2;   // Phill: the orb came too early; it now shows up just this long before the black hole
-  function orbSpawn(d) {   // beside the cluster's footprint, so the hole doesn't land on it
+  function orbSpawn(d, o0) {   // beside the cluster's footprint, so the hole doesn't land on it
     const reach = BH_R + 2 * CL_R + 10 + ORB_R + 12, hx = d ? d.hole.x : W / 2, left = hx - reach > W - hx - reach;
     const lo = left ? 24 : Math.min(W - 24, hx + reach), hi = left ? Math.max(24, hx - reach) : W - 24;
-    G.orb = { x: lo + Math.random() * Math.max(0, hi - lo), y: 80 + Math.random() * 60, t0: now() }; }
+    G.orb = { x: lo + Math.random() * Math.max(0, hi - lo), y: (d ? d.hole.y : 110) + (o0 || 0) + (Math.random() - .5) * 60, t0: now() - 1 }; }
   function drawOrb(t) {
     const o = G.orb; if (!o) return; const pop = Math.min(1, (t - o.t0) / .35), r = ORB_R * (.6 + .4 * pop) * (1 + .06 * Math.sin(t * 9));
     g.save(); g.globalCompositeOperation = 'lighter'; g.lineWidth = 3.5; g.lineCap = 'round';
@@ -1402,7 +1569,7 @@
   const BH_RINGS = true, CL_OUT = BH_R + 2 * CL_R + 8, RING_R = [CL_OUT + 36, CL_OUT + 22, CL_OUT + 8];   // outer -> inner
   function sweetDesign() {
     const cy = H - 46, t0 = performance.now(), reach = BH_R + 2 * CL_R + 10;
-    const easy = Math.random() < EASY_HOLE;
+    const easy = G.camp ? G.world === 1 || Math.random() < (G.world <= 4 ? .5 : .3) : Math.random() < EASY_HOLE;   // World 1's boss is always the easy kind
     for (let attempt = 0; attempt < 4000 && performance.now() - t0 < 120; attempt++) {
       const hole = { x: reach + 4 + Math.random() * (W - 2 * reach - 8), y: HOLE_Y + reach - BH_R + 40, R: BH_R, bh: true, segs: [], dc: [0, 0], doorN: [0, 1] };
       const ring = clusterRing(hole.x, hole.y, easy), shapes = ring.pieces;
@@ -1437,19 +1604,20 @@
     const rr = BH_RINGS ? RING_R[0] : BH_R + 2 * CL_R + 8, lowRel = Math.max(d.hole.y + rr, ...d.shapes.map((o) => o.y + o.R)), hiTop = Math.min(0, ...G.stacks.map((s) => s.y - s.R));
     o0 = Math.min(o0, hiTop - 40 - lowRel);
     for (const o of d.shapes) { const st = makeStack({ col: '#6D3BF8', sound: G.sound, dir: 'up' }); Object.assign(st, o, { gx: true, y: o.y + o0, need: 0, got: 0, role: 0 }); gSetChord(st); st.group = sw; G.stacks.push(st); sw.members.push(st); }
-    const h = makeHole(d.hole.x, d.hole.y + o0, Math.round(5 + 9 * gDiff() + Math.random() * 2)); h.group = sw; h.gapA = d.gapA; h.ga = d.ga; if (BH_RINGS) h.rings = RING_R.map((r, k) => ({ r, k, flash: -9, hue: Math.random() * 360 })); G.stacks.push(h); sw.members.push(h); sw.hole = h;
+    const h = makeHole(d.hole.x, d.hole.y + o0, G.camp ? 6 + Math.round(.7 * (G.world - 1)) : Math.round(5 + 9 * gDiff() + Math.random() * 2)); h.group = sw; h.gapA = d.gapA; h.ga = d.ga; if (BH_RINGS) h.rings = RING_R.map((r, k) => ({ r, k, flash: -9, hue: Math.random() * 360 })); G.stacks.push(h); sw.members.push(h); sw.hole = h;
+    // Phill (Dec 10): 100-level boss holes need 6-12 (about 30-40 s with the way in). The orb cascades in beside the cluster, never pops in
+    orbSpawn(d, o0);   // Phill (Dec 10): the orb cascades in beside the cluster instead of popping in
     sw.phase = 'group'; G.groupsDone++; G.melIdx = -1;   // each black hole starts its melody from the top
   }
   function sweetStep(fall, t) {
     const sw = G.sweet;
-    if (!sw) { if (t > G.sweetNext && G.cleared >= 2 && !CHECKER) sweetStart(t); return; }   // checker test: no black holes
+    if (!sw) { if (G.camp ? G.bossOn && !G.bossWon && !G.lvlBreak && t > G.sweetNext : t > G.sweetNext && G.cleared >= 2 && !CHECKER) sweetStart(t); return; }   // 100-level game: holes only as each world's boss   // checker test: no black holes
     sw.onRail = Math.abs(cannon().x - sw.rx) < SW_TOL;
     sw.held = sw.onRail ? sw.held + fall / Math.max(1e-6, gFall()) : 0;
     if (sw.phase === 'zone') {   // Phill: the hole must come soon after the rainbow orb, so the orb waits until the hole's spot is clear
       // the hole lands on a chord change (that chord becomes the progression's last); the orb pops in ORB_LEAD before it
       if (sw.holeAt == null) {   // Phill (Dec 7): no waiting for room any more; the group joins the back of the cascade queue (sweetSpawn)
         const dur = gChordDur(); let tc = G.ct0 + (Math.floor(Math.max(0, t - G.ct0) / dur) + 1) * dur; while (tc - t < ORB_LEAD) tc += dur; sw.holeAt = tc; }
-      if (sw.holeAt != null && sw.orbAt == null && t >= sw.holeAt - ORB_LEAD) { sw.orbAt = t; orbSpawn(sw.design); }
       if (sw.holeAt != null && t >= sw.holeAt) sweetSpawn(sw, t);
       return; }
     if (!sw.hole.cleared && !G.stacks.includes(sw.hole)) return sweetEnd(false, t);   // the black hole fell off: the chance is gone
@@ -1461,7 +1629,8 @@
   function sweetCheck(grp, t) { if (grp === G.sweet && grp.hole && grp.hole.cleared) sweetEnd(true, t); }
   function sweetEnd(won, t) {
     const sw = G.sweet; if (!sw) return; G.sweet = null; G.sweetNext = t + 9 + Math.random() * 6; G.fast = false; G.orb = null;   // super fast lasts until the black hole is done
-    if (won) { G.sweetsCleared++; gBoost(G_SWEET_BOOST); if (!G.custom && G.level === 1 && G.sweetsCleared >= L2_HOLES) levelBreak(t); }
+    if (G.camp && G.bossOn) { if (won) G.bossWon = true; else G.sweetNext = t + 1; }   // the boss fell away unfilled: another one comes
+    if (won) { G.sweetsCleared++; gBoost(G_SWEET_BOOST); if (!G.custom && !G.camp && G.level === 1 && G.sweetsCleared >= L2_HOLES) levelBreak(t); }
     for (const m of sw.members) m.group = null;   // leftovers carry on as ordinary shapes
   }
   // clearing the black hole clears every shape below it
@@ -1717,13 +1886,14 @@
     // Phill: losing = a shape (one you can clear) touching the bottom of the screen. Touching the cannon is fine now.
     // Bumpers, prisms, cluster pieces and the black hole never end the game; the purple shield stops the loss while it lasts.
     for (const st of G.stacks) { if (st.solid || st.bh) continue;
-      if (st.y + Math.max(...st.verts.map((q) => q[1])) >= H - 1) { if (t < G.shieldUntil) continue; return gOver(t); } }
+      if (st.y + Math.max(...st.verts.map((q) => q[1])) >= H - 1) { if (t < G.shieldUntil) continue; if (G.camp) return campDeath(t); return gOver(t); } }
     // sweet spots: one group at a time, endless (each one designed on the fly)
     sweetStep(fall, t);
     // keep new shapes coming from the top (held back while a sweet-spot group is still sliding in, so nothing lands in its paths)
     // Phill: black holes shouldn't arrive alone. Shapes keep coming while the hole is on its way; they only pause for the last
     // stretch before it lands (or if its spot stays busy too long), and start again right behind it.
-    if (!G.custom && levelStep(t)) gDirector(t);   // never paused now (except the quick break before level 2): black holes join the queue instead of waiting for room
+    if (!G.custom && levelStep(t)) (G.camp ? campDirector : gDirector)(t);
+    if (G.camp && !G.over) { campStep(t); bandStep(dt, t); }   // never paused now (except the quick break before level 2): black holes join the queue instead of waiting for room
     if (G.custom && !G.over && !G.stacks.some((s) => !s.solid || s.bh)) return gOver(t, true);   // the cascade is done
     if (Math.floor(t * 4) !== G.hudTick) { G.hudTick = Math.floor(t * 4); gHud(); }
     // balls: small sub-steps so they can't skip through thin walls (more when they're super fast)
@@ -1865,7 +2035,7 @@
     g.fillStyle = '#100122'; g.fillRect(0, 0, W, H);
     const vg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, 'rgba(74,14,109,.35)'); vg.addColorStop(1, 'rgba(16,1,34,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
     if (B.on) { bDraw(t); return; }
-    if (G.on) { if (!G.over) drawZone(t); drawChecker(t); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.barrier ? drawBarrier : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); if (LASER) drawLaserFx(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
+    if (G.on) { if (!G.over) drawZone(t); drawChecker(t); drawBand(t); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.barrier ? drawBarrier : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); if (LASER) drawLaserFx(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
     g.globalCompositeOperation = 'lighter';
     for (const b of T.balls) {
       if (b.inside) { const s = b.inside, act = G.on ? (t - (b.hitAt || -9) < .12 ? {} : null) : s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = G.on ? 9 : s.hold - (t - b.tin);
@@ -2163,5 +2333,5 @@
     $('gExit').textContent = '✕ Build';
   }
   $('bPlay').onclick = () => bPlay();
-  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece, sweetEnd, setLevel, levelBreak, FORM2, clusterRing, colorBlast, makeBarrier };
+  window.__toy = { holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece, sweetEnd, setLevel, levelBreak, FORM2, clusterRing, colorBlast, makeBarrier, gClear, setWorld, campDeath, bandShow, campPieces, worldProg, worldMelody, clearable };
 })();
