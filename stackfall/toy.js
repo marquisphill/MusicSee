@@ -1114,7 +1114,7 @@
     if (goal && goal.bh && sp.bend) for (let j = 0; j < 4; j++) { const bp = sp.bend.pts, q = bp[Math.floor(Math.random() * bp.length * .6)];   // tiny glowing specks stream into the hole
       G.suckP.push({ x: q[0] + (Math.random() - .5) * 18, y: q[1] + (Math.random() - .5) * 18, v: 60 + Math.random() * 80, t0: t, h: goal, c: ['#FDC626', '#FFF4EA', '#F525C4', '#C792FF'][j] }); }
     // Phill (Dec 7, latest): back near the 1.2 s it was before "much much longer", a tad longer: HOLE_FEED 1.5 s per count
-    if (goal && goal.bh) { const per = HOLE_FEED; G.bhPer = per; goal.feed = (goal.feed || 0) + dt * P; while (goal.feed >= per && G.stacks.includes(goal)) { goal.feed -= per; gEnter(goal, { x: goal.x, y: goal.y, fast: false }, t); } }
+    if (goal && goal.bh) { const per = HOLE_FEED; G.bhPer = per; goal.feed = (goal.feed || 0) + dt * P * bounceW(sp.goalK);   /* Dec 11: far bounces feed the hole far less (they were clearing bosses from anywhere) */ while (goal.feed >= per && G.stacks.includes(goal)) { goal.feed -= per; gEnter(goal, { x: goal.x, y: goal.y, fast: false }, t); } }
     // burning: the first strong beam that hits a shape's wall heats that spot; stay within BURN_SPAN for BURN_SEC and it burns through
     const h = sp.hits.find((q) => q.k < 2 && clearable(q.o) && q.o !== goal);
     if (h) { const o = h.o, lx = h.x - o.x, ly = h.y - o.y;
@@ -1211,10 +1211,10 @@
     burnS.out.gain.setTargetAtTime(lvl / .1 * .9, ct, .08);
     burnS.crack.gain.setTargetAtTime(Math.random() < .25 ? hiss * (1.5 + Math.random()) : hiss * (.3 + Math.random() * .7), ct, .008);   // arc crackle
   }
-  function innerBeams(s) {   // light bouncing around inside a shape, from where it got in
-    const walls = s.segs.concat([s.doorSeg]).map(([P, Q]) => [s.x + P[0], s.y + P[1], s.x + Q[0], s.y + Q[1]]), out = [];
-    let px = s.x + s.entry.x, py = s.y + s.entry.y, dx = s.entry.dx, dy = s.entry.dy; out.push([px, py]);
-    for (let k = 0; k < 12; k++) { let best = null; for (const w of walls) { const r = raySeg(px, py, dx, dy, w); if (r && r.t > 1 && (!best || r.t < best.t)) best = r; }
+  function innerBeams(s, rot = 0, n = 12) {   // light bouncing around inside a shape, from where it got in (rot: turn the entry direction)
+    const walls = s.segs.concat([s.doorSeg]).map(([P, Q]) => [s.x + P[0], s.y + P[1], s.x + Q[0], s.y + Q[1]]), out = [], c0 = Math.cos(rot), s0 = Math.sin(rot);
+    let px = s.x + s.entry.x, py = s.y + s.entry.y, dx = s.entry.dx * c0 - s.entry.dy * s0, dy = s.entry.dx * s0 + s.entry.dy * c0; out.push([px, py]);
+    for (let k = 0; k < n; k++) { let best = null; for (const w of walls) { const r = raySeg(px, py, dx, dy, w); if (r && r.t > 1 && (!best || r.t < best.t)) best = r; }
       if (!best) break; px += dx * best.t; py += dy * best.t; out.push([px, py]); const L = Math.hypot(best.ex, best.ey), nx = -best.ey / L, ny = best.ex / L, dn = dx * nx + dy * ny; dx -= 2 * dn * nx; dy -= 2 * dn * ny; }
     return out;
   }
@@ -1223,13 +1223,25 @@
     for (const s of G.stacks) { if (!clearable(s)) continue;
       // burned holes: drawn by drawShape as a normal opening (Phill, Dec 11: no circle)
       // light inside: beams bouncing off the inner walls, and a soft glow
-      if (s.entry && t - (s.lightAt || -9) < .12) { const pts = innerBeams(s);
-        g.save(); g.beginPath(); s.verts.forEach(([vx, vy], i) => i ? g.lineTo(s.x + vx, s.y + vy) : g.moveTo(s.x + vx, s.y + vy)); g.closePath(); g.clip();
-        g.fillStyle = rgba(s.col, .16 + .06 * Math.sin(t * 20)); g.fillRect(s.x - s.R - 4, s.y - s.R - 4, 2 * s.R + 8, 2 * s.R + 8);
-        g.lineCap = 'round';
-        for (let i = 0; i < pts.length - 1; i++) { const a = .9 * Math.pow(.84, i);
-          g.strokeStyle = rgba(s.col, a * .55); g.lineWidth = 6; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke();
-          g.strokeStyle = rgba('#FFFFFF', a); g.lineWidth = 1.6; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke(); }
+      if (s.entry && t - (s.lightAt || -9) < .12) {   // Phill (Dec 11): light inside should look beautiful, geometric, neon (it was one straight line)
+        const v = s.verts, k = clamp(1 - s.lightLeft / s.lightT, 0, 1), on = .75 + .25 * Math.sin(t * 14);
+        g.save(); g.beginPath(); v.forEach(([vx, vy], i) => i ? g.lineTo(s.x + vx, s.y + vy) : g.moveTo(s.x + vx, s.y + vy)); g.closePath(); g.clip();
+        g.fillStyle = rgba(s.col, .1 + .05 * Math.sin(t * 20)); g.fillRect(s.x - s.R - 4, s.y - s.R - 4, 2 * s.R + 8, 2 * s.R + 8);
+        g.globalCompositeOperation = 'lighter'; g.lineCap = 'round'; g.lineJoin = 'round';
+        // nested copies of the shape, counter-rotating, brighter as it fills
+        for (let q = 1; q <= 3; q++) { const sc = 1 - q * .24, rot = (q % 2 ? 1 : -1) * t * (.35 + q * .15), cr = Math.cos(rot), sr = Math.sin(rot);
+          g.beginPath(); v.forEach(([vx, vy], i) => { const x = s.x + (vx * cr - vy * sr) * sc, y = s.y + (vx * sr + vy * cr) * sc; i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath();
+          g.strokeStyle = rgba(s.col, (.22 + .35 * k) * on * (1 - q * .18)); g.lineWidth = 1.4; g.stroke(); }
+        // star lines between the corners (a polygram), slowly breathing
+        if (v.length >= 4) { const st = Math.max(2, Math.floor(v.length / 2) - (v.length % 2 ? 0 : 1)); g.beginPath();
+          for (let i = 0; i <= v.length; i++) { const P = v[(i * st) % v.length], x = s.x + P[0] * .92, y = s.y + P[1] * .92; i ? g.lineTo(x, y) : g.moveTo(x, y); }
+          g.strokeStyle = rgba('#FFF4EA', (.1 + .15 * k) * (.6 + .4 * Math.sin(t * 3))); g.lineWidth = 1; g.stroke(); }
+        // a fan of light bouncing round inside from the entry point
+        for (let f = -2; f <= 2; f++) { const pts = innerBeams(s, (f + .5) * .21 + Math.sin(t * 1.7 + f) * .06, 8), main = f === 0 || f === -1;   // never dead straight (a perpendicular beam just retraces itself)
+          for (let i = 0; i < pts.length - 1; i++) { const a = (main ? .7 : .5) * Math.pow(.8, i);
+            g.strokeStyle = rgba(s.col, a * .5); g.lineWidth = main ? 3.5 : 2.5; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke();
+            g.strokeStyle = rgba('#FFFFFF', a * (main ? .9 : .7)); g.lineWidth = main ? 1.2 : .9; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke();
+            if (i > 0) glowDot(pts[i][0], pts[i][1], main ? 2.2 : 1.4, s.col, a); } }   // little flares where the light strikes the inner walls
         g.restore(); }
       // burning a hole: 3 phases of sparks (embers, hot sparks, white-hot shower)
       if (s.burn) { const b = s.burn, x = s.x + b.x, y = s.y + b.y, ph = b.p < 1 / 3 ? 1 : b.p < 2 / 3 ? 2 : 3, fl = .75 + .25 * Math.sin(t * (ph === 3 ? 60 : 30));
@@ -1240,7 +1252,7 @@
           g.strokeStyle = rgba('#FFFFFF', .8); g.lineWidth = 2; g.beginPath(); g.arc(x, y, 22 * (1 - (b.p - 2 / 3) * 3) + 6, 0, 7); g.stroke(); }   // a ring closes in as it's about to break through
       } }
   }
-  function gClear(s, t) {
+  function gClear(s, t) { if (sprawlOn() && (s.swE || 0) > .02) (G.swGhost || (G.swGhost = [])).push({ x: s.x, y: s.y, R: s.R, e: s.swE, seed: s.seed || 0, t0: performance.now() / 1000, hue: s.x < cannon().x ? 275 : 320 });   // Sprawl: its space closes with a ploop
     recPush(['c', r3(t), G.world || 0, s.lvl || 0]);
     G.cleared++; G.score += 5; G.clearLog.push(Math.max(0, G.chord)); G.zone = Math.max(ZONE_MIN, G.zone - ZONE_CLEAR);
     // flourish: the whole chord, quickly, upward
@@ -1571,12 +1583,18 @@
           const sIn = Math.max(.5, -B - Math.sqrt(disc)), sOut = -B + Math.sqrt(disc); if (sOut <= .5) continue;
           for (let q = 0; q <= 8; q++) { const s2 = sIn + (sOut - sIn) * q / 8, ex = px + dx * s2, ey = py + dy * s2; if ((ex - mx) * nx + (ey - my) * ny < -2) continue;   // in front of the opening
             if (s2 / rs < best && (!pb || s2 < pb.s)) pb = { s: s2, o, mx, my, nx, ny, close: clamp(1 - Math.abs(ox * dy - oy * dx) / Rs, 0, 1) }; break; } }
-        let rp = null; if (repN < 6) for (const sg of segs) { const o = sg[6]; if (!o || o.barrier || o.bh || o.prism) continue;   // diamonds never push light away
+        let rp = null; if (repN < 6) for (const sg of segs) { const o = sg[6]; if (!o || o.barrier || o.bh || o.prism || o.solid) continue;   // diamonds never push light away
           for (const [ex, ey] of [[sg[0], sg[1]], [sg[2], sg[3]]]) { const s2 = (ex - px) * dx + (ey - py) * dy; if (s2 < 2 || s2 / rs >= best || (pb && s2 >= pb.s) || (rp && s2 >= rp.s)) continue;
             const perp = (ex - px) * dy - (ey - py) * dx; if (Math.abs(perp) < REP_W && !(repLast && repLast[0] === ex && repLast[1] === ey)) rp = { s: s2, ex, ey, perp }; } }
-        if (rp) { const s0 = Math.max(1, rp.s - REP_W * 1.5); px += dx * s0; py += dy * s0; rec.pts.push([px, py]); repN++; repLast = [rp.ex, rp.ey];   // a smooth curve away from the corner (light only, never the barrel)
+        if (rp) {   // Dec 11 bug fix: the curve used to step through walls (light leaked past black-hole blockers); only curve if every step is clear
+          const s0 = Math.max(1, rp.s - REP_W * 1.5), ang0 = Math.sign(rp.perp) * REP_A * (1 - Math.abs(rp.perp) / REP_W); let cx = px + dx * s0, cy = py + dy * s0, ux = dx, uy = dy, ok = true;
+          const clear = (x0, y0, ex, ey, L) => { for (const sg of segs) { const h = raySeg(x0, y0, ex, ey, sg); if (h && h.t < L + 1) return false; } if (hole && Math.hypot(x0 + ex * L - hole.x, y0 + ey * L - hole.y) < hr + 4) return false; return true; };
+          if (!clear(px, py, dx, dy, s0)) ok = false;
+          for (let q = 1; q <= 6 && ok; q++) { const a6 = ang0 / 6, c2 = Math.cos(a6), s3 = Math.sin(a6); [ux, uy] = [ux * c2 - uy * s3, ux * s3 + uy * c2]; if (!clear(cx, cy, ux, uy, REP_W * .5)) ok = false; cx += ux * REP_W * .5; cy += uy * REP_W * .5; }
+          if (!ok) { repLast = [rp.ex, rp.ey]; rp = null; } }
+        if (rp) { const s0 = Math.max(1, rp.s - REP_W * 1.5); px += dx * s0; py += dy * s0; rec.pts.push([px, py]); (rec.rp || (rec.rp = new Set())).add(rec.pts.length - 1); repN++; repLast = [rp.ex, rp.ey];   // a smooth curve away from the corner (light only, never the barrel)
           const ang = Math.sign(rp.perp) * REP_A * (1 - Math.abs(rp.perp) / REP_W); let ux = dx, uy = dy;
-          for (let q = 1; q <= 6; q++) { const a6 = ang / 6, c2 = Math.cos(a6), s3 = Math.sin(a6); [ux, uy] = [ux * c2 - uy * s3, ux * s3 + uy * c2]; px += ux * REP_W * .5; py += uy * REP_W * .5; rec.pts.push([px, py]); }
+          for (let q = 1; q <= 6; q++) { const a6 = ang / 6, c2 = Math.cos(a6), s3 = Math.sin(a6); [ux, uy] = [ux * c2 - uy * s3, ux * s3 + uy * c2]; px += ux * REP_W * .5; py += uy * REP_W * .5; rec.pts.push([px, py]); rec.rp.add(rec.pts.length - 1); }
           wy = py; const sp = Math.hypot(vx, vy); vx = ux * sp; vy = uy * sp; k--; continue; }
         if (pb) { px += dx * pb.s; py += dy * pb.s; rec.pts.push([px, py]);
           const dist = Math.hypot(pb.mx - px, pb.my - py), cx = px + dx * dist * .6, cy = py + dy * dist * .6, bp = [];
@@ -1590,8 +1608,8 @@
       if (rec && LASER && (kind === 'suck' || kind === 'hole')) {   // the light bends into the hole along a curve
         const dist = Math.hypot(hole.x - px, hole.y - py), cx = px + dx * dist * .6, cy = py + dy * dist * .6, bp = [];
         for (let q = 0; q <= 12; q++) { const u = q / 12, w = 1 - u; bp.push([w * w * px + 2 * w * u * cx + u * u * hole.x, w * w * py + 2 * w * u * cy + u * u * hole.y]); }
-        rec.bend = { k, pts: bp }; rec.goal = { s: hole }; return [px, wy]; }
-      if (kind === 'hole') { if (rec) rec.goal = { s: hole }; return first || [px, wy]; }
+        rec.bend = { k, pts: bp }; rec.goalK = k; rec.goal = { s: hole }; return [px, wy]; }
+      if (kind === 'hole') { if (rec) { rec.goal = { s: hole }; rec.goalK = k; } return first || [px, wy]; }
       if (kind === 'door') { if (rec) { rec.goalK = k; rec.goal = { s: door }; rec.entry = { x: px, y: py, dx: rx / rs, dy: ry / rs }; } return null; }
       if (rec && LASER && kind === 'seg' && seg[6] && seg[6].holes && seg[6].holes.length && seg[6].holes.some(([hx, hy]) => Math.hypot(seg[6].x + hx - px, seg[6].y + hy - py) < HOLE_W)) {
         rec.goalK = k; rec.goal = { s: seg[6], hole: true }; rec.entry = { x: px, y: py, dx: rx / rs, dy: ry / rs }; return null; }   // laser version: a burned hole lets the light in
@@ -2274,17 +2292,25 @@
   // PULL LOOK (Phill, Dec 11): in the pull joysticks the laser is ONE solid colour (no white core, no gold bend). When an opening pulls it in,
   // light spews into the shape like the black hole's specks but half as many and subtler, and the beam's hidden core charges up: a hotter
   // line inside the same colour that pulses brighter the closer the aim is to the opening's centre, with charge pulses running into it.
+  // Dec 11 (Phill: the laser broke apart at the bend): repel-curve points are not bounces, so beams are grouped by real bounce number and
+  // each group is drawn as ONE polyline (round joins), with the bend into an opening/hole appended to its own group. One steady line.
+  function beamGroups(sp) {
+    const P = sp.pts, rp = sp.rp, out = []; let cur = null, gi = 0;
+    for (let i = 0; i < P.length - 1; i++) { if (i > 0 && !(rp && rp.has(i))) gi++; if (!cur || cur.k !== gi) { cur = { k: gi, pts: [P[i]] }; out.push(cur); } cur.pts.push(P[i + 1]); }
+    if (sp.bend && sp.bend.pts.length) { const last = out[out.length - 1]; if (last) last.pts.push(...sp.bend.pts.slice(1)); else out.push({ k: 0, pts: sp.bend.pts.slice() }); }
+    return out;
+  }
   const SOLID_COL = '#F525C4';
   function drawSolidSight(t, sp) {
     const pts = sp.pts, bend = sp.bend, pull = sp.pull || 0, pulled = !!bend && !!sp.goal && !sp.goal.s.bh;
     const path = (arr) => { g.beginPath(); arr.forEach(([x, y], q) => q ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
-    for (let i = pts.length - 2; i >= 0; i--) { const a = beamAlpha(i), main = i === 0, seg = [pts[i], pts[i + 1]];
-      g.strokeStyle = rgba(SOLID_COL, a * (main ? .55 : .35)); g.lineWidth = main ? 8 : i === 1 ? 5 : 3.5; path(seg);
-      g.strokeStyle = rgba(SOLID_COL, a * (main ? .95 : .7)); g.lineWidth = main ? 2.6 : i === 1 ? 1.6 : 1.1; path(seg); }
-    if (bend) { const a = beamAlpha(bend.k), main = bend.k === 0;
-      g.strokeStyle = rgba(SOLID_COL, Math.max(.3, a) * .55); g.lineWidth = main ? 8 : 5; path(bend.pts); g.strokeStyle = rgba(SOLID_COL, Math.max(.4, a) * .95); g.lineWidth = main ? 2.6 : 1.6; path(bend.pts); }
+    g.lineJoin = 'round'; const grp = beamGroups(sp);
+    for (let j = grp.length - 1; j >= 0; j--) { const { k, pts: gp } = grp[j], a = beamAlpha(k), main = k === 0;
+      g.strokeStyle = rgba(SOLID_COL, a * (main ? .55 : .35)); g.lineWidth = main ? 8 : k === 1 ? 5 : 3.5; path(gp);
+      g.strokeStyle = rgba(SOLID_COL, a * (main ? .95 : .7)); g.lineWidth = main ? 2.6 : k === 1 ? 1.6 : 1.1; path(gp); }
+    g.lineJoin = 'miter';
     if (pulled) {   // the invisible core charges up along the whole pulled path
-      const full = [...pts.slice(0, bend.k + 2), ...bend.pts], q = .35 + .65 * pull, pulse = .6 + .4 * Math.sin(t * 9);
+      const full = (grp.find((q) => q.k === bend.k) || { pts: bend.pts }).pts, q = .35 + .65 * pull, pulse = .6 + .4 * Math.sin(t * 9);
       g.strokeStyle = 'hsla(318,100%,' + (70 + 15 * pull) + '%,' + (q * pulse * .55) + ')'; g.lineWidth = 1.2 + 1.2 * pull; path(full);
       let L = 0; const segL = []; for (let i = 1; i < full.length; i++) { const l = Math.hypot(full[i][0] - full[i - 1][0], full[i][1] - full[i - 1][1]); segL.push(l); L += l; }
       for (let k = 0; k < 3; k++) { let d = ((t * 260 + k * L / 3) % L), i = 0; while (i < segL.length - 1 && d > segL[i]) { d -= segL[i]; i++; }   // charge pulses running into the opening
@@ -2302,16 +2328,17 @@
     if (G.over) return; const { pts, goal } = sightPath(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
     const sp0 = G.on ? sightPath() : null, solid = !!sp0 && pullOn() && !(goal && goal.s.bh);
     if (solid) { drawSolidSight(t, sp0); drawFan(); g.lineCap = 'butt'; g.globalCompositeOperation = 'source-over'; return; }
-    for (let i = pts.length - 2; i >= 0; i--) {   // faint ones first so the main beam sits on top
-      const a = beamAlpha(i), main = i === 0, [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
-      g.strokeStyle = rgba(goal && goal.s.bh ? '#FDC626' : '#F525C4', a * (main ? .5 : .35)); g.lineWidth = main ? 9 : i === 1 ? 6 : 4; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
-      g.strokeStyle = rgba('#FFF4EA', a); g.lineWidth = main ? 2.4 : i === 1 ? 1.5 : 1; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
-      if (i > 0 && i < 3) { g.fillStyle = rgba('#FDE8B9', a); g.beginPath(); g.arc(x1, y1, 3, 0, 7); g.fill(); }
+    const grp = beamGroups(sp0 || { pts }), gline = (gp) => { g.beginPath(); gp.forEach(([x, y], q) => q ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); }; g.lineJoin = 'round';
+    for (let j = grp.length - 1; j >= 0; j--) {   // faint ones first so the main beam sits on top; one polyline per bounce (bend included)
+      const { k, pts: gp } = grp[j], a = beamAlpha(k), main = k === 0;
+      g.strokeStyle = rgba(goal && goal.s.bh ? '#FDC626' : '#F525C4', a * (main ? .5 : .35)); g.lineWidth = main ? 9 : k === 1 ? 6 : 4; gline(gp);
+      g.strokeStyle = rgba('#FFF4EA', a); g.lineWidth = main ? 2.4 : k === 1 ? 1.5 : 1; gline(gp);
+      if (k > 0 && k < 3) { g.fillStyle = rgba('#FDE8B9', a); g.beginPath(); g.arc(gp[0][0], gp[0][1], 3, 0, 7); g.fill(); }
     }
+    g.lineJoin = 'miter';
     drawFan();
     const bend = G.on && sightPath().bend;
-    if (bend) { const a = beamAlpha(bend.k), main = bend.k === 0, line = () => { g.beginPath(); bend.pts.forEach(([x, y], q) => q ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
-      g.strokeStyle = rgba('#FDC626', Math.max(.25, a) * .5); g.lineWidth = main ? 9 : 5; line(); g.strokeStyle = rgba('#FFF4EA', Math.max(.35, a)); g.lineWidth = main ? 2.2 : 1.3; line(); }
+    // (the bend is drawn as part of its beam above)
     if (goal && !bend) { const [x, y] = pts[pts.length - 1], pr = 10 + 3 * Math.sin(t * 10); g.strokeStyle = rgba(goal.s.col, .95); g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, pr, 0, 7); g.stroke(); }
     g.lineCap = 'butt'; g.globalCompositeOperation = 'source-over';
   }
@@ -2705,7 +2732,7 @@
   // does. A shape sinking into the blocks gets engulfed in a bubble of empty space, and little thruster lasers on the bubble's rim spray
   // well-aimed sparks at its walls: support welders working on holes that never open, but every spark adds to the clear (SPRAWL_RATE of
   // the laser's power at full engulf). Claude's numbers: bubble = R + SPRAWL_PAD, 3-5 welders per shape, rate .3.
-  const SPRAWL_PAD = 16, SPRAWL_RATE = .3, SPRAWL_SLOW = .5, SPRAWL_FULL = .97, sprawlOn = () => aimMode === 'sprawl' && foldMode() && LASER;
+  const PLOOP_T = .55, SPRAWL_PAD = 16, SPRAWL_RATE = .3, SPRAWL_SLOW = .5, SPRAWL_FULL = .97, sprawlOn = () => aimMode === 'sprawl' && foldMode() && LASER;
   const sprawlEng = (s) => clearable(s) ? clamp((s.y + s.R - blockTop()) / (s.R * 2), 0, 1) : 0;
   function sprawlStep(dt, t) {
     for (const s of [...G.stacks]) { const e = sprawlEng(s); s.swE = (s.swE || 0) + (e - (s.swE || 0)) * Math.min(1, dt * 6); if (e <= 0 || !G.stacks.includes(s)) continue;
@@ -2714,7 +2741,9 @@
   const sprawlRb = (s, e) => s.R + 6 + (SPRAWL_PAD - 6) * e;   // always clear of the shape: the blocks form AROUND it, never over it
   function sprawlHoles(q, grow) {   // the empty space each engulfed shape pushes into the blocks: a bubble round the shape plus a soft neck up to where it came in
     const T = blockTop(); q.beginPath();
-    for (const s of G.stacks) { const e = s.swE || 0; if (e < .02 || !clearable(s)) continue; const Rb = sprawlRb(s, e) + grow, top = T - 30, nk = Rb * .55 + grow, wob = Math.sin(performance.now() / 600 + (s.seed || 0)) * 4;
+    const now0 = performance.now() / 1000, list = G.stacks.filter((s) => (s.swE || 0) >= .02 && clearable(s)).map((s) => ({ s, Rb: sprawlRb(s, s.swE) }));
+    for (const gh of G.swGhost || []) { const f = clamp((now0 - gh.t0) / PLOOP_T, 0, 1), sh = 1 - f * f * (2.2 - 1.2 * f); if (sh > .02) list.push({ s: gh, Rb: Math.max(0, sprawlRb(gh, gh.e) * sh) }); }   // closing: slow then a quick snap shut
+    for (const { s, Rb: Rb0 } of list) { const Rb = Rb0 + grow, top = T - 30, nk = Rb * .55 + grow, wob = Math.sin(performance.now() / 600 + (s.seed || 0)) * 4;
       q.moveTo(s.x + Rb, s.y); q.arc(s.x, s.y, Rb, 0, Math.PI * 2);
       if (s.y - Rb > top) { q.moveTo(s.x - Rb * .8, s.y - Rb * .5); q.bezierCurveTo(s.x - Rb * .5, s.y - Rb * 1.2, s.x - nk + wob, top + (s.y - top) * .3, s.x - nk + wob, top);
         q.lineTo(s.x + nk + wob, top); q.bezierCurveTo(s.x + nk + wob, top + (s.y - top) * .3, s.x + Rb * .5, s.y - Rb * 1.2, s.x + Rb * .8, s.y - Rb * .5); q.closePath(); } }
@@ -2753,8 +2782,13 @@
       const x = s.x + Math.cos(a - Math.PI / 2) * w, y = s.y + Math.sin(a - Math.PI / 2) * w; k ? g.lineTo(x, y) : g.moveTo(x, y); }
     g.strokeStyle = 'hsla(' + hue + ',100%,' + (full ? 62 : 80) + '%,' + (full ? .32 + .12 * Math.sin(t0 * 6) : .12 * e) + ')'; g.lineWidth = full ? 1.6 : 1; g.stroke();
   }
-  const swP = [];   // welder sparks
+  const swP = [], swRing = [];   // welder sparks, ploop ripples
   function drawSprawl(t0, dt) {   // rims, nozzles and spark streams around engulfed shapes (drawn after the blocks)
+    if (G.swGhost) G.swGhost = G.swGhost.filter((gh) => { if (t0 - gh.t0 < PLOOP_T) return true;   // the ploop: a puff of pixel sparkles where the hole snapped shut
+      for (let k = 0; k < 26; k++) { const a = Math.random() * 7, v = 30 + Math.random() * 110, r0 = Math.random() * 6; swP.push({ x: gh.x + Math.cos(a) * r0, y: gh.y + Math.sin(a) * r0, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 30, life: 0, age: 0, spark: .25 + Math.random() * .35, h: gh.hue + (Math.random() - .5) * 40 }); }
+      swRing.push({ x: gh.x, y: gh.y, t0, hue: gh.hue }); return false; });
+    for (let i = swRing.length - 1; i >= 0; i--) { const r = swRing[i], f = (t0 - r.t0) / .3; if (f > 1) { swRing.splice(i, 1); continue; }   // a tiny ripple ring as it closes
+      g.save(); g.strokeStyle = 'hsla(' + r.hue + ',100%,85%,' + (.7 * (1 - f)) + ')'; g.lineWidth = 1.5; g.beginPath(); g.arc(r.x, r.y, 4 + 22 * f, 0, 7); g.stroke(); g.restore(); }
     g.save(); g.globalCompositeOperation = 'lighter';
     for (const s of G.stacks) { const e = s.swE || 0; if (e < .02 || !clearable(s)) continue; const Rb = sprawlRb(s, e), hue = s.x < cannon().x ? 275 : 320;
       if (s.d > 0) drawField(s, e, t0);   // Phill: the only overlay is in the red (pitch) zone, as usual
@@ -2764,10 +2798,12 @@
         const [tx, ty] = wallHit(s, nx, ny, s.x + Math.cos(a + Math.PI + Math.sin(t0 * 4 + k) * .35) * s.R * .2 - (nx - s.x) * .0, s.y + Math.sin(a + Math.PI + Math.sin(t0 * 4 + k) * .35) * s.R * .2);   // the near wall only: nothing crosses the shape
         g.strokeStyle = 'hsla(' + (hue + 20) + ',100%,85%,' + (.3 * e) + ')'; g.lineWidth = 1; g.beginPath(); g.moveTo(nx, ny); g.lineTo(tx, ty); g.stroke();   // faint aiming thread
         if (Math.random() < dt * 40 * e) { const dx = tx - nx, dy = ty - ny, L = Math.hypot(dx, dy) || 1; swP.push({ x: nx, y: ny, vx: dx / L * 420, vy: dy / L * 420, tx, ty, life: L / 420, age: 0, h: hue + 30, s }); } } }
-    for (let i = swP.length - 1; i >= 0; i--) { const q = swP[i]; q.age += dt; if (q.age > q.life + .25) { swP.splice(i, 1); continue; }
+    for (let i = swP.length - 1; i >= 0; i--) { const q = swP[i]; q.age += dt;
+      if (q.spark) { if (q.age > q.spark) { swP.splice(i, 1); continue; } q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 300 * dt;   // splash / ploop sparkles: pixel sized, falling, fading
+        g.fillStyle = 'hsla(' + q.h + ',100%,' + (q.h === 45 ? 70 : 80) + '%,' + (1 - q.age / q.spark) + ')'; g.fillRect(q.x - .8, q.y - .8, 1.6, 1.6); continue; }
+      if (q.age > q.life + .05) { swP.splice(i, 1); continue; }
       if (q.age <= q.life) { q.x += q.vx * dt; q.y += q.vy * dt + (q.s ? q.s.vy || 0 : 0) * dt; glowDot(q.x, q.y, 1.4, 'hsl(' + q.h + ',100%,75%)', .8); }
-      else { if (!q.hit) { q.hit = true; for (let k = 0; k < 3; k++) swP.push({ x: q.x, y: q.y, vx: (Math.random() - .5) * 160, vy: -Math.random() * 120, life: 0, age: 0, spark: .2 + Math.random() * .2, h: 45 }); }   // weld splash
-        } if (q.spark) { q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 300 * dt; q.life = q.spark; if (q.age < q.spark) { g.fillStyle = 'hsla(45,100%,70%,' + (1 - q.age / q.spark) + ')'; g.fillRect(q.x - .8, q.y - .8, 1.6, 1.6); } } }
+      else if (!q.hit) { q.hit = true; for (let k = 0; k < 3; k++) swP.push({ x: q.x, y: q.y, vx: (Math.random() - .5) * 160, vy: -Math.random() * 120, age: 0, spark: .2 + Math.random() * .2, h: 45 }); } }   // weld splash
     if (swP.length > 500) swP.splice(0, swP.length - 500);
     g.restore();
   }
