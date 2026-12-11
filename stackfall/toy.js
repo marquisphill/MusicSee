@@ -2215,7 +2215,8 @@
   // are a further CAL_SLOW finer, easing to normal by CAL_V1 px/s.
   // FLOAT (Phill, Dec 11): no visible pads. Right half of the screen aims, left half moves the cannon; wherever a thumb lands is its centre,
   // and aim uses the calibrated curve around that spot. For recording where his thumbs go naturally.
-  const floatOn = () => (aimMode === 'float' || aimMode === 'raw' || aimMode === 'custom' || aimMode === 'custom2' || isOrbs() || aimMode === 'floatFit' || aimMode === 'reticle') && foldMode(), floatC = new Map();
+  const floatOn = () => (aimMode === 'float' || aimMode === 'raw' || aimMode === 'custom' || aimMode === 'custom2' || isOrbs() || aimMode === 'floatFit' || aimMode === 'blocksFloat' || aimMode === 'reticle') && foldMode(), floatC = new Map();
+  const fitFloat = () => aimMode === 'floatFit' || aimMode === 'blocksFloat', fitScrub = () => aimMode === 'scrubFit' || aimMode === 'blocksSlider', blocksOn = () => foldMode() && (aimMode === 'blocksFloat' || aimMode === 'blocksSlider');
   function isOrbs() { return aimMode === 'orbs' || aimMode === 'orbsFit'; }
   // FLOATING BALLS (Phill, Dec 11): two balls the thumbs push around (no jump on touch; each ball moves with the thumb's motion).
   // Phill: the LEFT ball aims (slides on a horizontal track; calibrated no-pad speed curve). The RIGHT ball IS the cannon: the right thumb
@@ -2290,7 +2291,8 @@
     else { recDb(); try { const k = 'bhd.sf.rec'; const old = JSON.parse(localStorage.getItem(k) || '[]'); old.push(doc); localStorage.setItem(k, JSON.stringify(old.slice(-40))); } catch (e) {} }
   }
   function recCtl(x, y) {   // which control a touch landed on
-    if (!foldMode()) return 'slab'; if (floatOn()) return y < 56 ? 'other' : (x > W / 2) !== isOrbs() ? 'aim' : 'move'; const [mv, am] = foldSliders();
+    if (!foldMode()) return 'slab'; if (aimMode === 'blocksSlider') return y > blockTop() ? (x > W / 2 ? 'aim' : 'move') : 'other';
+    if (floatOn()) return y < 56 ? 'other' : (x > W / 2) !== isOrbs() ? 'aim' : 'move'; const [mv, am] = foldSliders();
     if (joyOn() ? inJoy(x, y) : x > am.x0 - 30 && x < am.x1 + 30 && Math.abs(y - am.y) < 34) return 'aim';
     if (x > mv.x0 - 30 && x < mv.x1 + 30 && Math.abs(y - mv.y) < 34) return 'move'; return 'other';
   }
@@ -2399,7 +2401,8 @@
     if (!ctx || !foldMode() || (typeof B !== 'undefined' && B.on)) return;
     if (floatOn()) { if (e.clientY < 56) return; const fs = foldSliders().find((q) => q.id === ((e.clientX > W / 2) !== isOrbs() ? 'aim' : 'move'));
       e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); foldHeld.set(e.pointerId, fs); floatC.set(e.pointerId, { x: e.clientX, y: e.clientY }); foldLastX.set(e.pointerId, e.clientX); if (aimMode === 'raw' && fs.id === 'aim') rawAim(e.clientX); return; }
-    const sl = foldSliders().find((q) => q.id === 'aim' && joyOn() ? inJoy(e.clientX, e.clientY) : e.clientX > q.x0 - 30 && e.clientX < q.x1 + 30 && Math.abs(e.clientY - q.y) < 34); if (!sl) return;
+    const sl = aimMode === 'blocksSlider' ? (e.clientY > blockTop() ? foldSliders().find((q) => q.id === (e.clientX > W / 2 ? 'aim' : 'move')) : null)   // blocks: anywhere in a block works like its slider
+      : foldSliders().find((q) => q.id === 'aim' && joyOn() ? inJoy(e.clientX, e.clientY) : e.clientX > q.x0 - 30 && e.clientX < q.x1 + 30 && Math.abs(e.clientY - q.y) < 34); if (!sl) return;
     e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); foldHeld.set(e.pointerId, sl); if (sl.id === 'aim' && joyOn()) foldJoy.set(e.pointerId, { x: e.clientX, y: e.clientY }); else foldSet(sl, e.clientX);
     if (sl.id === 'aim' && !G.on) firing = { key: true };   // in the toy, holding the aim handle fires (like holding the aim thumb)
   }, true);
@@ -2413,8 +2416,8 @@
     if (floatOn()) { const dx = e.clientX - lx;
       const fc = floatC.get(e.pointerId), ly = fc.ly ?? e.clientY, dy = e.clientY - ly; fc.ly = e.clientY;
       if (aimMode === 'reticle' && sl.id === 'aim') { xhInit(); const k = XH_GAIN * fitK(e.pointerId, Math.hypot(dx, dy) * (dx + dy >= 0 ? 1 : -1), e.timeStamp); xh.x += dx * k; xh.y += dy * k; xhAim(); return; }
-      if (sl.id === 'move' && !isOrbs()) { railTarget = clamp(railTarget + dx / (sl.x1 - sl.x0) * (W - 2 * RAIL_PAD) / W * (aimMode === 'floatFit' || aimMode === 'reticle' ? Math.max(.8, fitK(e.pointerId, dx, e.timeStamp)) : 1), 0, 1); return; }
-      if ((aimMode === 'orbsFit' || aimMode === 'floatFit') && sl.id === 'aim') { setAimAng(AIM_MIN + clamp(foldVal(sl) + dx / (sl.x1 - sl.x0) * fitK(e.pointerId, dx, e.timeStamp), 0, 1) * (AIM_MAX - AIM_MIN)); return; }
+      if (sl.id === 'move' && !isOrbs()) { railTarget = clamp(railTarget + dx / (sl.x1 - sl.x0) * (W - 2 * RAIL_PAD) / W * (fitFloat() || aimMode === 'reticle' ? Math.max(.8, fitK(e.pointerId, dx, e.timeStamp)) : 1), 0, 1); return; }
+      if ((aimMode === 'orbsFit' || fitFloat()) && sl.id === 'aim') { setAimAng(AIM_MIN + clamp(foldVal(sl) + dx / (sl.x1 - sl.x0) * fitK(e.pointerId, dx, e.timeStamp), 0, 1) * (AIM_MAX - AIM_MIN)); return; }
       if (aimMode === 'raw') { rawAim(e.clientX); return; }
       if (isOrbs() && sl.id === 'move') { orbMInit(); const bx = orbMBox(), mk = aimMode === 'orbsFit' ? Math.max(.8, fitK(e.pointerId, Math.hypot(dx, dy) * (dx + dy >= 0 ? 1 : -1), e.timeStamp)) : 1;
         orbM.x = clamp(orbM.x + dx * mk, bx.x0, bx.x1); orbM.y = clamp(orbM.y + dy * mk, bx.y0, bx.y1);
@@ -2423,7 +2426,7 @@
       setAimAng(AIM_MIN + clamp(foldVal(sl) + dx / (sl.x1 - sl.x0) * joyGain(sl, e.clientX, e.clientY, vNow, floatC.get(e.pointerId)) * (aimMode === 'custom' ? custFactor(e.clientX, e.clientY) : aimMode === 'custom2' ? custFactor2(e.clientX, e.clientY) : 1), 0, 1) * (AIM_MAX - AIM_MIN)); return; }
     if (joyOn()) foldJoy.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const jv = joyV.get(e.pointerId) || { t: e.timeStamp, v: 0 }, vdt = Math.max(1, e.timeStamp - jv.t) / 1000, vNow = jv.v * .6 + Math.abs(e.clientX - lx) / vdt * .4; joyV.set(e.pointerId, { t: e.timeStamp, v: vNow });
-    const u = clamp(foldVal(sl) + (e.clientX - lx) / (sl.x1 - sl.x0) * (joyOn() ? joyGain(sl, e.clientX, e.clientY, vNow) : aimMode === 'scrubFit' ? fitK(e.pointerId, e.clientX - lx, e.timeStamp) : fineK(sl, e.clientY)), 0, 1); setAimAng(AIM_MIN + u * (AIM_MAX - AIM_MIN)); }, true);
+    const u = clamp(foldVal(sl) + (e.clientX - lx) / (sl.x1 - sl.x0) * (joyOn() ? joyGain(sl, e.clientX, e.clientY, vNow) : fitScrub() ? fitK(e.pointerId, e.clientX - lx, e.timeStamp) : fineK(sl, e.clientY)), 0, 1); setAimAng(AIM_MIN + u * (AIM_MAX - AIM_MIN)); }, true);
   const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId); foldLastX.delete(e.pointerId); foldJoy.delete(e.pointerId); joyV.delete(e.pointerId); floatC.delete(e.pointerId); fitS.delete(e.pointerId);
     if (sl.id === 'aim' && firing && firing.key) firing = null; try { localStorage.setItem('bhd.toy.aim', aimAng); localStorage.setItem('bhd.toy.rail', railTarget); } catch (err) {} };
   cv.addEventListener('pointerup', foldUp, true); cv.addEventListener('pointercancel', foldUp, true);
@@ -2467,7 +2470,29 @@
     g.strokeStyle = rgba('#FDE8B9', onA ? .9 : .55); g.lineWidth = 2.5; g.beginPath(); g.moveTo(lx, tr.y); g.lineTo(lx + Math.cos(aimAng) * 10, tr.y + Math.sin(aimAng) * 10); g.stroke();   // little aim tick
     g.restore();
   }
+  // SLOT BLOCKS (Phill, Dec 11, drawing): instead of sliders or pads, two see-through blocks fill the lower screen, one each side of the
+  // cannon, and always leave a perfect slot for the laser. Their inner edges re-form in real time with the cannon and the laser's angle,
+  // so it feels like your thumbs are shaping the blocks around the light. Input = "No pads (calibrated v2)" or "Slider (calibrated)".
+  const BLOCK_SLOT = 20, BLOCK_POCKET = 36, blockTop = () => H * .5;
+  function drawBlocks() {
+    const held = [...foldHeld.values()], onA = held.some((q) => q.id === 'aim'), onM = held.some((q) => q.id === 'move');
+    const c = cannon(), d = { x: Math.cos(aimAng), y: Math.sin(aimAng) }, T = blockTop(), Bt = H - 8, yK = c.y - BLOCK_POCKET, m = 8, r = 18;
+    const at = (side, Y) => { const nx = -d.y * side, ny = d.x * side, px = c.x + nx * BLOCK_SLOT, py = c.y + ny * BLOCK_SLOT, t = (Y - py) / (d.y || -1e-6); return px + t * d.x; };   // side -1 = left edge of the slot
+    const t0 = performance.now() / 1000;
+    for (const side of [-1, 1]) { const on = side < 0 ? onM : onA, xT = at(side, T), xK = at(side, yK), far = side < 0 ? -60 : W + 60, xP = side < 0 ? Math.min(xK, c.x - BLOCK_POCKET) : Math.max(xK, c.x + BLOCK_POCKET);
+      g.save(); g.beginPath(); g.roundRect ? g.roundRect(m, T, W - 2 * m, Bt - T, r) : g.rect(m, T, W - 2 * m, Bt - T); g.clip();   // block body, cut by the slot
+      g.beginPath(); g.moveTo(far, T - 1); g.lineTo(xT, T - 1); g.lineTo(xK, yK); g.lineTo(xP, yK + 10); g.lineTo(xP, H + 60); g.lineTo(far, H + 60); g.closePath();
+      const hue = side < 0 ? 275 : 320, gr = g.createLinearGradient(0, T, 0, Bt);
+      gr.addColorStop(0, 'hsla(' + hue + ',90%,70%,' + (on ? .16 : .09) + ')'); gr.addColorStop(1, 'hsla(' + hue + ',90%,55%,' + (on ? .26 : .16) + ')');
+      g.fillStyle = gr; g.fill();
+      g.lineWidth = on ? 2.4 : 1.6; g.strokeStyle = 'hsla(' + hue + ',100%,80%,' + (on ? .75 : .42) + ')'; g.stroke();
+      g.globalAlpha = .5 + .2 * Math.sin(t0 * 3); g.shadowColor = 'hsl(' + hue + ',100%,70%)'; g.shadowBlur = on ? 12 : 6;   // the slot edge glows
+      g.beginPath(); g.moveTo(xT, T); g.lineTo(xK, yK); g.lineTo(xP, yK + 10); g.lineTo(xP, H); g.strokeStyle = 'hsla(' + hue + ',100%,85%,.9)'; g.lineWidth = 2; g.stroke();
+      g.restore(); }
+    g.save(); g.lineWidth = 1.2; g.strokeStyle = rgba('#FDE8B9', .18); g.beginPath(); g.roundRect ? g.roundRect(m, T, W - 2 * m, Bt - T, r) : g.rect(m, T, W - 2 * m, Bt - T); g.stroke(); g.restore();
+  }
   function drawFoldSliders() {
+    if (blocksOn()) { drawBlocks(); return; }
     if (foldMode() && isOrbs()) { orbMInit(); orbC = { x: orbM.x, y: orbM.y }; drawOrbs(); return; }
     orbC = null;
     if (foldMode() && aimMode === 'reticle') { xhAim(); const on = [...foldHeld.values()].some((q) => q.id === 'aim'); g.save();   // crosshair; barrel follows it as the cannon slides
