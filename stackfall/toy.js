@@ -2722,7 +2722,9 @@
       g.globalAlpha = .55 + .2 * Math.sin(t0 * 3); g.shadowColor = 'hsl(' + hue + ',100%,70%)'; g.shadowBlur = on ? 12 : 6;   // lit lip of the slot
       g.beginPath(); wall.forEach(([x, y], k) => k ? g.lineTo(x, y) : g.moveTo(x, y)); g.strokeStyle = 'hsla(' + hue + ',100%,88%,.95)'; g.lineWidth = 2; g.stroke();
       g.restore(); }
-    g.save(); g.lineWidth = 1.2; g.strokeStyle = rgba('#FDE8B9', .16); frame(); g.stroke(); g.restore();
+    g.save(); if (blk.edges && blk.edges[0] && blk.edges[1]) { const L = blk.edges[0], R = blk.edges[1]; g.beginPath(); g.rect(-99, -99, W + 198, H + 198);   // Phill: the frame line must not bridge the laser's slot
+      g.moveTo(L[0][0], L[0][1] - 40); L.forEach(([x, y]) => g.lineTo(x, y)); for (let k = R.length - 1; k >= 0; k--) g.lineTo(R[k][0], R[k][1]); g.lineTo(R[0][0], R[0][1] - 40); g.closePath(); g.clip('evenodd'); }
+    g.lineWidth = 1.2; g.strokeStyle = rgba('#FDE8B9', .16); frame(); g.stroke(); g.restore();
     if (bi) { const sx = bi.x < W / 2 ? 0 : W, inw = bi.x < W / 2 ? 1 : -1, pulse = .7 + .3 * Math.sin(t0 * 6), L = Math.hypot(bi.ox, bi.oy) || 1; g.save();   // cushion dent where the main beam banks
       const gr2 = g.createRadialGradient(sx, bi.y, 2, sx, bi.y, 46); gr2.addColorStop(0, 'hsla(185,100%,75%,' + (.55 * pulse) + ')'); gr2.addColorStop(1, 'hsla(185,100%,60%,0)');
       g.fillStyle = gr2; g.beginPath(); g.ellipse(sx, bi.y, 16, 46, 0, 0, 7); g.fill();
