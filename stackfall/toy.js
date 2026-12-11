@@ -7,7 +7,7 @@
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
-  const cv = $('cv'), g = cv.getContext('2d');
+  const cv = $('cv'); let g = cv.getContext('2d');
   let W = 0, H = 0, DPR = 1;
   function resize() { DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; }
   addEventListener('resize', resize); resize();
@@ -1101,6 +1101,7 @@
       if (t >= (goal.noteAt || 0)) { goal.noteAt = t + 30 / T.bpm; gHit(goal, { banked: false }, t); goal.flash = t; }
       if (goal.lightLeft <= 0) { goal.lightLeft = 0; gClear(goal, t); }
     }
+    if (sprawlOn()) sprawlStep(dt * P, t);
     // the black hole drinks light: every HOLE_FEED s of light counts as one ball (its melody note plays).
     // Phill (Dec 7): much longer than shapes, since stray and background beams also feed it (was .35 s)
     G.suckP = (G.suckP || []).filter((q) => { const hh = q.h; if (!G.stacks.includes(hh)) return false; const ddx = (q.tx ?? hh.x) - q.x, ddy = (q.ty ?? hh.y) - q.y, d = Math.hypot(ddx, ddy); q.v += dt * 520; const m = Math.min(d, q.v * dt); q.x += ddx / (d || 1) * m; q.y += ddy / (d || 1) * m; return d > 3 && t - q.t0 < 2; });
@@ -1490,7 +1491,7 @@
   // away (about half the sideways shift the pull gives). Light only: the repel never moves the barrel (only the pull does). While the main beam is pulled, a warm pad in the
   // current chord swells: the closer the straight line would have passed to the opening's centre, the louder and brighter (still subtle).
   const PULL_AIM_RATE = 4, PULL_EXTRA = 30, REP_W = PULL_EXTRA / 2, REP_A = .16, PULL_GAIN = .055; let pullPad = null;
-  const pullOn = () => (aimMode === 'blocksDuo4' || aimMode === 'bankDuo') && foldMode();
+  const pullOn = () => (aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo') && foldMode();
   function pullPadStep(lv, t) {
     if (!ctx || T.muted || G.paused || !G.on) lv = 0;
     if (!lv) { if (pullPad) { const p = pullPad; if (!p.off) { p.off = true; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, .5); p.stopAt = t + 3; } if (t > p.stopAt) { for (const o of p.oscs) o.o.stop(); pullPad = null; } } return; }
@@ -2306,7 +2307,7 @@
   let sliderPref = false; try { sliderPref = localStorage.getItem('bhd.sf.sliders') === '1'; } catch (e) {}
   // Phill (Dec 11, slab recording): the slot-block joysticks work on closed foldables and regular phones too: picking one in Aim control
   // turns it on for any screen (no separate "Slider controls" tick needed). Other modes keep the slab default (aim at the finger).
-  const BLOCK_SET = new Set(['blocksFloat', 'blocksSlider', 'blocksDuo', 'blocksDuo2', 'blocksDuo3', 'blocksDuo4', 'bankDuo']);
+  const BLOCK_SET = new Set(['blocksFloat', 'blocksSlider', 'blocksDuo', 'blocksDuo2', 'blocksDuo3', 'blocksDuo4', 'sprawl', 'bankDuo']);
   const foldMode = () => sliderPref || BLOCK_SET.has(aimMode) || (W >= 600 && W / H > .72 && W / H < 1.45);
   // AIM MODE test toggle (Phill, Dec 11): 'scrub' = slider, finer when dragged below; 'joyFast' = round joystick pad, fast near its centre, fine at the edge;
   // 'joyFine' = the reverse. The joystick never jumps on touch: thumb travel turns the aim, scaled by how far the thumb is from the pad's centre.
@@ -2320,8 +2321,8 @@
   // are a further CAL_SLOW finer, easing to normal by CAL_V1 px/s.
   // FLOAT (Phill, Dec 11): no visible pads. Right half of the screen aims, left half moves the cannon; wherever a thumb lands is its centre,
   // and aim uses the calibrated curve around that spot. For recording where his thumbs go naturally.
-  const floatOn = () => (aimMode === 'float' || aimMode === 'raw' || aimMode === 'custom' || aimMode === 'custom2' || isOrbs() || aimMode === 'floatFit' || aimMode === 'blocksFloat' || aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'bankDuo' || aimMode === 'reticle') && foldMode(), floatC = new Map();
-  const fitFloat = () => aimMode === 'floatFit' || aimMode === 'blocksFloat' || aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'bankDuo', fitScrub = () => aimMode === 'scrubFit' || aimMode === 'blocksSlider', blocksOn = () => foldMode() && (aimMode === 'blocksFloat' || aimMode === 'blocksSlider' || aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'bankDuo');
+  const floatOn = () => (aimMode === 'float' || aimMode === 'raw' || aimMode === 'custom' || aimMode === 'custom2' || isOrbs() || aimMode === 'floatFit' || aimMode === 'blocksFloat' || aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo' || aimMode === 'reticle') && foldMode(), floatC = new Map();
+  const fitFloat = () => aimMode === 'floatFit' || aimMode === 'blocksFloat' || aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo', fitScrub = () => aimMode === 'scrubFit' || aimMode === 'blocksSlider', blocksOn = () => foldMode() && (aimMode === 'blocksFloat' || aimMode === 'blocksSlider' || aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo');
   function isOrbs() { return aimMode === 'orbs' || aimMode === 'orbsFit'; }
   // FLOATING BALLS (Phill, Dec 11): two balls the thumbs push around (no jump on touch; each ball moves with the thumb's motion).
   // Phill: the LEFT ball aims (slides on a horizontal track; calibrated no-pad speed curve). The RIGHT ball IS the cannon: the right thumb
@@ -2521,7 +2522,7 @@
     if (floatOn()) { const dx = e.clientX - lx;
       const fc = floatC.get(e.pointerId), ly = fc.ly ?? e.clientY, dy = e.clientY - ly; fc.ly = e.clientY;
       if (aimMode === 'reticle' && sl.id === 'aim') { xhInit(); const k = XH_GAIN * fitK(e.pointerId, Math.hypot(dx, dy) * (dx + dy >= 0 ? 1 : -1), e.timeStamp); xh.x += dx * k; xh.y += dy * k; xhAim(); return; }
-      if ((aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'bankDuo') && sl.id === 'move') { const bank = aimMode === 'bankDuo';   // DUO 3 (Phill, Dec 11): duo, plus the LEFT thumb can steer the aim. His cannon thumb slid
+      if ((aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo') && sl.id === 'move') { const bank = aimMode === 'bankDuo';   // DUO 3 (Phill, Dec 11): duo, plus the LEFT thumb can steer the aim. His cannon thumb slid
         // along a line tilted ~MOVE_ROT (his recordings), so motion along it slides exactly as before; a push across it (beyond DUO_DEAD x the
         // along part) turns the aim at DUO3_K of the right thumb's rate, FIT speeds: up = aim right, down = aim left.
         const mr = moveRot(), ca = Math.cos(mr), sa = Math.sin(mr), along = dx * ca + dy * sa, across = dx * sa - dy * ca, ac = Math.sign(across) * Math.max(0, Math.abs(across) - DUO_DEAD * Math.abs(along));
@@ -2535,7 +2536,7 @@
         const ms = foldSliders().find((q) => q.id === 'move');
         railTarget = clamp(railTarget + dx / (ms.x1 - ms.x0) * (W - 2 * RAIL_PAD) / W * Math.max(.8, fitK('s' + e.pointerId, dx, e.timeStamp)), 0, 1);
         if (dy) setAimAng(AIM_MIN + clamp(foldVal(sl) + dy * DUO2_K / (sl.x1 - sl.x0) * fitK(e.pointerId, dy, e.timeStamp), 0, 1) * (AIM_MAX - AIM_MIN)); return; }
-      if ((aimMode === 'blocksDuo' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'bankDuo') && sl.id === 'aim') {   // DUO (Phill, Dec 11): right thumb aims AND slides. In his no-calibration run the aim
+      if ((aimMode === 'blocksDuo' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo') && sl.id === 'aim') {   // DUO (Phill, Dec 11): right thumb aims AND slides. In his no-calibration run the aim
         // thumb swept a line tilted DUO_ROT (down to the right), so motion along that line aims (FIT speeds) and only a deliberate push across
         // it (beyond DUO_DEAD x the along part, so normal aim strokes don't wobble the cannon) slides the cannon: up/right = right, down/left = left.
         const ca = Math.cos(DUO_ROT), sa = Math.sin(DUO_ROT), along = dx * ca + dy * sa, across = dx * sa - dy * ca, ac = Math.sign(across) * Math.max(0, Math.abs(across) - DUO_DEAD * Math.abs(along));
@@ -2639,7 +2640,7 @@
       const gr = g.createLinearGradient(0, T, 0, Bt); gr.addColorStop(0, 'hsla(' + hue + ',90%,70%,' + (on ? .16 : .09) + ')'); gr.addColorStop(1, 'hsla(' + hue + ',90%,55%,' + (on ? .26 : .16) + ')');
       g.fillStyle = gr; g.fill(); g.lineWidth = on ? 2.2 : 1.4; g.strokeStyle = 'hsla(' + hue + ',100%,80%,' + (on ? .6 : .35) + ')'; g.stroke();
       g.save(); g.clip();   // ---- texture inside this block
-      if (side < 0 && (aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4') && !bankV) { g.setLineDash([14, 10]); g.lineDashOffset = -blk.rot * 140 - t0 * 4;   // this thumb can turn the aim too: faint contour arcs
+      if (side < 0 && (aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'sprawl') && !bankV) { g.setLineDash([14, 10]); g.lineDashOffset = -blk.rot * 140 - t0 * 4;   // this thumb can turn the aim too: faint contour arcs
         for (let k = 1; k <= 7; k++) { g.strokeStyle = 'hsla(' + hue + ',100%,84%,' + ((on ? .2 : .1) * (1.1 - k / 8)) + ')'; g.lineWidth = 1.1; g.beginPath(); g.arc(c.x, c.y, 42 + k * 34, -Math.PI, 0); g.stroke(); } g.setLineDash([]); }
       if (bankV) {   // bank: stripes running the way the light leaves its first wall (or along the beam on a direct shot)
         let ux = bi ? bi.ox : d.x, uy = bi ? bi.oy : d.y; const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul; const sp = 24, flow = (t0 * 22 + blk.rot * 300) % sp;
@@ -2659,7 +2660,7 @@
             for (let ang = -Math.PI + off; ang < 0; ang += step) { const ca = Math.cos(ang), sa = Math.sin(ang); g.moveTo(c.x + ca * (R - 4), c.y + sa * (R - 4)); g.lineTo(c.x + ca * (R + 4), c.y + sa * (R + 4)); }
             g.stroke();
           } else { g.setLineDash([14, 10]); g.lineDashOffset = -(blk.rot * R) - t0 * 6 * (k % 2 ? 1 : -1); g.beginPath(); g.arc(c.x, c.y, R, -Math.PI, 0); g.stroke(); g.setLineDash([]); } }
-        if (aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4') { const sp = 26, ca = Math.cos(DUO_ROT), sa = Math.sin(DUO_ROT), ox = c.x + 170 * ca, oy = c.y - 120;   // grain across the aim arc: this thumb slides too
+        if (aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'sprawl') { const sp = 26, ca = Math.cos(DUO_ROT), sa = Math.sin(DUO_ROT), ox = c.x + 170 * ca, oy = c.y - 120;   // grain across the aim arc: this thumb slides too
           for (let k = -12; k <= 12; k++) { const sh = ((blk.slide * 1.2 + k * sp) % (sp * 25) + sp * 25) % (sp * 25) - sp * 12.5, px = ox + sh * ca, py = oy + sh * sa, a = (on ? .22 : .12) * clamp(1 - Math.abs(sh) / 330, 0, 1);
             g.strokeStyle = 'hsla(' + hue + ',100%,85%,' + a + ')'; g.lineWidth = 1.1; g.beginPath(); g.moveTo(px - sa * 200, py + ca * 200); g.lineTo(px + sa * 200, py - ca * 200); g.stroke(); } }
         if (!sliderT) for (const [pid, q] of held) if (q.id === 'aim') { const fc = floatC.get(pid); if (!fc) continue; fc.t0 = fc.t0 || t0;   // ripple from where the thumb landed
@@ -2684,8 +2685,57 @@
       g.setLineDash([5, 6]); g.lineDashOffset = -t0 * 30; g.strokeStyle = 'hsla(185,100%,85%,.5)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(bi.x, bi.y); g.lineTo(bi.x + bi.ox / L * 60, bi.y + bi.oy / L * 60); g.stroke(); g.setLineDash([]);   // ghost of the leaving angle
       g.restore(); }
   }
+  // SPRAWL joystick (Phill, Dec 11): duo 4 controls and look, but falling shapes push the blocks out of the way too, the way the laser's slot
+  // does. A shape sinking into the blocks gets engulfed in a bubble of empty space, and little thruster lasers on the bubble's rim spray
+  // well-aimed sparks at its walls: support welders working on holes that never open, but every spark adds to the clear (SPRAWL_RATE of
+  // the laser's power at full engulf). Claude's numbers: bubble = R + SPRAWL_PAD, 3-5 welders per shape, rate .3.
+  const SPRAWL_PAD = 16, SPRAWL_RATE = .3, sprawlOn = () => aimMode === 'sprawl' && foldMode() && LASER;
+  const sprawlEng = (s) => clearable(s) ? clamp((s.y + s.R - blockTop()) / (s.R * 2), 0, 1) : 0;
+  function sprawlStep(dt, t) {
+    for (const s of [...G.stacks]) { const e = sprawlEng(s); s.swE = (s.swE || 0) + (e - (s.swE || 0)) * Math.min(1, dt * 6); if (e <= 0 || !G.stacks.includes(s)) continue;
+      s.lightLeft -= dt * SPRAWL_RATE * e; s.lightAt = t; if (s.lightLeft <= 0) { s.lightLeft = 0; gClear(s, t); } }
+  }
+  const sprawlRb = (s, e) => (s.R + SPRAWL_PAD) * (.6 + .4 * e);
+  function sprawlHoles(q, grow) {   // the empty space each engulfed shape pushes into the blocks: a bubble round the shape plus a soft neck up to where it came in
+    const T = blockTop(); q.beginPath();
+    for (const s of G.stacks) { const e = s.swE || 0; if (e < .02 || !clearable(s)) continue; const Rb = sprawlRb(s, e) + grow, top = T - 30, nk = Rb * .55 + grow, wob = Math.sin(performance.now() / 600 + (s.seed || 0)) * 4;
+      q.moveTo(s.x + Rb, s.y); q.arc(s.x, s.y, Rb, 0, Math.PI * 2);
+      if (s.y - Rb > top) { q.moveTo(s.x - Rb * .8, s.y - Rb * .5); q.bezierCurveTo(s.x - Rb * .5, s.y - Rb * 1.2, s.x - nk + wob, top + (s.y - top) * .3, s.x - nk + wob, top);
+        q.lineTo(s.x + nk + wob, top); q.bezierCurveTo(s.x + nk + wob, top + (s.y - top) * .3, s.x + Rb * .5, s.y - Rb * 1.2, s.x + Rb * .8, s.y - Rb * .5); q.closePath(); } }
+  }
+  let swCv = null;
+  function drawBlocksSprawl() {   // blocks drawn off-screen, then the shapes' space is cut out with a glowing lip, so overlapping bubbles merge smoothly
+    if (!swCv) swCv = document.createElement('canvas'); if (swCv.width !== cv.width || swCv.height !== cv.height) { swCv.width = cv.width; swCv.height = cv.height; }
+    const q = swCv.getContext('2d'), g0 = g; q.setTransform(1, 0, 0, 1, 0, 0); q.clearRect(0, 0, swCv.width, swCv.height); q.setTransform(DPR, 0, 0, DPR, 0, 0);
+    g = q; try { drawBlocks(); } finally { g = g0; }
+    // (lip drawn below, after the cut)
+    q.save(); q.globalCompositeOperation = 'destination-out'; q.fillStyle = '#000'; sprawlHoles(q, 0); q.fill('nonzero'); q.restore();
+    if (!swCv.lip) swCv.lip = document.createElement('canvas'); const lc = swCv.lip; if (lc.width !== cv.width || lc.height !== cv.height) { lc.width = cv.width; lc.height = cv.height; }
+    const l = lc.getContext('2d'); l.setTransform(1, 0, 0, 1, 0, 0); l.clearRect(0, 0, lc.width, lc.height); l.setTransform(DPR, 0, 0, DPR, 0, 0);   // lit lip = (space + 3 px) minus space, kept inside the block frame
+    l.fillStyle = 'rgba(255,190,245,.8)'; sprawlHoles(l, 3); l.fill('nonzero'); l.globalCompositeOperation = 'destination-out'; sprawlHoles(l, 0); l.fill('nonzero'); l.globalCompositeOperation = 'source-over';
+    q.save(); q.beginPath(); q.rect(9, blockTop() + 1, W - 18, H - blockTop() - 10); q.clip(); q.shadowColor = '#ff7ae8'; q.shadowBlur = 8; q.setTransform(1, 0, 0, 1, 0, 0); q.drawImage(lc, 0, 0); q.restore();
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(swCv, 0, 0); g.restore();
+  }
+  const swP = [];   // welder sparks
+  function drawSprawl(t0, dt) {   // rims, nozzles and spark streams around engulfed shapes (drawn after the blocks)
+    g.save(); g.globalCompositeOperation = 'lighter';
+    for (const s of G.stacks) { const e = s.swE || 0; if (e < .02 || !clearable(s)) continue; const Rb = sprawlRb(s, e), hue = s.x < cannon().x ? 275 : 320;
+      const n = 3 + Math.round(2 * e), spin = t0 * .4 + (s.seed || 0);
+      for (let k = 0; k < n; k++) { const a = spin + k * Math.PI * 2 / n, nx = s.x + Math.cos(a) * (Rb + 4), ny = s.y + Math.sin(a) * (Rb + 4); if (ny < blockTop() - 2) continue;   // only welders sitting in the block
+        g.fillStyle = 'hsla(' + hue + ',100%,88%,' + (.8 * e) + ')'; g.beginPath(); g.arc(nx, ny, 2.6, 0, 7); g.fill();
+        const v = s.verts && s.verts[(k * 2 + Math.floor(t0 * 3)) % s.verts.length], j = s.verts && s.verts[((k * 2 + Math.floor(t0 * 3)) + 1) % s.verts.length];   // aim at a point on the wall
+        const f = (Math.sin(t0 * 5 + k) + 1) / 2, tx = v ? s.x + v[0] + (j[0] - v[0]) * f : s.x, ty = v ? s.y + v[1] + (j[1] - v[1]) * f : s.y;
+        g.strokeStyle = 'hsla(' + (hue + 20) + ',100%,85%,' + (.35 * e) + ')'; g.lineWidth = 1; g.beginPath(); g.moveTo(nx, ny); g.lineTo(tx, ty); g.stroke();   // faint aiming thread
+        if (Math.random() < dt * 40 * e) { const dx = tx - nx, dy = ty - ny, L = Math.hypot(dx, dy) || 1; swP.push({ x: nx, y: ny, vx: dx / L * 420, vy: dy / L * 420, tx, ty, life: L / 420, age: 0, h: hue + 30, s }); } } }
+    for (let i = swP.length - 1; i >= 0; i--) { const q = swP[i]; q.age += dt; if (q.age > q.life + .25) { swP.splice(i, 1); continue; }
+      if (q.age <= q.life) { q.x += q.vx * dt; q.y += q.vy * dt + (q.s ? q.s.vy || 0 : 0) * dt; glowDot(q.x, q.y, 1.4, 'hsl(' + q.h + ',100%,75%)', .8); }
+      else { if (!q.hit) { q.hit = true; for (let k = 0; k < 3; k++) swP.push({ x: q.x, y: q.y, vx: (Math.random() - .5) * 160, vy: -Math.random() * 120, life: 0, age: 0, spark: .2 + Math.random() * .2, h: 45 }); }   // weld splash
+        } if (q.spark) { q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 300 * dt; q.life = q.spark; if (q.age < q.spark) { g.fillStyle = 'hsla(45,100%,70%,' + (1 - q.age / q.spark) + ')'; g.fillRect(q.x - .8, q.y - .8, 1.6, 1.6); } } }
+    if (swP.length > 500) swP.splice(0, swP.length - 500);
+    g.restore();
+  }
   function drawFoldSliders() {
-    if (blocksOn()) { drawBlocks(); return; }
+    if (blocksOn()) { if (sprawlOn()) drawBlocksSprawl(); else drawBlocks(); if (sprawlOn()) { const t0 = performance.now() / 1000, dt = Math.min(.05, t0 - (drawSprawl.t || t0)); drawSprawl.t = t0; drawSprawl(t0, dt); } return; }
     if (foldMode() && isOrbs()) { orbMInit(); orbC = { x: orbM.x, y: orbM.y }; drawOrbs(); return; }
     orbC = null;
     if (foldMode() && aimMode === 'reticle') { xhAim(); const on = [...foldHeld.values()].some((q) => q.id === 'aim'); g.save();   // crosshair; barrel follows it as the cannon slides
