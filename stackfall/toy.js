@@ -2212,12 +2212,15 @@
   // pad radius (never reaches the slow edge), and most moves are slow micro-corrections (median 26 px/s). So 'joyCal' keeps the fast core
   // (JOY_HI) only within CAL_R0 of the radius and is fully fine (CAL_LO) by CAL_R1, inside his real reach; slow thumb moves (< CAL_V0 px/s)
   // are a further CAL_SLOW finer, easing to normal by CAL_V1 px/s.
+  // FLOAT (Phill, Dec 11): no visible pads. Right half of the screen aims, left half moves the cannon; wherever a thumb lands is its centre,
+  // and aim uses the calibrated curve around that spot. For recording where his thumbs go naturally.
+  const floatOn = () => aimMode === 'float' && foldMode(), floatC = new Map();
   const CAL_R0 = .12, CAL_R1 = .45, CAL_LO = .25, CAL_V0 = 40, CAL_V1 = 150, CAL_SLOW = .5, joyV = new Map();
   // Phill (Dec 11, drawing): the pad fills the whole bottom-right corner: a quarter-ellipse from the corner (JOY_RX of the width, JOY_RY of the height).
   const JOY_RX = .46, JOY_RY = .44;
   const joyPad = () => { const rx = W * JOY_RX, ry = H * JOY_RY; return { rx, ry, cx: W - rx * .42, cy: H - ry * .42, R: Math.min(rx, ry) * .62 }; };
   const inJoy = (x, y) => { const p = joyPad(); return x <= W && y <= H && ((W - x) / p.rx) ** 2 + ((H - y) / p.ry) ** 2 <= 1; };
-  const joyGain = (sl, x, y, v) => { if (aimMode === 'joyCal') { const p = joyPad(), d = Math.hypot(x - p.cx, y - p.cy) / p.R, k = clamp((d - CAL_R0) / (CAL_R1 - CAL_R0), 0, 1), f = 1 - k * k * (3 - 2 * k), sv = clamp(((v || 0) - CAL_V0) / (CAL_V1 - CAL_V0), 0, 1); return (CAL_LO + (JOY_HI - CAL_LO) * f) * (CAL_SLOW + (1 - CAL_SLOW) * sv); }
+  const joyGain = (sl, x, y, v, c) => { if (aimMode === 'joyCal' || c) { const p = joyPad(), d = Math.hypot(x - (c ? c.x : p.cx), y - (c ? c.y : p.cy)) / p.R, k = clamp((d - CAL_R0) / (CAL_R1 - CAL_R0), 0, 1), f = 1 - k * k * (3 - 2 * k), sv = clamp(((v || 0) - CAL_V0) / (CAL_V1 - CAL_V0), 0, 1); return (CAL_LO + (JOY_HI - CAL_LO) * f) * (CAL_SLOW + (1 - CAL_SLOW) * sv); }
     const p = joyPad(), d = clamp(Math.hypot(x - p.cx, y - p.cy) / p.R, 0, 1), f = aimMode === 'joyFast' ? 1 - d : d; return JOY_LO + (JOY_HI - JOY_LO) * f; };
   const foldJoy = new Map();   // pointer id -> thumb spot, for drawing
   // THUMB RECORDER (Phill, Dec 11): with "Record my thumbs" on, touches, aim and hits are saved in chunks to this test page's database
@@ -2234,7 +2237,7 @@
     else { recDb(); try { const k = 'bhd.sf.rec'; const old = JSON.parse(localStorage.getItem(k) || '[]'); old.push(doc); localStorage.setItem(k, JSON.stringify(old.slice(-40))); } catch (e) {} }
   }
   function recCtl(x, y) {   // which control a touch landed on
-    if (!foldMode()) return 'slab'; const [mv, am] = foldSliders();
+    if (!foldMode()) return 'slab'; if (floatOn()) return y < 56 ? 'other' : x > W / 2 ? 'aim' : 'move'; const [mv, am] = foldSliders();
     if (joyOn() ? inJoy(x, y) : x > am.x0 - 30 && x < am.x1 + 30 && Math.abs(y - am.y) < 34) return 'aim';
     if (x > mv.x0 - 30 && x < mv.x1 + 30 && Math.abs(y - mv.y) < 34) return 'move'; return 'other';
   }
@@ -2294,16 +2297,23 @@
     let litN = 0; for (const s of S) litN += s[4];
     const outcomes = ev.filter((e) => e[0] === 'c' || e[0] === 'x' || e[0] === 'l').map((e) => [e[0], r2(e[1]), e[2], e[3]]);
     const mx = moveP.map((e) => e[4]);
+    // SCREEN-WIDE (Phill, Dec 11): where each thumb is on the whole screen, in screen fractions (16 x 16 grid, row 0 = top)
+    const scr = {}; for (const ctl of ['aim', 'move', 'other', 'slab']) { const P = ev.filter((e) => e[0] === 'p' && e[3] === ctl); if (!P.length) continue;
+      const GS = 16, hm = Array.from({ length: GS }, () => Array(GS).fill(0)); for (const e of P) hm[Math.min(GS - 1, Math.floor(e[5] * GS))][Math.min(GS - 1, Math.floor(e[4] * GS))]++;
+      const X = P.map((e) => e[4]), Y = P.map((e) => e[5]), dn = P.filter((e) => e[2] === 'd').map((e) => [r2(e[4]), r2(e[5])]);
+      scr[ctl] = { n: P.length, downs: dn.length, x: [q(X, .1), q(X, .5), q(X, .9)], y: [q(Y, .1), q(Y, .5), q(Y, .9)], heat: hm, downPts: dn.slice(0, 60) }; }
+    // per touch: how far the thumb travels from where it landed (screen px), for float mode
+    const reach = []; { const st = {}; let id = 0; for (const e of aimP) { if (e[2] === 'd') st.c = [e[4] * W0, e[5] * H0]; else if (st.c) reach.push(Math.hypot(e[4] * W0 - st.c[0], e[5] * H0 - st.c[1])); } }
     return { sess: docs[0].sess, chunks: docs.length, W: W0, H: H0, mode, fold, secs: r2(ev[ev.length - 1][1] - ev[0][1]), pad: { cx: r2(pcx / W0), cy: r2(pcy / H0), R: Math.round(R) },
       aim: { events: aimP.length, downs: aimP.filter((e) => e[2] === 'd').length, uMed: q(us, .5), vMed: q(vs, .5), uP10: q(us, .1), uP90: q(us, .9), vP10: q(vs, .1), vP90: q(vs, .9), dMed: q(ds, .5), dP90: q(ds, .9), dMax: q(ds, 1), dHist, heat, downs, bands: bandOut },
       strokes: { n: strokes.length, sizeH, overshoots: over, overRatioMed: q(overRatio, .5), timeToLitMed: q(ttl, .5), timeToLitP90: q(ttl, .9), endLitShare: strokes.length ? r2(litEnd / strokes.length) : null, big: bigFollow.slice(0, 60) },
-      lit: { share: S.length ? r2(litN / S.length) : null }, move: { events: moveP.length, xMed: q(mx, .5), xP10: q(mx, .1), xP90: q(mx, .9) }, outcomes: outcomes.slice(0, 200) };
+      lit: { share: S.length ? r2(litN / S.length) : null }, screen: scr, reachFromDown: { med: q(reach, .5), p90: q(reach, .9), max: q(reach, 1) }, v: 2, move: { events: moveP.length, xMed: q(mx, .5), xP10: q(mx, .1), xP90: q(mx, .9) }, outcomes: outcomes.slice(0, 200) };
   }
   async function thumbSumAll() {   // summarise any recorded session that has no summary yet (runs when the page opens and when recording stops)
     if (!REC.db) return; try {
       const snap = await REC.db.collection('thumbs').get(), by = {}; for (const d of snap.docs) { const x = d.data(); (by[x.sess] = by[x.sess] || []).push(x); }
-      const done = await REC.db.collection('thumbsum').get(), have = new Set(done.docs.map((d) => d.data().sess + ':' + d.data().chunks));
-      for (const sess in by) { if (sess === REC.sess && REC.on) continue; if (have.has(sess + ':' + by[sess].length)) continue; const sm = thumbSummarize(by[sess]); if (sm) await REC.db.collection('thumbsum').doc(sess).set({ sess, chunks: sm.chunks, at: Date.now(), sum: JSON.stringify(sm) }); }
+      const done = await REC.db.collection('thumbsum').get(), have = new Set(done.docs.map((d) => d.data().sess + ':' + d.data().chunks + ':' + (d.data().v || 1)));
+      for (const sess in by) { if (sess === REC.sess && REC.on) continue; if (have.has(sess + ':' + by[sess].length + ':2')) continue; const sm = thumbSummarize(by[sess]); if (sm) await REC.db.collection('thumbsum').doc(sess).set({ sess, chunks: sm.chunks, v: 2, at: Date.now(), sum: JSON.stringify(sm) }); }
     } catch (e) {}
   }
   const thumbBoot = (k) => { if (window.claude && window.claude.use) window.claude.use('db').then((d) => { if (d) { REC.db = d; thumbSumAll(); } }).catch(() => {}); else if (k < 5) setTimeout(() => thumbBoot(k + 1), 1500); };
@@ -2321,6 +2331,8 @@
   }
   cv.addEventListener('pointerdown', (e) => {
     if (!ctx || !foldMode() || (typeof B !== 'undefined' && B.on)) return;
+    if (floatOn()) { if (e.clientY < 56) return; const fs = foldSliders().find((q) => q.id === (e.clientX > W / 2 ? 'aim' : 'move'));
+      e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); foldHeld.set(e.pointerId, fs); floatC.set(e.pointerId, { x: e.clientX, y: e.clientY }); foldLastX.set(e.pointerId, e.clientX); return; }
     const sl = foldSliders().find((q) => q.id === 'aim' && joyOn() ? inJoy(e.clientX, e.clientY) : e.clientX > q.x0 - 30 && e.clientX < q.x1 + 30 && Math.abs(e.clientY - q.y) < 34); if (!sl) return;
     e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); foldHeld.set(e.pointerId, sl); if (sl.id === 'aim' && joyOn()) foldJoy.set(e.pointerId, { x: e.clientX, y: e.clientY }); else foldSet(sl, e.clientX);
     if (sl.id === 'aim' && !G.on) firing = { key: true };   // in the toy, holding the aim handle fires (like holding the aim thumb)
@@ -2330,12 +2342,16 @@
   const FINE_NEAR = 20, FINE_MAX = 5, foldLastX = new Map();
   const fineK = (sl, y) => { const far = Math.max(FINE_NEAR + 40, Math.min(150, H - sl.y - 12)), dn = clamp((y - sl.y - FINE_NEAR) / (far - FINE_NEAR), 0, 1); return 1 / (1 + (FINE_MAX - 1) * dn); };
   cv.addEventListener('pointermove', (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation();
-    if (sl.id !== 'aim') { foldSet(sl, e.clientX); return; }
+    if (sl.id !== 'aim' && !floatOn()) { foldSet(sl, e.clientX); return; }
     const lx = foldLastX.has(e.pointerId) ? foldLastX.get(e.pointerId) : e.clientX; foldLastX.set(e.pointerId, e.clientX);
+    if (floatOn()) { const dx = e.clientX - lx;
+      if (sl.id === 'move') { railTarget = clamp(railTarget + dx / (sl.x1 - sl.x0) * (W - 2 * RAIL_PAD) / W, 0, 1); return; }
+      const jv = joyV.get(e.pointerId) || { t: e.timeStamp, v: 0 }, vdt = Math.max(1, e.timeStamp - jv.t) / 1000, vNow = jv.v * .6 + Math.abs(dx) / vdt * .4; joyV.set(e.pointerId, { t: e.timeStamp, v: vNow });
+      setAimAng(AIM_MIN + clamp(foldVal(sl) + dx / (sl.x1 - sl.x0) * joyGain(sl, e.clientX, e.clientY, vNow, floatC.get(e.pointerId)), 0, 1) * (AIM_MAX - AIM_MIN)); return; }
     if (joyOn()) foldJoy.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const jv = joyV.get(e.pointerId) || { t: e.timeStamp, v: 0 }, vdt = Math.max(1, e.timeStamp - jv.t) / 1000, vNow = jv.v * .6 + Math.abs(e.clientX - lx) / vdt * .4; joyV.set(e.pointerId, { t: e.timeStamp, v: vNow });
     const u = clamp(foldVal(sl) + (e.clientX - lx) / (sl.x1 - sl.x0) * (joyOn() ? joyGain(sl, e.clientX, e.clientY, vNow) : fineK(sl, e.clientY)), 0, 1); setAimAng(AIM_MIN + u * (AIM_MAX - AIM_MIN)); }, true);
-  const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId); foldLastX.delete(e.pointerId); foldJoy.delete(e.pointerId); joyV.delete(e.pointerId);
+  const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId); foldLastX.delete(e.pointerId); foldJoy.delete(e.pointerId); joyV.delete(e.pointerId); floatC.delete(e.pointerId);
     if (sl.id === 'aim' && firing && firing.key) firing = null; try { localStorage.setItem('bhd.toy.aim', aimAng); localStorage.setItem('bhd.toy.rail', railTarget); } catch (err) {} };
   cv.addEventListener('pointerup', foldUp, true); cv.addEventListener('pointercancel', foldUp, true);
   function drawJoy(sl, on) {   // round see-through pad; rings brighter where the aim is fast
@@ -2351,7 +2367,7 @@
     g.restore();
   }
   function drawFoldSliders() {
-    if (!foldMode()) return; const held = new Set(foldHeld.values());
+    if (!foldMode() || floatOn()) return; const held = new Set(foldHeld.values());
     for (const sl of foldSliders()) { const on = [...held].some((q) => q.id === sl.id), u = foldVal(sl), hx = sl.x0 + u * (sl.x1 - sl.x0);
       if (sl.id === 'aim' && joyOn()) { drawJoy(sl, on); continue; }
       g.save(); g.lineCap = 'round';
