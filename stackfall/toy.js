@@ -2215,8 +2215,8 @@
   // are a further CAL_SLOW finer, easing to normal by CAL_V1 px/s.
   // FLOAT (Phill, Dec 11): no visible pads. Right half of the screen aims, left half moves the cannon; wherever a thumb lands is its centre,
   // and aim uses the calibrated curve around that spot. For recording where his thumbs go naturally.
-  const floatOn = () => (aimMode === 'float' || aimMode === 'raw' || aimMode === 'custom' || aimMode === 'custom2' || isOrbs() || aimMode === 'floatFit' || aimMode === 'blocksFloat' || aimMode === 'reticle') && foldMode(), floatC = new Map();
-  const fitFloat = () => aimMode === 'floatFit' || aimMode === 'blocksFloat', fitScrub = () => aimMode === 'scrubFit' || aimMode === 'blocksSlider', blocksOn = () => foldMode() && (aimMode === 'blocksFloat' || aimMode === 'blocksSlider');
+  const floatOn = () => (aimMode === 'float' || aimMode === 'raw' || aimMode === 'custom' || aimMode === 'custom2' || isOrbs() || aimMode === 'floatFit' || aimMode === 'blocksFloat' || aimMode === 'blocksDuo' || aimMode === 'reticle') && foldMode(), floatC = new Map();
+  const fitFloat = () => aimMode === 'floatFit' || aimMode === 'blocksFloat' || aimMode === 'blocksDuo', fitScrub = () => aimMode === 'scrubFit' || aimMode === 'blocksSlider', blocksOn = () => foldMode() && (aimMode === 'blocksFloat' || aimMode === 'blocksSlider' || aimMode === 'blocksDuo');
   function isOrbs() { return aimMode === 'orbs' || aimMode === 'orbsFit'; }
   // FLOATING BALLS (Phill, Dec 11): two balls the thumbs push around (no jump on touch; each ball moves with the thumb's motion).
   // Phill: the LEFT ball aims (slides on a horizontal track; calibrated no-pad speed curve). The RIGHT ball IS the cannon: the right thumb
@@ -2417,6 +2417,12 @@
       const fc = floatC.get(e.pointerId), ly = fc.ly ?? e.clientY, dy = e.clientY - ly; fc.ly = e.clientY;
       if (aimMode === 'reticle' && sl.id === 'aim') { xhInit(); const k = XH_GAIN * fitK(e.pointerId, Math.hypot(dx, dy) * (dx + dy >= 0 ? 1 : -1), e.timeStamp); xh.x += dx * k; xh.y += dy * k; xhAim(); return; }
       if (sl.id === 'move' && !isOrbs()) { railTarget = clamp(railTarget + dx / (sl.x1 - sl.x0) * (W - 2 * RAIL_PAD) / W * (fitFloat() || aimMode === 'reticle' ? Math.max(.8, fitK(e.pointerId, dx, e.timeStamp)) : 1), 0, 1); return; }
+      if (aimMode === 'blocksDuo' && sl.id === 'aim') {   // DUO (Phill, Dec 11): right thumb aims AND slides. In his no-calibration run the aim
+        // thumb swept a line tilted DUO_ROT (down to the right), so motion along that line aims (FIT speeds) and only a deliberate push across
+        // it (beyond DUO_DEAD x the along part, so normal aim strokes don't wobble the cannon) slides the cannon: up/right = right, down/left = left.
+        const ca = Math.cos(DUO_ROT), sa = Math.sin(DUO_ROT), along = dx * ca + dy * sa, across = dx * sa - dy * ca, ac = Math.sign(across) * Math.max(0, Math.abs(across) - DUO_DEAD * Math.abs(along));
+        setAimAng(AIM_MIN + clamp(foldVal(sl) + along / (sl.x1 - sl.x0) * fitK(e.pointerId, along, e.timeStamp), 0, 1) * (AIM_MAX - AIM_MIN));
+        if (ac) railTarget = clamp(railTarget + ac * DUO_SLIDE / (sl.x1 - sl.x0) * (W - 2 * RAIL_PAD) / W, 0, 1); return; }
       if ((aimMode === 'orbsFit' || fitFloat()) && sl.id === 'aim') { setAimAng(AIM_MIN + clamp(foldVal(sl) + dx / (sl.x1 - sl.x0) * fitK(e.pointerId, dx, e.timeStamp), 0, 1) * (AIM_MAX - AIM_MIN)); return; }
       if (aimMode === 'raw') { rawAim(e.clientX); return; }
       if (isOrbs() && sl.id === 'move') { orbMInit(); const bx = orbMBox(), mk = aimMode === 'orbsFit' ? Math.max(.8, fitK(e.pointerId, Math.hypot(dx, dy) * (dx + dy >= 0 ? 1 : -1), e.timeStamp)) : 1;
@@ -2479,6 +2485,7 @@
   // carries contour arcs around the cannon that flow round as you aim: smooth flowing dashes for the no-pads type (plus a ripple where the
   // thumb lands, since it's relative to that spot), dial-like notches for the slider type. The slot's walls are bevelled faces whose depth
   // leans with the motion, and the wall the laser swings into bulges away from it like soft material, settling when you stop.
+  const DUO_ROT = 25 * Math.PI / 180, DUO_DEAD = .35, DUO_SLIDE = 1.2;
   const blk = { t: 0, pa: null, px: null, w: 0, v: 0, rot: 0, slide: 0, bulge: [0, 0] };
   function drawBlocks() {
     const held = [...foldHeld.entries()], onA = held.some(([, q]) => q.id === 'aim'), onM = held.some(([, q]) => q.id === 'move'), sliderT = aimMode === 'blocksSlider';
@@ -2514,6 +2521,9 @@
             for (let ang = -Math.PI + off; ang < 0; ang += step) { const ca = Math.cos(ang), sa = Math.sin(ang); g.moveTo(c.x + ca * (R - 4), c.y + sa * (R - 4)); g.lineTo(c.x + ca * (R + 4), c.y + sa * (R + 4)); }
             g.stroke();
           } else { g.setLineDash([14, 10]); g.lineDashOffset = -(blk.rot * R) - t0 * 6 * (k % 2 ? 1 : -1); g.beginPath(); g.arc(c.x, c.y, R, -Math.PI, 0); g.stroke(); g.setLineDash([]); } }
+        if (aimMode === 'blocksDuo') { const sp = 26, ca = Math.cos(DUO_ROT), sa = Math.sin(DUO_ROT), ox = c.x + 170 * ca, oy = c.y - 120;   // grain across the aim arc: this thumb slides too
+          for (let k = -12; k <= 12; k++) { const sh = ((blk.slide * 1.2 + k * sp) % (sp * 25) + sp * 25) % (sp * 25) - sp * 12.5, px = ox + sh * ca, py = oy + sh * sa, a = (on ? .22 : .12) * clamp(1 - Math.abs(sh) / 330, 0, 1);
+            g.strokeStyle = 'hsla(' + hue + ',100%,85%,' + a + ')'; g.lineWidth = 1.1; g.beginPath(); g.moveTo(px - sa * 200, py + ca * 200); g.lineTo(px + sa * 200, py - ca * 200); g.stroke(); } }
         if (!sliderT) for (const [pid, q] of held) if (q.id === 'aim') { const fc = floatC.get(pid); if (!fc) continue; fc.t0 = fc.t0 || t0;   // ripple from where the thumb landed
           for (let k = 0; k < 2; k++) { const ph = ((t0 - fc.t0) * .9 + k * .5) % 1; g.strokeStyle = 'hsla(' + hue + ',100%,88%,' + (.35 * (1 - ph)) + ')'; g.lineWidth = 1.4; g.beginPath(); g.arc(fc.x, fc.y, 8 + ph * 70, 0, 7); g.stroke(); } }
       }
