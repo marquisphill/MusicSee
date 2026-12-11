@@ -1481,9 +1481,10 @@
   }
   // DUO 4 pull (Phill, Dec 11): the mouth of every opening catches light like the black hole's gap does (that mouth reaches a cluster-ring
   // thickness, CL_R, past the gap, so here it reaches PULL_EXTRA px past the opening's half-width, in front of it) and bends it into the middle.
-  // Shape corners nudge passing light away by up to REP_A when it passes within REP_W px. While the main beam is pulled, a warm pad in the
+  // Shape corners push passing light away at half the pull's strength (Phill): within REP_W = half the pull's reach, curving up to REP_A
+  // away (about half the sideways shift the pull gives). Light only: the repel never moves the barrel (only the pull does). While the main beam is pulled, a warm pad in the
   // current chord swells: the closer the straight line would have passed to the opening's centre, the louder and brighter (still subtle).
-  const PULL_AIM_RATE = 4, PULL_EXTRA = 30, REP_W = 10, REP_A = .06, PULL_GAIN = .055; let pullPad = null;
+  const PULL_AIM_RATE = 4, PULL_EXTRA = 30, REP_W = PULL_EXTRA / 2, REP_A = .16, PULL_GAIN = .055; let pullPad = null;
   const pullOn = () => (aimMode === 'blocksDuo4' || aimMode === 'bankDuo') && foldMode();
   function pullPadStep(lv, t) {
     if (!ctx || T.muted || G.paused || !G.on) lv = 0;
@@ -1534,8 +1535,10 @@
         let rp = null; if (repN < 6) for (const sg of segs) { const o = sg[6]; if (!o || o.barrier || o.bh) continue;
           for (const [ex, ey] of [[sg[0], sg[1]], [sg[2], sg[3]]]) { const s2 = (ex - px) * dx + (ey - py) * dy; if (s2 < 2 || s2 / rs >= best || (pb && s2 >= pb.s) || (rp && s2 >= rp.s)) continue;
             const perp = (ex - px) * dy - (ey - py) * dx; if (Math.abs(perp) < REP_W && !(repLast && repLast[0] === ex && repLast[1] === ey)) rp = { s: s2, ex, ey, perp }; } }
-        if (rp) { px += dx * rp.s; py += dy * rp.s; wy = py; rec.pts.push([px, py]); repN++; repLast = [rp.ex, rp.ey];   // bend away from the corner, more the closer it passes
-          const ang = Math.sign(rp.perp) * REP_A * (1 - Math.abs(rp.perp) / REP_W), c2 = Math.cos(ang), s3 = Math.sin(ang), sp = Math.hypot(vx, vy), ux = dx * c2 - dy * s3, uy = dx * s3 + dy * c2; vx = ux * sp; vy = uy * sp; k--; continue; }
+        if (rp) { const s0 = Math.max(1, rp.s - REP_W * 1.5); px += dx * s0; py += dy * s0; rec.pts.push([px, py]); repN++; repLast = [rp.ex, rp.ey];   // a smooth curve away from the corner (light only, never the barrel)
+          const ang = Math.sign(rp.perp) * REP_A * (1 - Math.abs(rp.perp) / REP_W); let ux = dx, uy = dy;
+          for (let q = 1; q <= 6; q++) { const a6 = ang / 6, c2 = Math.cos(a6), s3 = Math.sin(a6); [ux, uy] = [ux * c2 - uy * s3, ux * s3 + uy * c2]; px += ux * REP_W * .5; py += uy * REP_W * .5; rec.pts.push([px, py]); }
+          wy = py; const sp = Math.hypot(vx, vy); vx = ux * sp; vy = uy * sp; k--; continue; }
         if (pb) { px += dx * pb.s; py += dy * pb.s; rec.pts.push([px, py]);
           const dist = Math.hypot(pb.mx - px, pb.my - py), cx = px + dx * dist * .6, cy = py + dy * dist * .6, bp = [];
           for (let q = 0; q <= 12; q++) { const u = q / 12, w = 1 - u; bp.push([w * w * px + 2 * w * u * cx + u * u * pb.mx, w * w * py + 2 * w * u * cy + u * u * pb.my]); }
