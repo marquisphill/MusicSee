@@ -2214,18 +2214,18 @@
   cv.addEventListener('pointerdown', (e) => {
     if (!ctx || !foldMode() || (typeof B !== 'undefined' && B.on)) return;
     const sl = foldSliders().find((q) => e.clientX > q.x0 - 30 && e.clientX < q.x1 + 30 && Math.abs(e.clientY - q.y) < 34); if (!sl) return;
-    e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); foldHeld.set(e.pointerId, sl); if (sl.id !== 'aim') foldSet(sl, e.clientX);   // aim: grab anywhere, no jump
+    e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); foldHeld.set(e.pointerId, sl); foldSet(sl, e.clientX);
     if (sl.id === 'aim' && !G.on) firing = { key: true };   // in the toy, holding the aim handle fires (like holding the aim thumb)
   }, true);
-  // FINE AIM v2 (Phill, Dec 11): the aim slider is grab-anywhere (touching never jumps the handle) with a speed curve:
-  // a slow, rolling thumb gives tiny steps (FINE_SLOW deg per px), a fast swipe up to FINE_FAST deg per px. The move slider is unchanged.
-  const FINE_SLOW = .1, FINE_FAST = 1.4, FINE_V0 = 60, FINE_V1 = 900, foldLast = new Map();   // speeds in px/s
+  // FINE AIM (Phill, Dec 11, v3): thumb scrub. After the first touch the aim slider moves by thumb travel, and the further the thumb is dragged
+  // BELOW the slider, the finer each px is (full speed within FINE_NEAR px, down to 1/FINE_MAX near the bottom edge). The move slider is unchanged.
+  const FINE_NEAR = 20, FINE_MAX = 5, foldLastX = new Map();
+  const fineK = (sl, y) => { const far = Math.max(FINE_NEAR + 40, Math.min(150, H - sl.y - 12)), dn = clamp((y - sl.y - FINE_NEAR) / (far - FINE_NEAR), 0, 1); return 1 / (1 + (FINE_MAX - 1) * dn); };
   cv.addEventListener('pointermove', (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation();
     if (sl.id !== 'aim') { foldSet(sl, e.clientX); return; }
-    const L = foldLast.get(e.pointerId) || { x: e.clientX, t: e.timeStamp, v: 0 }, dx = e.clientX - L.x, dt = Math.max(1, e.timeStamp - L.t) / 1000;
-    const v = L.v * .6 + Math.abs(dx) / dt * .4, k = clamp((v - FINE_V0) / (FINE_V1 - FINE_V0), 0, 1), gain = FINE_SLOW + (FINE_FAST - FINE_SLOW) * k * k * (3 - 2 * k);
-    foldLast.set(e.pointerId, { x: e.clientX, t: e.timeStamp, v }); setAimAng(clamp(aimAng + dx * gain * Math.PI / 180, AIM_MIN, AIM_MAX)); }, true);
-  const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId); foldLast.delete(e.pointerId);
+    const lx = foldLastX.has(e.pointerId) ? foldLastX.get(e.pointerId) : e.clientX; foldLastX.set(e.pointerId, e.clientX);
+    const u = clamp(foldVal(sl) + (e.clientX - lx) / (sl.x1 - sl.x0) * fineK(sl, e.clientY), 0, 1); setAimAng(AIM_MIN + u * (AIM_MAX - AIM_MIN)); }, true);
+  const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId); foldLastX.delete(e.pointerId);
     if (sl.id === 'aim' && firing && firing.key) firing = null; try { localStorage.setItem('bhd.toy.aim', aimAng); localStorage.setItem('bhd.toy.rail', railTarget); } catch (err) {} };
   cv.addEventListener('pointerup', foldUp, true); cv.addEventListener('pointercancel', foldUp, true);
   function drawFoldSliders() {
