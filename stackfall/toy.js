@@ -2200,6 +2200,15 @@
   // Phill (Dec 8): the 🔊 menu can turn the foldable's sliders on for a slab phone too (testing; bhd.sf.sliders)
   let sliderPref = false; try { sliderPref = localStorage.getItem('bhd.sf.sliders') === '1'; } catch (e) {}
   const foldMode = () => sliderPref || (W >= 600 && W / H > .72 && W / H < 1.45);
+  // AIM MODE test toggle (Phill, Dec 11): 'scrub' = slider, finer when dragged below; 'joyFast' = round joystick pad, fast near its centre, fine at the edge;
+  // 'joyFine' = the reverse. The joystick never jumps on touch: thumb travel turns the aim, scaled by how far the thumb is from the pad's centre.
+  let aimMode = 'scrub'; try { aimMode = localStorage.getItem('bhd.sf.aimMode') || 'scrub'; } catch (e) {}
+  { const se = $('gAimMode'); if (se) { se.value = aimMode; se.onchange = () => { aimMode = se.value; try { localStorage.setItem('bhd.sf.aimMode', aimMode); } catch (e) {} }; } }
+  const JOY_LO = .2, JOY_HI = 1.5;   // gain vs. the plain slider at the slow and fast ends
+  const joyOn = () => aimMode === 'joyFast' || aimMode === 'joyFine';
+  const joyPad = (sl) => ({ cx: (sl.x0 + sl.x1) / 2, cy: sl.y, R: Math.min(140, (sl.x1 - sl.x0) / 2) });
+  const joyGain = (sl, x, y) => { const p = joyPad(sl), d = clamp(Math.hypot(x - p.cx, y - p.cy) / p.R, 0, 1), f = aimMode === 'joyFast' ? 1 - d : d; return JOY_LO + (JOY_HI - JOY_LO) * f; };
+  const foldJoy = new Map();   // pointer id -> thumb spot, for drawing
   { const cb = $('gSliders'); if (cb) { cb.checked = sliderPref; cb.onchange = () => { sliderPref = cb.checked; try { localStorage.setItem('bhd.sf.sliders', sliderPref ? '1' : '0'); } catch (e) {} }; } }
   function foldSliders() {
     const len = Math.min(W * .27, 280), y = H - stripH() - 62;
@@ -2213,8 +2222,8 @@
   }
   cv.addEventListener('pointerdown', (e) => {
     if (!ctx || !foldMode() || (typeof B !== 'undefined' && B.on)) return;
-    const sl = foldSliders().find((q) => e.clientX > q.x0 - 30 && e.clientX < q.x1 + 30 && Math.abs(e.clientY - q.y) < 34); if (!sl) return;
-    e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); foldHeld.set(e.pointerId, sl); foldSet(sl, e.clientX);
+    const sl = foldSliders().find((q) => q.id === 'aim' && joyOn() ? Math.hypot(e.clientX - joyPad(q).cx, e.clientY - joyPad(q).cy) < joyPad(q).R + 30 : e.clientX > q.x0 - 30 && e.clientX < q.x1 + 30 && Math.abs(e.clientY - q.y) < 34); if (!sl) return;
+    e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); foldHeld.set(e.pointerId, sl); if (sl.id === 'aim' && joyOn()) foldJoy.set(e.pointerId, { x: e.clientX, y: e.clientY }); else foldSet(sl, e.clientX);
     if (sl.id === 'aim' && !G.on) firing = { key: true };   // in the toy, holding the aim handle fires (like holding the aim thumb)
   }, true);
   // FINE AIM (Phill, Dec 11, v3): thumb scrub. After the first touch the aim slider moves by thumb travel, and the further the thumb is dragged
@@ -2224,13 +2233,26 @@
   cv.addEventListener('pointermove', (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation();
     if (sl.id !== 'aim') { foldSet(sl, e.clientX); return; }
     const lx = foldLastX.has(e.pointerId) ? foldLastX.get(e.pointerId) : e.clientX; foldLastX.set(e.pointerId, e.clientX);
-    const u = clamp(foldVal(sl) + (e.clientX - lx) / (sl.x1 - sl.x0) * fineK(sl, e.clientY), 0, 1); setAimAng(AIM_MIN + u * (AIM_MAX - AIM_MIN)); }, true);
-  const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId); foldLastX.delete(e.pointerId);
+    if (joyOn()) foldJoy.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const u = clamp(foldVal(sl) + (e.clientX - lx) / (sl.x1 - sl.x0) * (joyOn() ? joyGain(sl, e.clientX, e.clientY) : fineK(sl, e.clientY)), 0, 1); setAimAng(AIM_MIN + u * (AIM_MAX - AIM_MIN)); }, true);
+  const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId); foldLastX.delete(e.pointerId); foldJoy.delete(e.pointerId);
     if (sl.id === 'aim' && firing && firing.key) firing = null; try { localStorage.setItem('bhd.toy.aim', aimAng); localStorage.setItem('bhd.toy.rail', railTarget); } catch (err) {} };
   cv.addEventListener('pointerup', foldUp, true); cv.addEventListener('pointercancel', foldUp, true);
+  function drawJoy(sl, on) {   // round see-through pad; rings brighter where the aim is fast
+    const p = joyPad(sl), th = [...foldJoy.values()][0], kx = on && th ? th.x : p.cx, ky = on && th ? th.y : p.cy;
+    g.save();
+    for (let i = 3; i >= 1; i--) { const d = i / 3, fast = aimMode === 'joyFast' ? 1 - d + 1 / 3 : d;
+      g.fillStyle = rgba('#FDE8B9', (on ? .05 : .03) + .06 * fast); g.beginPath(); g.arc(p.cx, p.cy, p.R * d, 0, 7); g.fill();
+      g.strokeStyle = rgba('#FDE8B9', on ? .4 : .22); g.lineWidth = 1.2; g.stroke(); }
+    g.fillStyle = rgba('#2a0f48', on ? .55 : .35); g.strokeStyle = rgba('#FDE8B9', on ? .95 : .6); g.lineWidth = 2;
+    g.beginPath(); g.arc(kx, ky, on ? 21 : 18, 0, 7); g.fill(); g.stroke();
+    const a = aimAng; g.strokeStyle = rgba('#FDE8B9', on ? .9 : .55); g.lineWidth = 2.5; g.beginPath(); g.moveTo(kx, ky + 4); g.lineTo(kx + Math.cos(a) * 11, ky + 4 + Math.sin(a) * 11); g.stroke();
+    g.restore();
+  }
   function drawFoldSliders() {
     if (!foldMode()) return; const held = new Set(foldHeld.values());
     for (const sl of foldSliders()) { const on = [...held].some((q) => q.id === sl.id), u = foldVal(sl), hx = sl.x0 + u * (sl.x1 - sl.x0);
+      if (sl.id === 'aim' && joyOn()) { drawJoy(sl, on); continue; }
       g.save(); g.lineCap = 'round';
       g.strokeStyle = rgba('#FDE8B9', on ? .22 : .12); g.lineWidth = 14; g.beginPath(); g.moveTo(sl.x0, sl.y); g.lineTo(sl.x1, sl.y); g.stroke();   // see-through track
       g.strokeStyle = rgba('#FDE8B9', on ? .45 : .25); g.lineWidth = 1.5; g.beginPath(); g.moveTo(sl.x0, sl.y); g.lineTo(sl.x1, sl.y); g.stroke();
