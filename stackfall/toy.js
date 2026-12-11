@@ -809,7 +809,7 @@
     }
   }
   function campDeath(t) {   // a shape reached the bottom: lose a life and try the level again; the 3rd one restarts the world
-    G.lives--; G.deaths = (G.deaths || 0) + 1; const c = cannon(); burst(c.x, c.y, '#F525C4', t, 30);
+    recPush(['x', r3(t), G.world, G.lvlNow]); G.lives--; G.deaths = (G.deaths || 0) + 1; const c = cannon(); burst(c.x, c.y, '#F525C4', t, 30);
     for (const s of G.stacks) if (s.y + s.R > 0) burst(s.x, s.y, s.col || '#BFF3FF', t, 10);
     G.stacks = []; T.balls = []; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.band = null; G.bossOn = false; G.bossWon = false;
     burnSound(t, null); bhDrone(t, false); dronesStopAll(); lzPadOff(t);
@@ -853,7 +853,7 @@
   // LEVEL UP (test, Phill Dec 11): a light wave sweeps up from the cannon, a row of 10 level pips shows under the top bar with the new one popping, and the HUD counter pulses. No text.
   const LVLUP_SEC = 2.2;
   function lvlUpShow(t, n) {
-    G.lvlUp = { t0: t, n }; const el = $('gLvl');
+    G.lvlUp = { t0: t, n }; recPush(['l', r3(t), G.world, n]); const el = $('gLvl');
     if (el) { el.classList.remove('lvlpop'); void el.offsetWidth; el.classList.add('lvlpop'); }
   }
   function drawLvlUp(t) {
@@ -1237,6 +1237,7 @@
       } }
   }
   function gClear(s, t) {
+    recPush(['c', r3(t), G.world || 0, s.lvl || 0]);
     G.cleared++; G.score += 5; G.clearLog.push(Math.max(0, G.chord)); G.zone = Math.max(ZONE_MIN, G.zone - ZONE_CLEAR);
     // flourish: the whole chord, quickly, upward
     if (!T.muted && t - (G.flourishAt || -9) > .25) { G.flourishAt = t; relMul = susRel(); s.notes.forEach((m, i) => voice(s.sound, m + 12 - gBend(s), t + .02 + i * .05, susLen())); relMul = 1; }   // one flourish at a time (several clearing together made a loud stab)
@@ -1903,6 +1904,7 @@
     g.setLineDash([6, 8]); g.lineWidth = 1.5; g.strokeStyle = rgba('#AC4FFB', .55 + .2 * Math.sin(t * 3)); g.beginPath(); g.moveTo(0, zt); g.lineTo(W, zt); g.stroke(); g.setLineDash([]);
   }
   function gUpdate(dt, t) {
+    recSample(t);
     schedule(); if (G.over) { sparksStep(dt, t); return; }
     G.frameNo = (G.frameNo || 0) + 1;
     gHarmony(t); gZone(dt, t); gMelt(dt); laserMusic(t); prismStep(dt, t); checkerStep(dt, t); if (LASER) laserStep(dt, t);
@@ -2212,6 +2214,40 @@
   const inJoy = (x, y) => { const p = joyPad(); return x <= W && y <= H && ((W - x) / p.rx) ** 2 + ((H - y) / p.ry) ** 2 <= 1; };
   const joyGain = (sl, x, y) => { const p = joyPad(), d = clamp(Math.hypot(x - p.cx, y - p.cy) / p.R, 0, 1), f = aimMode === 'joyFast' ? 1 - d : d; return JOY_LO + (JOY_HI - JOY_LO) * f; };
   const foldJoy = new Map();   // pointer id -> thumb spot, for drawing
+  // THUMB RECORDER (Phill, Dec 11): with "Record my thumbs" on, touches, aim and hits are saved in chunks to this test page's database
+  // (collection "thumbs") so Claude can calibrate the "Fast center slow edges" joystick. Off by default; nothing else is kept.
+  const REC = { on: false, buf: [], n: 0, sess: Date.now().toString(36), next: 0, db: null, nextS: 0 };
+  { const cb = $('gRec'); if (cb) { cb.checked = false; cb.onchange = () => { REC.on = cb.checked; if (!REC.on) recFlush(); else recDb(); }; } }
+  function recDb() { if (REC.db || !window.claude || !window.claude.use) return; window.claude.use('db').then((d) => { REC.db = d; }).catch(() => {}); }
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  function recPush(a) { if (REC.on) REC.buf.push(a); }
+  function recFlush() {
+    if (!REC.buf.length) return; const ev = REC.buf; REC.buf = [];
+    const doc = { sess: REC.sess, n: REC.n++, W, H, mode: aimMode, fold: foldMode(), at: Date.now(), ev: JSON.stringify(ev) };
+    if (REC.db) REC.db.collection('thumbs').doc(`${doc.sess}-${String(doc.n).padStart(4, '0')}`).set(doc).catch(() => {});
+    else { recDb(); try { const k = 'bhd.sf.rec'; const old = JSON.parse(localStorage.getItem(k) || '[]'); old.push(doc); localStorage.setItem(k, JSON.stringify(old.slice(-40))); } catch (e) {} }
+  }
+  function recCtl(x, y) {   // which control a touch landed on
+    if (!foldMode()) return 'slab'; const [mv, am] = foldSliders();
+    if (joyOn() ? inJoy(x, y) : x > am.x0 - 30 && x < am.x1 + 30 && Math.abs(y - am.y) < 34) return 'aim';
+    if (x > mv.x0 - 30 && x < mv.x1 + 30 && Math.abs(y - mv.y) < 34) return 'move'; return 'other';
+  }
+  const recPtr = new Map();
+  for (const ty of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(ty, (e) => {
+    if (!REC.on || !G.on) return; const t = now(), x = e.clientX, y = e.clientY;
+    if (ty === 'pointerdown') recPtr.set(e.pointerId, recCtl(x, y)); const ctl = recPtr.get(e.pointerId); if (!ctl) return;
+    if (ty === 'pointermove' && !e.buttons && e.pointerType === 'mouse') return;
+    const p = joyOn() ? joyPad() : null, d = p ? r3(Math.hypot(x - p.cx, y - p.cy) / p.R) : null;
+    recPush(['p', r3(t), ty[7] || 'd', ctl, r3(x / W), r3(y / H), d, r3(aimAng)]);   // d = distance from the pad centre in pad radii
+    if (ty === 'pointerup' || ty === 'pointercancel') recPtr.delete(e.pointerId);
+  }, true);
+  function recSample(t) {   // 5 times a second: aim, cannon, whether light is in a shape, the level and the danger
+    if (!REC.on) return; if (t >= REC.nextS) { REC.nextS = t + .2;
+      const lit = G.stacks.some((o) => o.lightAt && t - o.lightAt < .12), low = G.stacks.reduce((m, o) => Math.max(m, (o.y + (o.R || 0)) / H), 0);
+      recPush(['s', r3(t), r3(aimAng), r3(railX), lit ? 1 : 0, G.world || 0, G.lvlNow || 0, G.stacks.length, r3(low)]); }
+    if (t >= REC.next) { REC.next = t + 15; recFlush(); }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden && REC.on) recFlush(); });
   { const cb = $('gSliders'); if (cb) { cb.checked = sliderPref; cb.onchange = () => { sliderPref = cb.checked; try { localStorage.setItem('bhd.sf.sliders', sliderPref ? '1' : '0'); } catch (e) {} }; } }
   function foldSliders() {
     const len = Math.min(W * .27, 280), y = H - stripH() - 62;
