@@ -481,31 +481,51 @@
   // 3 lives: a shape reaching the bottom costs one and clears the screen, the song plays on. The 3rd = game over.
   // ======================================================================
   const BUZZ = !!window.SF_BUZZ;
-  const BZ_CH = [{ name: 'Bmaj7', root: 11, iv: [0, 4, 7, 11] }, { name: 'C♯add9', root: 1, iv: [0, 4, 7, 14] }, { name: 'G♯m7', root: 8, iv: [0, 3, 7, 10] }, { name: 'D♯m7', root: 3, iv: [0, 3, 7, 10] }];
-  const [cB, cC, cG, cD] = [0, 1, 2, 3];
-  const BZ_PHR = { A: [cD, cB, cG, cG, cB, cC, cG, cG], D: [cB, cC, cG, cG, cB, cC, cG, cG], K: [cB, cB, cG, cG, cB, cB, cG, cG], R: [cG, cB, cG, cB, cB, cC, cG, cG] };
-  // the song, section by section: [first bar, phrase, riff, sub, fall difficulty, shapes per 4 bars, light need]
-  const BZ_SECT = [
-    [1, 'A', 'intro', 'mid', .05, 3, 3], [9, 'A', 'verse', 'sub', .15, 4, 5], [17, 'D', 'drop', 'walk', .3, 4, 7], [25, 'A', 'heavy', 'sub', .35, 5, 7],
-    [33, 'A', 'verse', 'sub', .3, 4, 7], [41, 'K', 'bk', 'none', .1, 3, 4], [49, 'D', 'drop', 'walk', .4, 4, 9], [57, 'A', 'intro', 'mid', .1, 3, 4],
-    [65, 'A', 'verse', 'sub', .3, 4, 7], [73, 'R', 'bridge', 'sub', .3, 4, 7], [81, 'A', 'heavy', 'sub', .45, 5, 9], [89, 'A', 'outro', 'mid', .2, 3, 5]];
-  const BZ_BARS = 96, BZ_SILENT = [32, 56, 88], BZ_NOBASS = [71, 72, 96], BZ_RISE = [[16, 17], [47, 49], [71, 73], [79, 81]];
-  const BZ_NAMES = { intro: 'Intro', verse: 'Verse', drop: 'Drop', heavy: 'Heavy', bk: 'Breakdown', bridge: 'Bridge', outro: 'Outro' };
+  // ---- the songs. Each is mapped from Phill's mp3 (Claude can't hear: tempo, bar grid, chords, bass and riffs come from analysis).
+  // sections: [first bar, phrase, riff kind, bass kind, fall difficulty, shapes per 4 bars, light need]
+  const SONGS = {
+    buzz: { title: 'Buzz Town', bpm: 175, bars: 96, scale: [8, 10, 11, 1, 3, 5, 6],   // G# minor (Dorian colour), 175 BPM, 2:12
+      ch: [{ name: 'Bmaj7', root: 11, iv: [0, 4, 7, 11] }, { name: 'C♯add9', root: 1, iv: [0, 4, 7, 14] }, { name: 'G♯m7', root: 8, iv: [0, 3, 7, 10] }, { name: 'D♯m7', root: 3, iv: [0, 3, 7, 10] }],
+      phr: { A: [3, 0, 2, 2, 0, 1, 2, 2], D: [0, 1, 2, 2, 0, 1, 2, 2], K: [0, 0, 2, 2, 0, 0, 2, 2], R: [2, 0, 2, 0, 0, 1, 2, 2] },
+      sect: [[1, 'A', 'intro', 'mid', .05, 3, 3], [9, 'A', 'verse', 'sub', .15, 4, 5], [17, 'D', 'drop', 'walk', .3, 4, 7], [25, 'A', 'heavy', 'sub', .35, 5, 7],
+        [33, 'A', 'verse', 'sub', .3, 4, 7], [41, 'K', 'bk', 'none', .1, 3, 4], [49, 'D', 'drop', 'walk', .4, 4, 9], [57, 'A', 'intro', 'mid', .1, 3, 4],
+        [65, 'A', 'verse', 'sub', .3, 4, 7], [73, 'R', 'bridge', 'sub', .3, 4, 7], [81, 'A', 'heavy', 'sub', .45, 5, 9], [89, 'A', 'outro', 'mid', .2, 3, 5]],
+      silent: [32, 56, 88], nobass: [71, 72, 96], rise: [[16, 17], [47, 49], [71, 73], [79, 81]],
+      root: [35, 37, 32, 39], stab: [[59, 63, 66, 70, 77], [61, 65, 68, 75, 80], [56, 59, 63, 66, 73], [63, 66, 70, 73, 78]], endStab: [56, 59, 63, 66, 73, 80],
+      lead: [75, 75, 73, 73, 71, 71, 70, 70], prism: { drop: 1, heavy: 0, bridge: -1 }, soft: ['intro', 'bk', 'outro'] },
+    // Salad Faces (NEW ARRANGEMENT 9): Eb major, 123 BPM, 120 bars, 3:55. The chords run a 16-bar cycle:
+    // Ebmaj9 x4 | Cm9 Cm9 Ebmaj9 Ebmaj9 | Fm9 Fm9 Abmaj9 Abmaj9 | Ebmaj9 x4, with a bridge on Ab and Fm. Intro on a C pedal.
+    salad: { title: 'Salad Faces', bpm: 123, bars: 120, scale: [3, 5, 7, 8, 10, 0, 2],
+      ch: [{ name: 'E♭maj9', root: 3, iv: [0, 4, 7, 11] }, { name: 'Cm9', root: 0, iv: [0, 3, 7, 10] }, { name: 'Fm9', root: 5, iv: [0, 3, 7, 10] }, { name: 'A♭maj9', root: 8, iv: [0, 4, 7, 11] }, { name: 'B♭7', root: 10, iv: [0, 4, 7, 10] }],
+      phr: { I: [1, 1, 1, 1, 1, 1, 1, 1], H: [2, 2, 3, 3, 0, 0, 0, 0], C: [0, 0, 0, 0, 1, 1, 0, 0, 2, 2, 3, 3, 0, 0, 0, 0], B: [3, 4, 3, 3, 1, 3, 2, 2, 3, 3, 3, 3, 0, 0, 0, 0], E: [0, 0, 0, 0, 1, 1, 1, 1], X: [0, 0, 0, 0, 1, 1, 0, 0, 2, 3, 3, 3, 0, 3, 0, 3] },
+      sect: [[1, 'I', 'sIntro', 'none', .05, 3, 3], [9, 'H', 'groove', 'sub', .12, 3, 4], [17, 'C', 'groove', 'sub', .2, 4, 5], [25, 'H', 'cascade', 'sub', .25, 4, 6],
+        [33, 'C', 'groove', 'sub', .25, 4, 6], [49, 'B', 'sBridge', 'sub', .2, 4, 6], [65, 'C', 'sBreak', 'pulse', .12, 3, 5], [73, 'H', 'build', 'sub', .3, 4, 7],
+        [81, 'E', 'groove', 'sub', .3, 4, 7], [89, 'X', 'climax', 'sub', .4, 5, 8], [105, 'C', 'sBreak', 'pulse', .15, 3, 5], [113, 'H', 'cascade', 'sub', .45, 5, 9]],
+      silent: [], nobass: [1, 2, 3, 4, 5, 6, 7], rise: [[7, 8], [23, 25], [79, 81], [87, 89], [111, 113]],
+      root: [39, 36, 29, 32, 34], stab: [[63, 67, 70, 74, 77], [60, 63, 67, 70, 74], [65, 68, 72, 75, 79], [56, 60, 63, 67, 70], [58, 62, 65, 68, 72]], endStab: [51, 63, 67, 70, 74, 77, 82],
+      lead: [79, 77, 75, 77, 79, 79, 79, 82], prism: { cascade: 0, climax: -1, sBridge: 1 }, soft: ['sIntro', 'sBreak'] },
+  };
+  const SONG = SONGS[window.SF_SONG] || SONGS.buzz;
+  const BZ_CH = SONG.ch, BZ_PHR = SONG.phr, BZ_SECT = SONG.sect, BZ_BARS = SONG.bars, BZ_SILENT = SONG.silent, BZ_NOBASS = SONG.nobass, BZ_RISE = SONG.rise;
+  const BZ_ROOT = SONG.root, BZ_STAB = SONG.stab, BZ_LEAD = SONG.lead, BZ_SCALE = SONG.scale;
+  const [cB, cC, cG, cD] = [0, 1, 2, 3];   // Buzz Town's chord numbers (B, C#, G#m, D#m)
   const BZ_PED = 85, BZ_PED_ON = [1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 1, 1, 0];
-  const BZ_INNER = [[70, 75, 77, 78, 77, 75], [73, 77, 75, 78, 75, 77], [78, 77, 78, 75, 73, 75], [70, 73, 75, 78, 75, 73]];   // over B / C# / G#m / D#m
-  const BZ_ROOT = [35, 37, 32, 39];   // sub roots: B1 C#2 G#1 D#2
-  const BZ_WALK = [[35, 35, 35, 35, 35, 35, 35, 36], [37, 37, 37, 37, 37, 38, 39, 39], [32, 32, 32, 32, 32, 32, 32, 32], [32, 32, 32, 32, 32, 33, 34, 34]];   // the drop's bassline, per 8th
-  const BZ_STAB = [[59, 63, 66, 70, 77], [61, 65, 68, 75, 80], [56, 59, 63, 66, 73], [63, 66, 70, 73, 78]];
-  const BZ_HEAVY = [[71, 71, 78], [61, 61, 68], [68, 68, 75], [63, 63, 70]];   // root root fifth, in groups of three 16ths
-  const BZ_LEAD = [75, 75, 73, 73, 71, 71, 70, 70];   // D#5 D#5 C#5 C#5 B4 B4 A#4 A#4 (8ths)
-  const BZ_SCALE = [8, 10, 11, 1, 3, 5, 6];   // G# Dorian
+  const BZ_INNER = [[70, 75, 77, 78, 77, 75], [73, 77, 75, 78, 75, 77], [78, 77, 78, 75, 73, 75], [70, 73, 75, 78, 75, 73]];
+  const BZ_WALK = [[35, 35, 35, 35, 35, 35, 35, 36], [37, 37, 37, 37, 37, 38, 39, 39], [32, 32, 32, 32, 32, 32, 32, 32], [32, 32, 32, 32, 32, 33, 34, 34]];
+  const BZ_HEAVY = [[71, 71, 78], [61, 61, 68], [68, 68, 75], [63, 63, 70]];
+  // Salad Faces parts (what the light plays), from the mp3: the intro's G-F-Eb motif over the C pedal, the groove's bouncing
+  // octave stabs on the chord's top note, the cascade (a sparkling arpeggio falling 3 octaves every bar), the climax's high 16ths
+  const SF_MOTIF = [67, 65, 67, 67, 65, 67, 63, 65];
+  const SF_TOP = [[77, 75], [79, 75], [80, 77], [79, 75], [77, 74]];   // groove: the chord's top note + the note under it
+  const SF_BOUNCE = 'HLHHALHAHLAHHLHA';
   const BZ_LIVES = 3;
   const bzBar = () => 240 / T.bpm;
-  const bzBarAt = (t) => Math.floor((t - G.ct0) / bzBar()) + 1;   // song bar 1..96
+  const bzBarAt = (t) => Math.floor((t - G.ct0) / bzBar()) + 1;   // song bar 1..bars
   const bzSect = (bar) => { let s = BZ_SECT[0]; for (const r of BZ_SECT) if (bar >= r[0]) s = r; return s; };
-  const bzChord = (bar) => { const b = clamp(bar, 1, BZ_BARS), s = bzSect(b); return BZ_PHR[s[1]][(b - s[0]) % 8]; };
+  const bzChord = (bar) => { const b = clamp(bar, 1, BZ_BARS), s = bzSect(b), p = BZ_PHR[s[1]]; return p[(b - s[0]) % p.length]; };
+  const bzTones = (ci) => BZ_STAB[ci];   // the chord's voicing, low to high
   function buzzInit(t) {
-    T.bpm = 175; G.sweetNext = 1e9;   // no black holes in this world
+    T.bpm = SONG.bpm; G.sweetNext = 1e9;   // no black holes in a song world
     SCALE = BZ_SCALE.slice(); GPROG = BZ_CH; MEL_Q = BZ_CH.map(() => BZ_LEAD.slice()); MEL_LEAD = BZ_CH.map(() => BZ_LEAD.map((m, i) => [i, m, 1]));
     const start = clamp(Math.round(+new URLSearchParams(location.search).get('bar') || window.SF_START_BAR || 1), 1, BZ_BARS);   // test link: ?bar=N starts the song at bar N
     G.ct0 = t + .4 - (start - 1) * bzBar(); G.chord = -1; G.melNext = null; G.arpNext = null; G.melRoles = null;
@@ -513,10 +533,10 @@
     G.lives = BZ_LIVES; buzzBassOff(t); G.spawnNext = 0; $('gChord').textContent = BZ_CH[bzChord(start)].name;
   }
   function buzzPieces(sec, wave) {   // one formation: the section's size, kinds from world 1, openings by section
-    const n = sec[5], need = sec[6], soft = sec[2] === 'intro' || sec[2] === 'bk' || sec[2] === 'outro';
-    const faces = soft ? ['down'] : sec[2] === 'heavy' ? ['down', 'left', 'right', 'up'] : ['down', 'left', 'right'];
+    const n = sec[5], need = sec[6], soft = SONG.soft.includes(sec[2]);
+    const faces = soft ? ['down'] : sec[2] === 'heavy' || sec[2] === 'climax' ? ['down', 'left', 'right', 'up'] : ['down', 'left', 'right'];
     const pcs = RND(LAYOUTS[n]).map(([x, y]) => ({ x, y, k: RND(W_KINDS[0]), f: RND(faces), need }));
-    if ((sec[2] === 'drop' && wave === 1) || (sec[2] === 'heavy' && wave === 0) || sec[2] === 'bridge') { for (const q of pcs) q.y -= 150; pcs.push({ x: RND([.35, .5, .65]), y: 0, k: 'prism' }); }   // a diamond under the formation, so the lead can play
+    const pw = SONG.prism[sec[2]]; if (pw != null && (pw < 0 || pw === wave)) { for (const q of pcs) q.y -= 150; pcs.push({ x: RND([.35, .5, .65]), y: 0, k: 'prism' }); }   // a diamond under the formation, so the lead can play
     return pcs;
   }
   function buzzSpawn(pcs, tag) {
@@ -542,7 +562,7 @@
       if (bar !== B.lastBar) { B.lastBar = bar; for (const [a, b] of BZ_RISE) if (bar === a) buzzRiser(t, G.ct0 + (b - 1) * bzBar()); }
       // the riff's filter: the breakdown and bridge open bar by bar, the outro closes
       const s = bzSect(bar), k = clamp((t - G.ct0 - (s[0] - 1) * bzBar()) / (8 * bzBar()), 0, 1);
-      G.bzCut = s[2] === 'bk' ? 600 + 1900 * k : s[2] === 'bridge' ? 1400 + 5000 * k : s[2] === 'intro' ? 1300 : s[2] === 'outro' ? 2600 - 1900 * k : 7000;
+      const kd = s[2]; G.bzCut = kd === 'bk' || kd === 'sBreak' ? 600 + 1900 * k : kd === 'bridge' || kd === 'build' ? 1400 + 5000 * k : kd === 'intro' || kd === 'sIntro' ? 1300 : kd === 'outro' ? 2600 - 1900 * k : kd === 'sBridge' ? 3200 : 7000;
       if (bar > BZ_BARS) {   // the song is over: the world ends. Everything left blasts away, the last chord rings out
         B.phase = 'end'; B.endAt = t + 2.2; buzzStab(t, true); G.bzBassUntil = 0;
         for (const s2 of [...G.stacks]) { if (s2.y + s2.R > 0) burst(s2.x, s2.y, s2.col || '#BFF3FF', t, 14); }
@@ -572,6 +592,8 @@
     if (G.bzBassNext == null) G.bzBassNext = Math.max(0, Math.floor((t - G.ct0) / e8));
     while (G.ct0 + G.bzBassNext * e8 < t + .1) { const st = G.bzBassNext, at = Math.max(ctx.currentTime, G.ct0 + st * e8), b8 = Math.floor(st / 8) + 1, s = bzSect(b8), ci = bzChord(b8);
       let m = BZ_ROOT[ci]; if (s[3] === 'walk') m = BZ_WALK[(b8 - s[0]) % 4][st % 8];
+      if (s[3] === 'pulse') { if (st % 4 === 0) { bb.out.gain.setValueAtTime(.32, at); bb.out.gain.setTargetAtTime(.02, at + .14, .1); } }   // the breakdowns' bass pulses on beats 1 and 3 (like the track)
+      else bb.out.gain.setTargetAtTime(bb.mid ? .2 : .32, at, .02);
       if (bb.mid) m += 12;   // the intro's bass sits an octave up, no sub (like the track)
       for (const o of bb.saws) o.frequency.setValueAtTime(hz(m + 12), at); bb.sub.frequency.setValueAtTime(hz(m), at);
       bb.lp.frequency.setValueAtTime(820, at); bb.lp.frequency.setTargetAtTime(380, at + .01, .09);
@@ -583,6 +605,12 @@
       if (BZ_PED_ON[k]) bzRiffNote(BZ_PED, at, true); else { const inn = BZ_INNER[ci === cG && bar % 2 === 0 ? 2 : ci], j = BZ_PED_ON.slice(0, k).filter((v) => !v).length; bzRiffNote(inn[j % inn.length], at, false); } }
     else if (kind === 'verse' || kind === 'outro') { if (k % 2 === 0) bzRiffNote(BZ_LEAD[k >> 1], at, k % 4 === 0); }
     else if (kind === 'heavy') bzRiffNote(BZ_HEAVY[ci][k % 3], at, k % 3 === 2);
+    else if (kind === 'sIntro') { if (k % 2 === 0) bzRiffNote(SF_MOTIF[k >> 1], at, k % 8 === 0); }
+    else if (kind === 'groove') { const [hi, al] = SF_TOP[ci], c = SF_BOUNCE[k]; bzRiffNote(c === 'H' ? hi : c === 'L' ? hi - 12 : al, at, c === 'H' && k % 4 === 0); }
+    else if (kind === 'cascade' || kind === 'sBreak') { const v = bzTones(ci), seq = [v[4] + 24, v[3] + 24, v[2] + 24, v[1] + 24, v[0] + 24, v[4] + 12, v[3] + 12, v[2] + 12, v[1] + 12, v[0] + 12, v[4], v[3], v[2], v[1], v[0], v[4] - 12]; bzRiffNote(seq[k], at, k === 0); }
+    else if (kind === 'sBridge') { if (k % 2 === 0) { const v = bzTones(ci); bzRiffNote(v[(k >> 1) % 5] + 12 * ((k >> 1) >= 5), at, k === 0); } }
+    else if (kind === 'build') { const v = bzTones(ci); bzRiffNote(v[k % 5] + 12 * Math.floor(k / 5), at, k % 4 === 0); }
+    else if (kind === 'climax') { const v = bzTones(ci), hi = [v[1] + 12, v[2] + 12, v[3] + 12, v[4] + 12], pat = [0, 1, 0, 2, 1, 1, 0, 0, 2, 1, 0, 3, 0, 2, 3, 3]; bzRiffNote(hi[pat[k]], at, k % 4 === 0); }
     else if (kind === 'intro') { if (k % 2 === 0) { const v = BZ_STAB[ci].slice(0, 4).concat([78]); bzRiffNote(v[(k >> 1) % v.length], at, (k >> 1) % v.length === 4); } }
   }
   function bzRiffNote(m, at, ped) {   // plucky detuned saws; accented notes a touch louder and brighter
@@ -608,7 +636,7 @@
   function buzzBassOff(t) { if (!bzB || !ctx) return; const b = bzB; bzB = null; const ct = ctx.currentTime; b.out.gain.cancelScheduledValues(ct); b.out.gain.setTargetAtTime(0, ct, .06); for (const o of [...b.saws, b.sub]) o.stop(ct + .5); }
   function buzzStab(t, last) {   // the bar's chord, wide (5 detuned saws a note), on the next 16th; the song's last one rings out on G#m
     if (!ctx || T.muted) return;
-    const s16 = 15 / T.bpm, at = G.ct0 + Math.ceil((t - G.ct0) / s16 + .001) * s16, ci = Math.max(0, G.chord), notes = last ? BZ_STAB[cG].concat([80]) : BZ_STAB[ci], len = last ? 2.6 : .5;
+    const s16 = 15 / T.bpm, at = G.ct0 + Math.ceil((t - G.ct0) / s16 + .001) * s16, ci = Math.max(0, G.chord), notes = last ? SONG.endStab : BZ_STAB[ci], len = last ? 2.6 : .5;
     const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), cut = last ? 4000 : Math.min(G.bzCut, 5200);
     lp.type = 'lowpass'; lp.Q.value = .8; lp.frequency.setValueAtTime(cut, at); lp.frequency.exponentialRampToValueAtTime(Math.max(300, cut * .3), at + len);
     const pk = .1 / Math.sqrt(notes.length); out.gain.setValueAtTime(0, at); out.gain.linearRampToValueAtTime(pk, at + .006); out.gain.setTargetAtTime(0, at + .04, len / 3);
@@ -1096,7 +1124,7 @@
   function gExit() { gSoundOpen(false); burnSound(0, null); bhDrone(0, false); dronesStopAll(); lzPadOff(now()); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('bar').hidden = false; realign(); }
   function gOver(t, done) {
     burnSound(t, null); bhDrone(t, false);
-    $('gameover').querySelector('h2').textContent = done === 'buzz' ? 'Buzz Town complete' : done === 'win' ? 'You beat Stack Fall!' : done ? 'Cascade cleared' : 'Game over';
+    $('gameover').querySelector('h2').textContent = done === 'buzz' ? SONG.title + ' complete' : done === 'win' ? 'You beat Stack Fall!' : done ? 'Cascade cleared' : 'Game over';
     $('goRetry').textContent = done === 'win' ? 'Keep playing (endless)' : 'Play again'; if ($('goAgain')) $('goAgain').hidden = done !== 'win';
     dronesStopAll(); lzPadOff(now());
     G.over = true; G.sweet = null; const secs = Math.round(t - G.t0), sc = Math.round(G.score), best = sc > G.best; if (best) { G.best = sc; try { localStorage.setItem(LASER ? 'bhd.toy.bestL' : 'bhd.toy.best2', G.best); } catch (e) {} }
@@ -1107,7 +1135,7 @@
     const c = cannon(); burst(c.x, c.y, '#F525C4', t, 30);
   }
   function gHud() {
-    const lv = $('gLvlWrap'); if (lv && BUZZ) { lv.hidden = false; $('gLvl').textContent = 'Buzz Town'; $('gLives').textContent = '●'.repeat(Math.max(0, G.lives)) + '○'.repeat(Math.max(0, BZ_LIVES - G.lives)); } else if (lv) { lv.hidden = !G.camp; if (G.camp) { $('gLvl').textContent = `W${G.world}-${G.lvlNow || 1}`; $('gLives').textContent = '●'.repeat(Math.max(0, G.lives)) + '○'.repeat(Math.max(0, CAMP_LIVES - G.lives)); } }   // Phill: small counter + 3 life dots
+    const lv = $('gLvlWrap'); if (lv && BUZZ) { lv.hidden = false; $('gLvl').textContent = SONG.title; $('gLives').textContent = '●'.repeat(Math.max(0, G.lives)) + '○'.repeat(Math.max(0, BZ_LIVES - G.lives)); } else if (lv) { lv.hidden = !G.camp; if (G.camp) { $('gLvl').textContent = `W${G.world}-${G.lvlNow || 1}`; $('gLives').textContent = '●'.repeat(Math.max(0, G.lives)) + '○'.repeat(Math.max(0, CAMP_LIVES - G.lives)); } }   // Phill: small counter + 3 life dots
     const sc = Math.round(G.score); $('gScore').textContent = sc; $('gScore').classList.toggle('neg', sc < 0); $('gBest').textContent = G.best;
     const left = G.boostUntil - now(); $('gRate').textContent = gFireRate().toFixed(1); $('gBoost').textContent = left > 0 ? `⚡${Math.ceil(left)}` : ''; }
   // ball vs one wall segment (works from both sides; the segment ends act as round corners)
