@@ -630,6 +630,7 @@
     return { v, segs, doorSeg, doorN, wind, lp: [def.lp[0] * R * .85, def.lp[1] * R * .85] };
   }
   const REG = { tri: ['triangle', 3], sq: ['square', 4], pent: ['pentagon', 5], hex: ['hexagon', 6], circ: ['circle', 22], oct: ['octagon', 8] };
+  const W1L1_EXTRA = .75;   // Phill (Dec 11): world 1 level 1 cleared way too fast
   function gPiece(x, y, kind, face, need, R) {   // one shape of a formation
     if (kind === 'prism') return makePrism(x, y); if (kind === 'blue') return makePrism(x, y, true);
     if (kind.startsWith('bump')) { const n = +kind.slice(4) || 4; return makeBumper(x, y, n, R * .8); }
@@ -638,7 +639,7 @@
     if (REG[kind]) { [shape, n] = REG[kind]; geo = rotGeo(makeShape(n, R, null), faceAng(face)); } else { shape = kind; geo = oddGeo(kind, R, face); n = geo.v.length; }
     const ds = geo.doorSeg, Rb = Math.max(...geo.v.map(([a, b]) => Math.hypot(a, b)));
     Object.assign(st, { gx: true, x, y, R: Rb, shape, n, verts: geo.v, segs: geo.segs, doorSeg: ds, doorN: geo.doorN, dc: [(ds[0][0] + ds[1][0]) / 2, (ds[0][1] + ds[1][1]) / 2], need, got: 0, role, wind: geo.wind, lp: geo.lp });
-    st.lightT = st.lightLeft = Math.max(.75, need * LIGHT_K);   // Phill (Dec 10): half the light it used to take (LIGHT_K .5 -> .25, floor 1.5 -> .75 s)
+    st.lightT = st.lightLeft = Math.max(.75, need * LIGHT_K) + (G.camp && G.world === 1 && (G.spawning || G.lvlNow) === 1 ? W1L1_EXTRA : 0);   // Phill (Dec 10): half the light it used to take (LIGHT_K .5 -> .25, floor 1.5 -> .75 s); Dec 11: W1 L1 shapes take W1L1_EXTRA s longer
     st.holes = [];   // laser version: seconds of light to clear
     gSetChord(st); gCount++; st.next = 0; return st;
   }
@@ -1487,10 +1488,11 @@
   }
   // DUO 4 pull (Phill, Dec 11): the mouth of every opening catches light like the black hole's gap does (that mouth reaches a cluster-ring
   // thickness, CL_R, past the gap, so here it reaches PULL_EXTRA px past the opening's half-width, in front of it) and bends it into the middle.
+  // Phill (Dec 11, global rule for new joysticks): the aim magnet is 40% stronger (PULL_AIM_RATE 4 -> 5.6).
   // Shape corners push passing light away at half the pull's strength (Phill): within REP_W = half the pull's reach, curving up to REP_A
   // away (about half the sideways shift the pull gives). Light only: the repel never moves the barrel (only the pull does). While the main beam is pulled, a warm pad in the
   // current chord swells: the closer the straight line would have passed to the opening's centre, the louder and brighter (still subtle).
-  const PULL_AIM_RATE = 4, PULL_EXTRA = 30, REP_W = PULL_EXTRA / 2, REP_A = .16, PULL_GAIN = .055; let pullPad = null;
+  const PULL_AIM_RATE = 5.6, PULL_EXTRA = 30, REP_W = PULL_EXTRA / 2, REP_A = .16, PULL_GAIN = .055; let pullPad = null;
   const pullOn = () => (aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo') && foldMode();
   function pullPadStep(lv, t) {
     if (!ctx || T.muted || G.paused || !G.on) lv = 0;
