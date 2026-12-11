@@ -2474,22 +2474,61 @@
   // cannon, and always leave a perfect slot for the laser. Their inner edges re-form in real time with the cannon and the laser's angle,
   // so it feels like your thumbs are shaping the blocks around the light. Input = "No pads (calibrated v2)" or "Slider (calibrated)".
   const BLOCK_SLOT = 20, BLOCK_POCKET = 36, blockTop = () => H * .5;
+  // Dec 11 (Phill): directional hints that aren't arrows, plus 3D slot edges that flow with the control. Left block (cannon) carries a
+  // vertical grain that streams sideways with the slide (and drifts outward from the cannon at rest: "I move left/right"). Right block (aim)
+  // carries contour arcs around the cannon that flow round as you aim: smooth flowing dashes for the no-pads type (plus a ripple where the
+  // thumb lands, since it's relative to that spot), dial-like notches for the slider type. The slot's walls are bevelled faces whose depth
+  // leans with the motion, and the wall the laser swings into bulges away from it like soft material, settling when you stop.
+  const blk = { t: 0, pa: null, px: null, w: 0, v: 0, rot: 0, slide: 0, bulge: [0, 0] };
   function drawBlocks() {
-    const held = [...foldHeld.values()], onA = held.some((q) => q.id === 'aim'), onM = held.some((q) => q.id === 'move');
+    const held = [...foldHeld.entries()], onA = held.some(([, q]) => q.id === 'aim'), onM = held.some(([, q]) => q.id === 'move'), sliderT = aimMode === 'blocksSlider';
     const c = cannon(), d = { x: Math.cos(aimAng), y: Math.sin(aimAng) }, T = blockTop(), Bt = H - 8, yK = c.y - BLOCK_POCKET, m = 8, r = 18;
-    const at = (side, Y) => { const nx = -d.y * side, ny = d.x * side, px = c.x + nx * BLOCK_SLOT, py = c.y + ny * BLOCK_SLOT, t = (Y - py) / (d.y || -1e-6); return px + t * d.x; };   // side -1 = left edge of the slot
-    const t0 = performance.now() / 1000;
-    for (const side of [-1, 1]) { const on = side < 0 ? onM : onA, xT = at(side, T), xK = at(side, yK), far = side < 0 ? -60 : W + 60, xP = side < 0 ? Math.min(xK, c.x - BLOCK_POCKET) : Math.max(xK, c.x + BLOCK_POCKET);
-      g.save(); g.beginPath(); g.roundRect ? g.roundRect(m, T, W - 2 * m, Bt - T, r) : g.rect(m, T, W - 2 * m, Bt - T); g.clip();   // block body, cut by the slot
-      g.beginPath(); g.moveTo(far, T - 1); g.lineTo(xT, T - 1); g.lineTo(xK, yK); g.lineTo(xP, yK + 10); g.lineTo(xP, H + 60); g.lineTo(far, H + 60); g.closePath();
-      const hue = side < 0 ? 275 : 320, gr = g.createLinearGradient(0, T, 0, Bt);
-      gr.addColorStop(0, 'hsla(' + hue + ',90%,70%,' + (on ? .16 : .09) + ')'); gr.addColorStop(1, 'hsla(' + hue + ',90%,55%,' + (on ? .26 : .16) + ')');
-      g.fillStyle = gr; g.fill();
-      g.lineWidth = on ? 2.4 : 1.6; g.strokeStyle = 'hsla(' + hue + ',100%,80%,' + (on ? .75 : .42) + ')'; g.stroke();
-      g.globalAlpha = .5 + .2 * Math.sin(t0 * 3); g.shadowColor = 'hsl(' + hue + ',100%,70%)'; g.shadowBlur = on ? 12 : 6;   // the slot edge glows
-      g.beginPath(); g.moveTo(xT, T); g.lineTo(xK, yK); g.lineTo(xP, yK + 10); g.lineTo(xP, H); g.strokeStyle = 'hsla(' + hue + ',100%,85%,.9)'; g.lineWidth = 2; g.stroke();
+    const t0 = performance.now() / 1000, dt = Math.min(.05, blk.t ? t0 - blk.t : 0); blk.t = t0;
+    if (blk.pa == null) { blk.pa = aimAng; blk.px = c.x; }
+    if (dt > 0) { blk.w = blk.w * .8 + (aimAng - blk.pa) / dt * .2; blk.v = blk.v * .8 + (c.x - blk.px) / dt * .2; }
+    blk.rot += aimAng - blk.pa; blk.slide += c.x - blk.px; blk.pa = aimAng; blk.px = c.x;
+    for (const i of [0, 1]) { const side = i ? 1 : -1, want = Math.max(0, side * blk.w) * 34; blk.bulge[i] += (Math.min(42, want) - blk.bulge[i]) * Math.min(1, dt * (want > blk.bulge[i] ? 14 : 5)); }
+    const at = (side, Y) => { const nx = -d.y * side, ny = d.x * side, px = c.x + nx * BLOCK_SLOT, py = c.y + ny * BLOCK_SLOT, tt = (Y - py) / (d.y || -1e-6); return px + tt * d.x; };
+    const frame = () => { g.beginPath(); g.roundRect ? g.roundRect(m, T, W - 2 * m, Bt - T, r) : g.rect(m, T, W - 2 * m, Bt - T); };
+    for (const side of [-1, 1]) { const i = side < 0 ? 0 : 1, on = side < 0 ? onM : onA, hue = side < 0 ? 275 : 320;
+      const xT = at(side, T), xK = at(side, yK), far = side < 0 ? -60 : W + 60, xP = side < 0 ? Math.min(xK, c.x - BLOCK_POCKET) : Math.max(xK, c.x + BLOCK_POCKET);
+      const out = { x: -d.y * side, y: d.x * side }, bu = blk.bulge[i], edge = [];   // slot wall, top -> knee, bulging away from the laser
+      for (let k = 0; k <= 14; k++) { const f = k / 14, bx = xT + (xK - xT) * f, by = T + (yK - T) * f, s4 = Math.sin(Math.PI * Math.min(1, f * 1.15)) * bu; edge.push([bx + out.x * s4, by + out.y * s4]); }
+      edge.push([xP, yK + 10], [xP, H + 60]);
+      g.save(); frame(); g.clip();
+      g.beginPath(); g.moveTo(far, T - 1); for (const [x, y] of edge) g.lineTo(x, y); g.lineTo(far, H + 60); g.closePath();
+      const gr = g.createLinearGradient(0, T, 0, Bt); gr.addColorStop(0, 'hsla(' + hue + ',90%,70%,' + (on ? .16 : .09) + ')'); gr.addColorStop(1, 'hsla(' + hue + ',90%,55%,' + (on ? .26 : .16) + ')');
+      g.fillStyle = gr; g.fill(); g.lineWidth = on ? 2.2 : 1.4; g.strokeStyle = 'hsla(' + hue + ',100%,80%,' + (on ? .6 : .35) + ')'; g.stroke();
+      g.save(); g.clip();   // ---- texture inside this block
+      if (side < 0) {   // cannon block: vertical grain streaming sideways
+        const idle = (Math.abs(blk.v) < 15), sp = 22;
+        for (let x = -sp; x < W + sp; x += sp) { const away = Math.sign(x - c.x) || 1, ph = idle ? away * t0 * 9 : 0, xx = x + ((blk.slide * 1.2 + ph) % sp + sp) % sp - sp / 2;
+          const dist = Math.abs(xx - c.x), a = clamp(1 - dist / (W * .45), 0, 1) * (on ? .28 : .16) * (.6 + .4 * Math.sin(t0 * 2 + x * .05));
+          const lean = clamp(blk.v * .02, -14, 14); g.strokeStyle = 'hsla(' + hue + ',100%,82%,' + a + ')'; g.lineWidth = 1.2;
+          g.beginPath(); g.moveTo(xx - lean, T + 8); g.lineTo(xx + lean, Bt - 6); g.stroke(); }
+      } else {   // aim block: contour arcs around the cannon, flowing round as you aim
+        for (let k = 1; k <= 9; k++) { const R = 42 + k * 34, a = (on ? .32 : .18) * clamp(1.1 - k / 10, 0, 1);
+          g.strokeStyle = 'hsla(' + hue + ',100%,84%,' + a + ')'; g.lineWidth = 1.2;
+          if (sliderT) {   // dial notches
+            const step = .09, off = ((blk.rot + t0 * .02) % step + step) % step; g.beginPath();
+            for (let ang = -Math.PI + off; ang < 0; ang += step) { const ca = Math.cos(ang), sa = Math.sin(ang); g.moveTo(c.x + ca * (R - 4), c.y + sa * (R - 4)); g.lineTo(c.x + ca * (R + 4), c.y + sa * (R + 4)); }
+            g.stroke();
+          } else { g.setLineDash([14, 10]); g.lineDashOffset = -(blk.rot * R) - t0 * 6 * (k % 2 ? 1 : -1); g.beginPath(); g.arc(c.x, c.y, R, -Math.PI, 0); g.stroke(); g.setLineDash([]); } }
+        if (!sliderT) for (const [pid, q] of held) if (q.id === 'aim') { const fc = floatC.get(pid); if (!fc) continue; fc.t0 = fc.t0 || t0;   // ripple from where the thumb landed
+          for (let k = 0; k < 2; k++) { const ph = ((t0 - fc.t0) * .9 + k * .5) % 1; g.strokeStyle = 'hsla(' + hue + ',100%,88%,' + (.35 * (1 - ph)) + ')'; g.lineWidth = 1.4; g.beginPath(); g.arc(fc.x, fc.y, 8 + ph * 70, 0, 7); g.stroke(); } }
+      }
+      g.restore();
+      // ---- 3D bevel face along the slot wall: depth into the block, leaning with the motion
+      const lean = clamp((side < 0 ? blk.v * .015 : 0) + blk.w * 6, -10, 10), dep = 9 + (on ? 3 : 0), D = { x: out.x * dep + lean * d.x, y: out.y * dep + lean * d.y + 3 };
+      const wall = edge.slice(0, 15); wall.push([xP, yK + 10], [xP, H]);
+      g.beginPath(); wall.forEach(([x, y], k) => k ? g.lineTo(x, y) : g.moveTo(x, y)); for (let k = wall.length - 1; k >= 0; k--) g.lineTo(wall[k][0] + D.x * (k >= 15 ? .6 : 1), wall[k][1] + D.y * (k >= 15 ? .4 : 1)); g.closePath();
+      const fg = g.createLinearGradient(xK, yK, xK + D.x * 2, yK + D.y * 2); fg.addColorStop(0, 'hsla(' + hue + ',100%,88%,' + (on ? .5 : .32) + ')'); fg.addColorStop(1, 'hsla(' + hue + ',80%,30%,' + (on ? .35 : .22) + ')');
+      g.fillStyle = fg; g.fill();
+      g.strokeStyle = 'hsla(' + hue + ',100%,75%,.25)'; g.lineWidth = 1; for (let k = 2; k < 15; k += 3) { g.beginPath(); g.moveTo(wall[k][0], wall[k][1]); g.lineTo(wall[k][0] + D.x, wall[k][1] + D.y); g.stroke(); }   // facet lines across the face
+      g.globalAlpha = .55 + .2 * Math.sin(t0 * 3); g.shadowColor = 'hsl(' + hue + ',100%,70%)'; g.shadowBlur = on ? 12 : 6;   // lit lip of the slot
+      g.beginPath(); wall.forEach(([x, y], k) => k ? g.lineTo(x, y) : g.moveTo(x, y)); g.strokeStyle = 'hsla(' + hue + ',100%,88%,.95)'; g.lineWidth = 2; g.stroke();
       g.restore(); }
-    g.save(); g.lineWidth = 1.2; g.strokeStyle = rgba('#FDE8B9', .18); g.beginPath(); g.roundRect ? g.roundRect(m, T, W - 2 * m, Bt - T, r) : g.rect(m, T, W - 2 * m, Bt - T); g.stroke(); g.restore();
+    g.save(); g.lineWidth = 1.2; g.strokeStyle = rgba('#FDE8B9', .16); frame(); g.stroke(); g.restore();
   }
   function drawFoldSliders() {
     if (blocksOn()) { drawBlocks(); return; }
