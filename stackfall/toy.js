@@ -403,7 +403,7 @@
     chips($('gSounds'), snd, G.sound, (v) => { if (v === 'load') { sampleForGame = true; return $('sampleFile').click(); } setGSound(v); });
   }
   function setGSound(v) {
-    G.sound = v; try { localStorage.setItem('bhd.toy.gsound', v); } catch (e) {}
+    G.sound = v; try { localStorage.setItem('bhd.toy.gsound2', v); } catch (e) {}
     for (const s of G.stacks) s.sound = v; renderGSounds();
     if (ctx && !T.muted) [60, 64, 67, 72].forEach((m, i) => voice(v, m, ctx.currentTime + .02 + i * .09, .25));
   }
@@ -462,7 +462,7 @@
   G.sus = .3; try { const v = localStorage.getItem('bhd.toy.gsus'); if (v !== null) G.sus = clamp(+v, 0, 1); } catch (e) {}
   const susRel = () => .12 + 2.4 * G.sus, susHold = () => .02 + 1.6 * G.sus * G.sus, susLen = () => .04 + .4 * G.sus;
   // Phill: the player picks one sound for every ball in the game (🔊 in the game bar opens the picker; marimba by default)
-  G.sound = 'marimba'; try { G.sound = localStorage.getItem('bhd.toy.gsound') || 'marimba'; } catch (e) {}
+  G.sound = 'milk'; try { G.sound = localStorage.getItem('bhd.toy.gsound2') || 'milk'; } catch (e) {}   // Phill (Dec 12): Milk is the main arp; new key so old saved picks don't override it
   const SHAPES = [['triangle', 3], ['square', 4], ['pentagon', 5], ['hexagon', 6], ['circle', 22]];
   const G_DOOR = 40, G_HOLD = 2.5, CANNON_R = 26;
   // DIFFICULTY (Phill: start easy and satisfying, get harder). 0 at the start, 1 after ~6 minutes (clears push it a little too).
