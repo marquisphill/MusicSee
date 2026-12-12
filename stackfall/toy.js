@@ -93,7 +93,8 @@
   async function loadPluck() { try { const r = await fetch('sounds/toy-pluck-C4.wav'); if (r.ok) pluckBuf = await ctx.decodeAudioData(await r.arrayBuffer()); } catch (e) {} }
   // ---------- sounds: every stack picks one ----------
   // pluck = the sample file; the rest are small Web Audio synths; "Your sample" = a file you load (recorded at C4, pitched for every note)
-  const SOUNDS = [['pluck', 'Pluck'], ['bell', 'Bell'], ['marimba', 'Marimba'], ['keys', 'Keys'], ['pad', 'Pad'], ['lead', 'Saw lead'], ['chip', 'Chiptune'], ['bass', 'Bass']];
+  // Phill (Dec 12): smoother main-arp options for the lasered shape: synth, smooth, airy, milky (milk/air/silk/glass)
+  const SOUNDS = [['milk', 'Milk'], ['air', 'Air'], ['silk', 'Silk synth'], ['glass', 'Glass'], ['pluck', 'Pluck'], ['bell', 'Bell'], ['marimba', 'Marimba'], ['keys', 'Keys'], ['pad', 'Pad'], ['lead', 'Saw lead'], ['chip', 'Chiptune'], ['bass', 'Bass']];
   const samples = {};   // name -> AudioBuffer, for sounds you load yourself
   const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
   function env(gn, when, peak, a, len, rel) { rel *= relMul; gn.gain.setValueAtTime(0, when); gn.gain.linearRampToValueAtTime(peak, when + a); gn.gain.setValueAtTime(peak, when + Math.max(a, len)); gn.gain.linearRampToValueAtTime(0, when + Math.max(a, len) + rel); return when + Math.max(a, len) + rel + .02; }
@@ -106,6 +107,7 @@
       if (!buf) return voice('keys', m, when, len);                      // file not loaded: stand in with a synth
       const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = Math.pow(2, (m - 60) / 12); src.connect(gn);
       const end = env(gn, when, .42, .003, len, .05); src.start(when); src.stop(end); return; }
+    if (sound === 'milk' || sound === 'air' || sound === 'silk' || sound === 'glass') return softSynth(sound, gn, f, when, len);
     if (sound === 'bell') {     // FM bell: rings past the gate
       const end = env(gn, when, .32, .004, len * .3, 1.1), mod = ctx.createOscillator(), mg = ctx.createGain(), car = ctx.createOscillator();
       mod.frequency.value = f * 3.5; mg.gain.setValueAtTime(f * 2.2, when); mg.gain.exponentialRampToValueAtTime(f * .05, end); mod.connect(mg); car.frequency.value = f; mg.connect(car.frequency); car.connect(gn);
@@ -126,6 +128,43 @@
     if (sound === 'bass') {     // an octave down: sine + triangle
       const end = env(gn, when, .5, .004, len, .08); osc('sine', f / 2, when, end, gn); const t2 = ctx.createGain(); t2.gain.value = .35; t2.connect(gn); osc('triangle', f / 2, when, end, t2); return; }
     return voice('pluck', m, when, len);
+  }
+  // Smooth synth voices (Phill, Dec 12). All go through the voice's own gain (so the Sustain slider and choking still work)
+  // plus a gentle send into their own soft reverb (softVerb), so nothing else in the game changes.
+  let softVerbIn = null, softNoise = null;
+  function softVerb() {
+    if (softVerbIn && softVerbIn.context === ctx) return softVerbIn;
+    const len = Math.floor(ctx.sampleRate * 2.6), buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * .3; d[i] = lp * Math.pow(1 - i / len, 2.4) * 1.7; } }
+    const cv = ctx.createConvolver(); cv.buffer = buf; softVerbIn = ctx.createGain(); softVerbIn.connect(cv); cv.connect(master); return softVerbIn;
+  }
+  function noiseBuf() {
+    if (softNoise && softNoise.sampleRate === ctx.sampleRate) return softNoise;
+    const n = ctx.sampleRate, b = ctx.createBuffer(1, n, n), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; return (softNoise = b);
+  }
+  function softSynth(sound, gn, f, when, len) {
+    const send = (amt) => { const w = ctx.createGain(); w.gain.value = amt; gn.connect(w); w.connect(softVerb()); };
+    if (sound === 'milk') {     // milky: round sine + two softly detuned triangles (slow chorus), warm low-pass, no click
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.min(2400, f * 5); lp.Q.value = .3; lp.connect(gn);
+      const end = env(gn, when, .3, .018, len, .5), tri = ctx.createGain(); tri.gain.value = .35; tri.connect(lp);
+      osc('sine', f, when, end, lp); osc('triangle', f, when, end, tri, -7); osc('triangle', f, when, end, tri, 7);
+      const sub = ctx.createGain(); sub.gain.value = .18; sub.connect(lp); osc('sine', f / 2, when, end, sub); send(.22); return; }
+    if (sound === 'air') {      // airy: breathy triangles with a puff of filtered noise on top and a high sine shimmer, more reverb
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3600; lp.Q.value = .2; lp.connect(gn);
+      const end = env(gn, when, .27, .03, len, .7); osc('triangle', f, when, end, lp, -10); osc('triangle', f, when, end, lp, 10);
+      const hi = ctx.createGain(); hi.gain.value = .12; hi.connect(lp); osc('sine', f * 2, when, end, hi, 4);
+      const nz = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), ng = ctx.createGain(); nz.buffer = noiseBuf(); nz.loop = true;
+      bp.type = 'bandpass'; bp.frequency.value = Math.min(9000, f * 6); bp.Q.value = 1.2; ng.gain.setValueAtTime(0, when); ng.gain.linearRampToValueAtTime(.32, when + .03); ng.gain.exponentialRampToValueAtTime(.06, when + .25);
+      nz.connect(bp); bp.connect(ng); ng.connect(gn); nz.start(when); nz.stop(end); send(.45); return; }
+    if (sound === 'silk') {     // smooth synth: three detuned saws through a soft low-pass that blooms open, then settles
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = .7; lp.frequency.setValueAtTime(500, when); lp.frequency.linearRampToValueAtTime(2300, when + .05); lp.frequency.setTargetAtTime(1300, when + .06, .12); lp.connect(gn);
+      const end = env(gn, when, .21, .025, len, .45); for (const d of [-12, 0, 12]) osc('sawtooth', f, when, end, lp, d);
+      const sub = ctx.createGain(); sub.gain.value = .6; sub.connect(gn); osc('sine', f, when, end, sub); send(.3); return; }
+    // glass: soft FM (low index, fading) for a glassy, milky e-piano shimmer, plus a quiet octave
+    const end = env(gn, when, .4, .012, len, .8), mod = ctx.createOscillator(), mg = ctx.createGain(), car = ctx.createOscillator();
+    mod.frequency.value = f * 2; mg.gain.setValueAtTime(f * .9, when); mg.gain.exponentialRampToValueAtTime(f * .06, when + .35); mod.connect(mg); mg.connect(car.frequency);
+    car.frequency.value = f; car.connect(gn); mod.start(when); car.start(when); mod.stop(end); car.stop(end);
+    const oc = ctx.createGain(); oc.gain.value = .14; oc.connect(gn); osc('sine', f * 2, when, end, oc, 3); send(.32);
   }
   // your own samples are kept in the browser (IndexedDB) so they come back next time
   const idb = () => new Promise((res, rej) => { const r = indexedDB.open('bhd-toy', 1); r.onupgradeneeded = () => r.result.createObjectStore('samples'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -364,7 +403,7 @@
     chips($('gSounds'), snd, G.sound, (v) => { if (v === 'load') { sampleForGame = true; return $('sampleFile').click(); } setGSound(v); });
   }
   function setGSound(v) {
-    G.sound = v; try { localStorage.setItem('bhd.toy.gsound', v); } catch (e) {}
+    G.sound = v; try { localStorage.setItem('bhd.toy.gsound2', v); } catch (e) {}
     for (const s of G.stacks) s.sound = v; renderGSounds();
     if (ctx && !T.muted) [60, 64, 67, 72].forEach((m, i) => voice(v, m, ctx.currentTime + .02 + i * .09, .25));
   }
@@ -423,7 +462,7 @@
   G.sus = .3; try { const v = localStorage.getItem('bhd.toy.gsus'); if (v !== null) G.sus = clamp(+v, 0, 1); } catch (e) {}
   const susRel = () => .12 + 2.4 * G.sus, susHold = () => .02 + 1.6 * G.sus * G.sus, susLen = () => .04 + .4 * G.sus;
   // Phill: the player picks one sound for every ball in the game (🔊 in the game bar opens the picker; marimba by default)
-  G.sound = 'marimba'; try { G.sound = localStorage.getItem('bhd.toy.gsound') || 'marimba'; } catch (e) {}
+  G.sound = 'milk'; try { G.sound = localStorage.getItem('bhd.toy.gsound2') || 'milk'; } catch (e) {}   // Phill (Dec 12): Milk is the main arp; new key so old saved picks don't override it
   const SHAPES = [['triangle', 3], ['square', 4], ['pentagon', 5], ['hexagon', 6], ['circle', 22]];
   const G_DOOR = 40, G_HOLD = 2.5, CANNON_R = 26;
   // DIFFICULTY (Phill: start easy and satisfying, get harder). 0 at the start, 1 after ~6 minutes (clears push it a little too).
