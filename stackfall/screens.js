@@ -13,14 +13,14 @@
   const fmt = (n) => Math.round(n || 0).toLocaleString('en-US');
 
   // ---------- options and progress ----------
-  const DEF = { sound: true, volume: 1, angles: true, vibrate: false, reduce: 'auto', shortIntro: true, pauseForFs: true, bossWarn: true, calm: true, unlockAll: false };
+  const DEF = { sound: true, volume: 1, angles: true, vibrate: false, reduce: 'auto', shortIntro: true, pauseForFs: true, bossWarn: true, calm: true, smoothAudio: true, unlockAll: false };
   const O = load('sf.opts', DEF);
   const P = load('sf.progress', { reached: 1, worlds: {}, opens: 0, tutSeen: false });
   const saveO = () => save('sf.opts', O), saveP = () => save('sf.progress', P);
   const mq = matchMedia('(prefers-reduced-motion: reduce)');
   function applyOpts() {
     const reduce = O.reduce === 'on' || (O.reduce === 'auto' && mq.matches);
-    Object.assign(window.SF_OPTS, { calm: O.calm, noAngles: !O.angles, vibrate: O.vibrate, reduce, volume: O.volume });
+    Object.assign(window.SF_OPTS, { calm: O.calm, smoothAudio: O.smoothAudio, noAngles: !O.angles, vibrate: O.vibrate, reduce, volume: O.volume });
     document.documentElement.classList.toggle('sf-reduce', reduce);
     document.body.classList.toggle('sf-pause-fs', O.pauseForFs);
     SF.setVolume(O.volume); SF.setMuted(!O.sound);
@@ -103,6 +103,7 @@
     <div class="vs-set">
       <div class="row"><span class="lab">Sound</span><button class="vs-switch" role="switch" data-opt="sound" aria-label="Sound"></button></div>
       <div class="row"><label for="oVol">Volume</label><input id="oVol" type="range" min="0" max="1" step="0.05"></div>
+      <div class="row"><span class="lab">Smoother sound<small>A bigger sound buffer so the phone doesn't crackle. Takes effect next time the game opens</small></span><button class="vs-switch" role="switch" data-opt="smoothAudio" aria-label="Smoother sound"></button></div>
       <div class="row"><span class="lab">Ball sound and controls<small>Sound, sustain, joystick, aim assist</small></span><button id="oPanel" class="vs-btn" style="width:auto;min-height:44px">Open</button></div>
     </div>
     <p class="vs-sub">Play</p>
