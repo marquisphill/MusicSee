@@ -935,7 +935,21 @@
   const waveOn = () => WAVES && G.camp && G.world === 1;
   // the phase the player is in right now (Sound Designer hooks the surge payoff on G.wave): 'surge' while a diamond's rainbow is lighting
   // a shape, otherwise the phase of the lowest live shape on screen; '' when the test isn't on
-  function waveStep() {
+  function waveStep() { const was = G.wave; waveCalc(); if (G.wave !== was) waveSound(was, G.wave, now()); }
+  // SURGE SOUNDS (Sound Designer's hook, built Dec 20): entering a surge plays a rising glassy run up the chord (two octaves, in 16ths,
+  // with the air shelf opening); leaving it after a clear lands a soft high resolve. Same chime voice as the run sparkle, so it melds.
+  function waveSound(from, to, t) {
+    sfEmit('wave', { from, to });
+    if (!ctx || T.muted || !G.on) return;
+    const ch = GPROG[Math.max(0, G.chord)] || GPROG[0], b = 72 + ch.root - (ch.root > 6 ? 12 : 0), step = 15 / (T.bpm || 120);
+    if (to === 'surge' && t - (G.surgeAt || -9) > 1.5) { G.surgeAt = t;
+      const tones = [0, ch.iv[1], ch.iv[2], ch.iv[3], 12, 12 + ch.iv[1], 12 + ch.iv[2], 12 + ch.iv[3], 24].map((iv) => b + iv);
+      tones.forEach((m, i) => chime(m, t + .01 + i * step, .022 + .002 * i));
+      if (airShelf) { const a = airShelf.gain; hold(a, t); a.setTargetAtTime(3, t, .15); a.setTargetAtTime(0, t + tones.length * step + .4, 1.2); }
+    } else if (from === 'surge' && t - (G.runAt == null ? -9 : G.runAt) < 1.2 && t - (G.surgeEndAt || -9) > 1.5) { G.surgeEndAt = t;
+      chime(b + 24, t + .02, .03); chime(b + 24 + ch.iv[2], t + .02 + step * 2, .024); }
+  }
+  function waveCalc() {
     if (!waveOn()) { G.wave = ''; return; }
     const live = G.stacks.filter((s) => s.wv && clearable(s) && s.y + s.R > 0);
     if (live.some((s) => s.litOn)) { G.wave = 'surge'; return; }
