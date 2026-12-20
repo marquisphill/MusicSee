@@ -539,7 +539,7 @@
   // TEST ONLY (Phill, Dec 20: "I'll test both first"): a switch on the start card between a BIG audio buffer ('playback': fewer crackles
   // on phones, a little more delay) and the SNAPPY default ('interactive'). Picked before Start, remembered; comes out once Phill picks.
   const bufBig = () => { try { return localStorage.getItem('sf.bufTest') !== 'snappy'; } catch (e) { return true; } };
-  { const sb = $('startBtn'); if (sb) { const bt = document.createElement('button'); bt.id = 'bufTest'; bt.className = 'pill';
+  { const sb = $('sfTap') || $('startBtn'); if (sb) { const bt = document.createElement('button'); bt.id = 'bufTest'; bt.className = 'pill'; bt.style.cssText = 'display:block;margin:14px auto 0;min-height:44px;padding:8px 16px;border-radius:22px;border:1px solid rgba(255,255,255,.4);background:rgba(0,0,0,.35);color:#fff;font:600 14px system-ui,sans-serif';
       const lab = () => { bt.textContent = bufBig() ? 'Sound buffer: BIG (smoother) · tap to switch' : 'Sound buffer: SNAPPY (default) · tap to switch'; };
       bt.onclick = () => { try { localStorage.setItem('sf.bufTest', bufBig() ? 'snappy' : 'big'); } catch (e) {} lab(); }; lab(); sb.after(bt); } }
   $('startBtn').onclick = async () => {
