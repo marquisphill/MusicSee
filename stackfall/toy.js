@@ -7,6 +7,20 @@
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
+  // ---------- RELEASE SCREENS HOOKS (Dec 20): screens.js listens for game events; options it sets are read here ----------
+  const SFH = {}, sfEmit = (e, d) => { for (const f of SFH[e] || []) try { f(d); } catch (err) { console.error(err); } };
+  const OPT = window.SF_OPTS = window.SF_OPTS || {};
+  // CALM LOOK (Phill, Dec 20): "drastically change the joysticks and the overall graphics ... I want the game itself to look like [Dot's
+  // opening screens]. Sleek and simple. Subtle. Calm and gentle." On by default; Settings > Suggested > Calm game look turns it off to compare.
+  // Calm = Dot's Violet Signal screens carried into play: flat matte violet surfaces, 1 px quiet edges, cream and ice ink, no neon halos,
+  // no textures or wobble, small slow effects. Drawing only: every rule of play, aim and timing is the same either way.
+  const CALM = () => OPT.calm !== false;
+  // SKINS (Phill, Dec 20): "design 3 different worlds ... reimagine [the joystick, laser and shapes]". A page can set window.SF_SKIN
+  // before this file loads (stackfall-worlds/skins.js: Frog Pond, Ink & Paper, Deep Sea). Each hook below, when the skin has it, draws
+  // that part instead of the default. Drawing only: shapes, openings, the beam's path, bounces and the controls work exactly the same.
+  // Without SF_SKIN (the normal game) nothing here runs.
+  const SKIN = window.SF_SKIN || null;   // noAngles, vibrate, reduce (reduced motion), volume 0-1
+  const RM = () => !!OPT.reduce;
   const cv = $('cv'); let g = cv.getContext('2d');
   let W = 0, H = 0, DPR = 1;
   function resize() { DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; }
@@ -90,7 +104,7 @@
   // ---------- audio ----------
   let ctx = null, master = null, pluckBuf = null, t0 = 0;
   const now = () => ctx ? ctx.currentTime : performance.now() / 1000;
-  async function loadPluck() { try { const r = await fetch('sounds/toy-pluck-C4.wav'); if (r.ok) pluckBuf = await ctx.decodeAudioData(await r.arrayBuffer()); } catch (e) {} }
+  async function loadPluck() { try { const pre = window.SF_PREFETCH && await window.SF_PREFETCH; if (pre) { pluckBuf = await ctx.decodeAudioData(pre.slice(0)); return; } const r = await fetch('sounds/toy-pluck-C4.wav'); if (r.ok) pluckBuf = await ctx.decodeAudioData(await r.arrayBuffer()); } catch (e) {} }
   // ---------- sounds: every stack picks one ----------
   // pluck = the sample file; the rest are small Web Audio synths; "Your sample" = a file you load (recorded at C4, pitched for every note)
   // Phill (Dec 12): smoother main-arp options for the lasered shape: synth, smooth, airy, milky (milk/air/silk/glass)
@@ -135,8 +149,19 @@
     padBus = ctx.createGain(); padBus.connect(wideBus);
   }
   const padOut = () => padBus || master, wideOut = () => wideBus || master, verbOut = () => verbBus || master;
+  // SHARED REVERBS (Dec 20, crackle fix): the game had five long stereo convolution reverbs running at once (soft, bank, black hole, melody,
+  // laser), the heaviest thing in the sound on a phone. Now there are two: a SHORT room (1.8 s) and a LONG hall (3.2 s). Each old reverb
+  // keeps its own name and send level, it just feeds one of these two.
+  const sharedVerbs = {};
+  function sharedVerb(kind) {
+    const v = sharedVerbs[kind]; if (v && v.context === ctx) return v;
+    const sec = kind === 'long' ? 3.2 : 1.8, pw = kind === 'long' ? 2.3 : 2.6, len = Math.floor(ctx.sampleRate * sec), buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * .35; d[i] = lp * Math.pow(1 - i / len, pw) * 1.6; } }
+    const cv = ctx.createConvolver(); cv.buffer = buf; cv.connect(verbOut()); return (sharedVerbs[kind] = cv);
+  }
+  const verbSend = (kind, amt) => { const gn = ctx.createGain(); gn.gain.value = amt; gn.connect(sharedVerb(kind)); return gn; };
   function duck(t, depth) {   // the pads step back for a moment so the main arp and clears read clearly in the middle
-    if (!padBus) return; const g0 = padBus.gain; hold(g0, t); g0.setTargetAtTime(1 - depth, t, .008); g0.setTargetAtTime(1, t + .06, .14);
+    if (!padBus) return; const g0 = padBus.gain; hold(g0, t); g0.setTargetAtTime(1 - depth, t, .025); g0.setTargetAtTime(1, t + .08, .16);   // Dec 20: softer dip (8 ms dips on every note ticked)
   }
   function echo() {   // tempo-synced ping-pong echo (dotted 8th each side), filtered soft
     if (!echoN || echoN.ctx !== ctx) {
@@ -207,9 +232,7 @@
   let softVerbIn = null, softNoise = null;
   function softVerb() {
     if (softVerbIn && softVerbIn.context === ctx) return softVerbIn;
-    const len = Math.floor(ctx.sampleRate * 2.6), buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * .3; d[i] = lp * Math.pow(1 - i / len, 2.4) * 1.7; } }
-    const cv = ctx.createConvolver(); cv.buffer = buf; softVerbIn = ctx.createGain(); softVerbIn.connect(cv); cv.connect(verbOut()); return softVerbIn;
+    return (softVerbIn = verbSend('long', 1));
   }
   function noiseBuf() {
     if (softNoise && softNoise.sampleRate === ctx.sampleRate) return softNoise;
@@ -305,7 +328,7 @@
     b.inside = s; b.note = k; b.tin = t; s.held[k] = { exp: t + s.hold, ball: b }; s.flash = t; burst(b.x, b.y, s.col, t, 6); return true;
   }
   function leave(b) { const s = b.inside; if (s && s.held[b.note] && s.held[b.note].ball === b) s.held[b.note] = null; b.inside = null; b.note = -1; }
-  function burst(x, y, c, t, n) { if (G.on) n = Math.min(n, 8); for (let j = 0; j < n; j++) { const a = Math.random() * 7; T.sparks.push({ x, y, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, t0: t, c }); } }
+  function burst(x, y, c, t, n) { for (let j = 0; j < n; j++) { const a = Math.random() * 7; T.sparks.push({ x, y, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, t0: t, c }); } }
   // move a ball one step against one stack's walls; returns true if it went through the door
   function collide(b, s, x0, y0, t) {
     const r = stackRect(s), side = doorSide(s), [d0, d1] = doorSpan(s, r), open = !full(s) || b.inside === s, R = BALL_R;
@@ -455,26 +478,7 @@
     else if (G.paused) { G.paused = false; const pd = (performance.now() - G.pauseAt) / 1000; G.t0 += pd; G.boostUntil += pd; G.sweetNext += pd; G.ct0 += pd; }
     $('gtut').hidden = !on;
   }
-  $('gTutGo').onclick = () => { gTut(false); if (window.SFS) SFS.tutDone(); };
-  // APP SCREENS API (storyboard screens, Dec 20): screens.js drives menus, pause and end screens through these. Mechanics unchanged.
-  function sfPause(on) {
-    if (on) { if (G.paused) return; dronesStopAll(); lzPadOff(now()); burnSound(0, null); bhDrone(0, false); G.paused = true; G.pauseAt = performance.now(); }
-    else if (G.paused) { G.paused = false; const pd = (performance.now() - G.pauseAt) / 1000; G.t0 += pd; G.boostUntil += pd; G.sweetNext += pd; G.ct0 += pd; if (G.shieldUntil) G.shieldUntil += pd; if (G.shieldNext) G.shieldNext += pd; }
-  }
-  window.SF = {
-    start(w, tut) { window.SF_START_WORLD = w; G.paused = false; gStart(); if (tut) gTut(true); },
-    pause: sfPause,
-    quit() { G.paused = false; gExit(); $('bar').hidden = true; },
-    restartWorld() { if (!G.on) return; campDeathReset(); sfPause(false); },
-    nextWorld() { G.sfWD = 2; sfPause(false); },
-    replayWorld() { G.sfWD = 0; G.worldDone = false; G.lvlBreak = 0; setWorld(G.world, now()); G.stacks = []; sfPause(false); },
-    endless() { campEndless(); },
-    tut(on) { gTut(on); },
-    volume(v) { if (master && ctx) master.gain.setTargetAtTime(.9 * v, ctx.currentTime, .02); },
-    get state() { return { on: G.on, over: G.over, paused: G.paused, camp: G.camp, world: G.world, lvl: G.lvlNow, lives: G.lives, score: Math.round(G.score || 0), best: G.best || 0, cleared: G.cleared, secs: Math.round(now() - (G.t0 || now())) }; },
-  };
-  function campDeathReset() { const t = now(); G.stacks = []; T.balls = []; G.sweet = null; G.orb = null; G.fast = false; G.band = null; G.bossOn = false; G.bossWon = false; G.worldDone = false;
-    burnSound(t, null); bhDrone(t, false); dronesStopAll(); lzPadOff(t); setWorld(G.world, t); G.lvlBreak = t + DEATH_BREAK; gHud(); }
+  $('gTutGo').onclick = () => gTut(false);
   $('gExit').onclick = () => { const c = G.custom; gExit(); if (c) bOpen(true); };
   // full screen (Phill): ⛶ in both bars toggles it; the title card can start straight into it. Hidden where the browser can't do it.
   const fsEl = document.documentElement, fsOK = !!(fsEl.requestFullscreen || fsEl.webkitRequestFullscreen);
@@ -485,9 +489,7 @@
   }
   document.querySelectorAll('.fsBtn').forEach((b) => { if (!fsOK) b.hidden = true; });
   document.querySelectorAll('.fsToggle').forEach((b) => b.onclick = fsToggle);
-  const FS_IN = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" stroke="currentColor" stroke-width="1.75" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    FS_OUT = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 4v5H4m11-5v5h5m0 6h-5v5m-6 0v-5H4" stroke="currentColor" stroke-width="1.75" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';   // Dot's icon set (P2)
-  const fsSync = () => document.querySelectorAll('.fsToggle').forEach((b) => { b.innerHTML = fsOn() ? FS_OUT : FS_IN; b.title = fsOn() ? 'Exit full screen' : 'Full screen'; });
+  const fsSync = () => document.querySelectorAll('.fsToggle').forEach((b) => { b.textContent = fsOn() ? '⤡' : '⛶'; b.title = fsOn() ? 'Exit full screen' : 'Full screen'; });
   document.addEventListener('fullscreenchange', fsSync); document.addEventListener('webkitfullscreenchange', fsSync);
   $('fsStart').onclick = () => { if (!fsOn()) fsToggle(); $('startBtn').click(); };
   // the game's sound picker: pauses the game while it's open
@@ -527,15 +529,21 @@
   let toastT = 0; function toast(m) { if (G.on) return; const el = $('toast');   // Phill: no pop-ups during the game
      el.textContent = m; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); }
 
-  $('startBtn').onclick = async () => {
-    ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9;
+  async function audioStart(prog) {   // the first tap: unlock sound and load the samples (prog(done, total) reports real progress)
+    if (ctx) return; const step = (k) => { try { prog && prog(k, 3); } catch (e) {} };
+    // Dec 20 (Phill: static, clicks, sound lagging on his phone): a bigger output buffer so the phone's audio thread doesn't run dry
+    // (dropouts are heard as crackle). Notes are started on the game's own clock, so the extra ~40 ms is the same for every sound.
+    try { ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: OPT.smoothAudio === true ? 'playback' : 'interactive' }); } catch (e) { ctx = new (window.AudioContext || window.webkitAudioContext)(); }   // Dec 20: bigger buffer held for Phill's pick; set SF_OPTS.smoothAudio = true to try it (no Settings switch)
+    master = ctx.createGain(); master.gain.value = .9 * (OPT.volume == null ? 1 : OPT.volume);
     // a gentle limiter on the way out: a clear's chord flourish could peak past full scale and crackle (clipping heard as a harsh stab)
     const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -8; lim.knee.value = 6; lim.ratio.value = 10; lim.attack.value = .003; lim.release.value = .2; lim.connect(ctx.destination); mixBuild(lim);   // Dec 20: the mix bus (EQ, air, glue) now sits before the limiter
     try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1500))]); } catch (e) {}
-    { let done = 0; const step = (p) => Promise.resolve(p).then(() => { done++; if (window.SFS) SFS.loading(done / 2); });   // real progress only (Dot: never simulate)
-      await Promise.race([Promise.all([step(loadPluck()), step(loadSamples())]), new Promise((r) => setTimeout(r, 4000))]); }
+    step(1); let k = 1; const one = (p) => p.then(() => step(++k));
+    await Promise.race([Promise.all([one(loadPluck()), one(loadSamples())]), new Promise((r) => setTimeout(r, 4000))]);
+  }
+  $('startBtn').onclick = async () => {
+    await audioStart();
     realign(); $('title').hidden = true;
-    if (window.STACK_GAME_ONLY && window.SFS) { $('gExit').hidden = true; $('goToy').hidden = true; SFS.ready(); return; }   // the app screens (boot, intro, menus) take over
     if (window.STACK_GAME_ONLY) { $('gExit').hidden = true; $('goToy').hidden = true; gStart(); gTut(true); return; }   // Stack Fall's own page: straight into the game, no toy
     $('bar').hidden = false; toast('Slide along the bottom to move. Slide a thumb sideways above it to aim, like a trackpad.');
   };
@@ -880,10 +888,7 @@
   function levelStep(t) {
     if (G.lvlBreak && t >= G.lvlBreak) { G.lvlBreak = 0;
       if (!G.camp) setLevel(2, t);
-      else if (G.worldDone) {
-        if (window.SFS && G.world < 10 && !G.sfWD) { G.sfWD = 1; G.lvlBreak = t; sfPause(true); SFS.worldDone(SF.state); return false; }   // the World complete screen waits for Next world
-        if (window.SFS && G.sfWD === 1) return false;
-        G.sfWD = 0; G.worldDone = false; if (G.world >= 10) { campWin(t); return false; } setWorld(G.world + 1, t); } }
+      else if (G.worldDone) { G.worldDone = false; if (G.world >= 10) { campWin(t); return false; } setWorld(G.world + 1, t); } }
     return !G.lvlBreak;   // false during the break: the director waits
   }
   // ======================================================================
@@ -952,7 +957,21 @@
   const waveOn = () => WAVES && G.camp && G.world === 1;
   // the phase the player is in right now (Sound Designer hooks the surge payoff on G.wave): 'surge' while a diamond's rainbow is lighting
   // a shape, otherwise the phase of the lowest live shape on screen; '' when the test isn't on
-  function waveStep() {
+  function waveStep() { const was = G.wave; waveCalc(); if (G.wave !== was) waveSound(was, G.wave, now()); }
+  // SURGE SOUNDS (Sound Designer's hook, built Dec 20): entering a surge plays a rising glassy run up the chord (two octaves, in 16ths,
+  // with the air shelf opening); leaving it after a clear lands a soft high resolve. Same chime voice as the run sparkle, so it melds.
+  function waveSound(from, to, t) {
+    sfEmit('wave', { from, to });
+    if (!ctx || T.muted || !G.on) return;
+    const ch = GPROG[Math.max(0, G.chord)] || GPROG[0], b = 72 + ch.root - (ch.root > 6 ? 12 : 0), step = 15 / (T.bpm || 120);
+    if (to === 'surge' && t - (G.surgeAt || -9) > 1.5) { G.surgeAt = t;
+      const tones = [0, ch.iv[1], ch.iv[2], ch.iv[3], 12, 12 + ch.iv[1], 12 + ch.iv[2], 12 + ch.iv[3], 24].map((iv) => b + iv);
+      tones.forEach((m, i) => chime(m, t + .01 + i * step, .022 + .002 * i));
+      if (airShelf) { const a = airShelf.gain; hold(a, t); a.setTargetAtTime(3, t, .15); a.setTargetAtTime(0, t + tones.length * step + .4, 1.2); }
+    } else if (from === 'surge' && t - (G.runAt == null ? -9 : G.runAt) < 1.2 && t - (G.surgeEndAt || -9) > 1.5) { G.surgeEndAt = t;
+      chime(b + 24, t + .02, .03); chime(b + 24 + ch.iv[2], t + .02 + step * 2, .024); }
+  }
+  function waveCalc() {
     if (!waveOn()) { G.wave = ''; return; }
     const live = G.stacks.filter((s) => s.wv && clearable(s) && s.y + s.R > 0);
     if (live.some((s) => s.litOn)) { G.wave = 'surge'; return; }
@@ -981,10 +1000,10 @@
     return pcs;
   }
   function setWorld(w, t) {
-    G.world = w; G.sfWD = 0; G.lives = CAMP_LIVES; G.lvlNext = 1; G.lvlNow = 1; G.bossOn = false; G.bossWon = false; G.worldDone = false; G.band = null; G.fast = false;
+    G.world = w; G.lives = CAMP_LIVES; G.lvlNext = 1; G.lvlNow = 1; G.bossOn = false; G.bossWon = false; G.worldDone = false; G.band = null; G.fast = false;
     SCALE = WORLDS[w - 1].scale.map((i) => (i + WORLD_HOME(w)) % 12); GPROG = worldProg(w); MEL_Q = worldMelody(GPROG); MEL_LEAD = melLead(MEL_Q);
     G.formNo = 0; G.lastForm = null; G.ct0 = t; G.chord = -1; G.melNext = null; G.arpNext = null; G.melRoles = null; if ($('gChord')) $('gChord').textContent = GPROG[0].name;
-    G.worldT0 = t; G.worldIntro = t; gHud(); if (window.SFS) SFS.onWorld(w);
+    G.worldT0 = t; G.worldIntro = t; gHud(); sfEmit('world', { world: w });
   }
   function campDirector(t) {   // the next level's formation once the last one has come in; level 10 also brings the black hole boss
     if (G.lvlNext > 10) return;
@@ -993,7 +1012,7 @@
     const n = G.lvlNext, Rf = Math.min(46, W * .115); G.spawning = n;
     gFormation(Math.min(-Rf - 20, highest - 70 - Rf));
     G.spawning = 0; for (const s of G.stacks) if (s.lvl == null) s.lvl = n;
-    if (n === 10) { G.bossOn = true; G.sweetNext = t; }
+    if (n === 10) { G.bossOn = true; G.sweetNext = t; sfEmit('boss', { world: G.world }); }
     G.lvlNext++; G.spawnNext = t + .5;
   }
   function campStep(t) {   // which level you're on, level events, and the end of a world
@@ -1004,7 +1023,7 @@
     if (G.bossWon && !G.worldDone) {   // world cleared: everything left blasts away, a short break, then the next world
       G.worldDone = true; G.band = null;
       for (const s of [...G.stacks]) { if (s.y + s.R < 0) { G.stacks = G.stacks.filter((x) => x !== s); continue; } if (clearable(s)) gClear(s, t); else { burst(s.x, s.y, s.col || '#BFF3FF', t, 12); G.stacks = G.stacks.filter((x) => x !== s); } }
-      G.lvlBreak = t + WORLD_BREAK; gHud();
+      G.lvlBreak = t + WORLD_BREAK; gHud(); sfEmit('worldDone', { world: G.world, score: Math.round(G.score), best: G.best });
     }
   }
   function campDeath(t) {   // a shape reached the bottom: lose a life and try the level again; the 3rd one restarts the world
@@ -1012,13 +1031,11 @@
     for (const s of G.stacks) if (s.y + s.R > 0) burst(s.x, s.y, s.col || '#BFF3FF', t, 10);
     G.stacks = []; T.balls = []; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.band = null; G.bossOn = false; G.bossWon = false;
     burnSound(t, null); bhDrone(t, false); dronesStopAll(); lzPadOff(t);
-    const out = G.lives <= 0, reached = G.lvlNow, sc = Math.round(G.score);
-    if (out) setWorld(G.world, t); else G.lvlNext = G.lvlNow;
+    if (G.lives <= 0) { const reached = G.lvlNow, w = G.world; setWorld(G.world, t); sfEmit('outOfLives', { world: w, reached, score: Math.round(G.score), best: G.best }); } else G.lvlNext = G.lvlNow;
     G.lvlBreak = t + DEATH_BREAK; G.worldDone = false; gHud();
-    if (out && window.SFS) { sfPause(true); SFS.outOfLives({ world: G.world, reached, score: sc, best: Math.max(G.best || 0, sc) }); }
   }
   function campWin(t) {   // all 100 levels: the win screen (with the option to keep playing endless)
-    G.camp = false; G.won = true; G.band = null; gOver(t, 'win');
+    G.camp = false; G.won = true; G.band = null; gOver(t, 'win'); sfEmit('win', { score: Math.round(G.score) });
   }
   // ---------- COLOUR BLAST BAND (Phill, Dec 10) ----------
   // A band of shifting colour rises from the bottom edge into the lower third, behind the shapes: always on level 9 and the boss, and
@@ -1054,29 +1071,15 @@
   // LEVEL UP (test, Phill Dec 11): a light wave sweeps up from the cannon, a row of 10 level pips shows under the top bar with the new one popping, and the HUD counter pulses. No text.
   const LVLUP_SEC = 2.2;
   function lvlUpShow(t, n) {
-    G.lvlUp = { t0: t, n }; recPush(['l', r3(t), G.world, n]); const el = $('gLvl');
+    G.lvlUp = { t0: t, n }; sfEmit('level', { world: G.world, n }); recPush(['l', r3(t), G.world, n]); const el = $('gLvl');
     if (el) { el.classList.remove('lvlpop'); void el.offsetWidth; el.classList.add('lvlpop'); }
-  }
-  // Dot's Violet Signal world accents (tokens.json) and title face
-  const VS_ACC = ['#BFF3FF', '#AC4FFB', '#7CFFCB', '#FD80C3', '#3D9BFF', '#FDC626', '#B4A5FF', '#BFF3FF', '#FEAC83', '#AC4FFB'], VS_TITLE = '"Space Grotesk", system-ui, sans-serif';
-  // Dot P3: per-world background tint + faint edge motif (motif-01..10.svg, 64x64 stretched to the screen edges, 1 px at .09), cached once per world/size
-  const VS_BG = ['#100122', '#140622', '#110B23', '#160623', '#0A1027', '#1C0C19', '#0F0926', '#0C1025', '#110724', '#0B0118'];
-  const VS_MOTIF = ['M8 52H56', 'M3 20L20 3M44 61L61 44', 'M6 8l10 15l-10 15M55 24l-10 15l10 15', 'M6 8l8 6l-8 6M58 38l-8 6l8 6', 'M4 9h56M4 14h56M4 53h56',
-    'M5 5h3m4 0h3m4 0h3m20 54h3m4 0h3m4 0h3', 'M2 30A28 28 0 0 1 30 2M34 62A28 28 0 0 0 62 34', 'M5 3v20M12 3v13M3 5h20M3 12h13M59 61V41M52 61V48M61 59H41M61 52H48',
-    'M2 4Q10 16 22 6M42 58q12-10 20 2M47 61q5-5 12 0', 'M0 24Q8 8 24 0M40 64Q56 56 64 40'];
-  let motifCv = null, motifKey = '';
-  function drawMotif() {
-    if (!G.camp) return; const w = G.world || 1, key = w + ':' + W + 'x' + H + ':' + DPR;
-    if (key !== motifKey) { motifKey = key; motifCv = document.createElement('canvas'); motifCv.width = Math.round(W * DPR); motifCv.height = Math.round(H * DPR);
-      const q = motifCv.getContext('2d'), path = new Path2D(VS_MOTIF[w - 1]); q.setTransform(DPR * W / 64, 0, 0, DPR * H / 64, 0, 0);
-      q.strokeStyle = VS_ACC[w - 1]; q.lineWidth = 64 / Math.min(W, H) * 1.25; q.lineCap = 'round'; q.lineJoin = 'round'; q.stroke(path); }
-    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = .09; g.drawImage(motifCv, 0, 0); g.restore();
   }
   function drawLvlUp(t) {
     const L = G.lvlUp; if (!L) return; const e = t - L.t0; if (e > LVLUP_SEC) { G.lvlUp = null; return; }
     const hue = (G.world * 36 + 180) % 360, ease = (x) => 1 - Math.pow(1 - clamp(x, 0, 1), 3);
     g.save(); g.globalCompositeOperation = 'lighter';
-    const p = ease(e / .9), y0 = H - stripH(), y = y0 - p * y0, wa = (1 - clamp((e - .6) / .4, 0, 1));   // the wave
+    const acc = WORLD_LOOK[lookWorld() - 1].accent;
+    const p = ease(e / .9), y0 = H - stripH(), y = y0 - p * y0, wa = RM() ? 0 : (1 - clamp((e - .6) / .4, 0, 1));   // the wave
     if (wa > 0) {
       const grd = g.createLinearGradient(0, y - 6, 0, y + 70);
       grd.addColorStop(0, `hsla(${hue},100%,75%,${.55 * wa})`); grd.addColorStop(.12, `hsla(${hue + 30},100%,60%,${.25 * wa})`); grd.addColorStop(1, `hsla(${hue + 60},100%,50%,0)`);
@@ -1084,13 +1087,13 @@
       g.strokeStyle = `hsla(${hue},100%,85%,${.9 * wa})`; g.lineWidth = 2; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
     }
     { const ta = e < .08 ? e / .08 : Math.pow(1 - clamp((e - .25) / 1.95, 0, 1), 1.6), txt = `Level ${L.n}`;   // Phill: full-screen "Level N", flashes in fast, fades slowly
-      let fs = Math.min(W * .26, H * .2); g.font = `700 ${fs}px ${VS_TITLE}`; const tw = g.measureText(txt).width;
-      if (tw > W * .9) { fs *= W * .9 / tw; g.font = `700 ${fs}px ${VS_TITLE}`; }
-      const sc = 1 + .06 * (1 - ease(e / .5)); g.save(); g.translate(W / 2, H * .42); g.scale(sc, sc); g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillStyle = rgba(VS_ACC[(G.world || 1) - 1], .12 * ta); g.fillText(txt, 0, 0);   // Dot P2: level text peak .12, no shadowBlur
-      g.lineWidth = 1.5; g.strokeStyle = rgba('#FDE8B9', .55 * ta); g.strokeText(txt, 0, 0);
-      if (L.n === 10 && window.SFS && SFS.opt('boss')) { g.font = `700 ${Math.round(fs * .22)}px system-ui, sans-serif`; g.fillStyle = `rgba(172,79,251,${.6 * ta})`; g.fillText('B L A C K   H O L E', 0, fs * .62); }   // suggested boss warning (no pop-up)
-      g.restore(); }
+      let fs = Math.min(W * .26, H * .2); g.font = `900 ${fs}px system-ui, -apple-system, Segoe UI, sans-serif`; const tw = g.measureText(txt).width;
+      if (tw > W * .9) { fs *= W * .9 / tw; g.font = `900 ${fs}px system-ui, -apple-system, Segoe UI, sans-serif`; }
+      // Dot (P2): large faint text behind play, no glow; Space Grotesk, the world's accent
+      const sc = RM() ? 1 : 1 + .06 * (1 - ease(e / .5)); g.save(); g.translate(W / 2, H * .42); g.scale(sc, sc); g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = `700 ${fs}px "Space Grotesk", system-ui, sans-serif`;
+      g.fillStyle = rgba(acc, .16 * ta); g.fillText(txt, 0, 0);
+      g.lineWidth = 1.5; g.strokeStyle = rgba(acc, .45 * ta); g.strokeText(txt, 0, 0); g.restore(); }
     const pa = clamp(e / .25, 0, 1) * (1 - clamp((e - 1.2) / .4, 0, 1)), gap = Math.min(26, W / 14), px0 = W / 2 - gap * 4.5, py = 74;   // the pips
     for (let i = 1; i <= 10; i++) {
       const x = px0 + (i - 1) * gap, done = i < L.n, now_ = i === L.n;
@@ -1104,25 +1107,26 @@
   }
   function drawWorldIntro(t) {   // Phill: the world's name slowly fades in when you enter it
     if (G.worldIntro == null) return; const e = t - G.worldIntro, D = 4.2; if (e > D || e < 0) { if (e > D) G.worldIntro = null; return; }
-    const a = e < 1.6 ? Math.pow(e / 1.6, 1.4) : e < 3 ? 1 : 1 - (e - 3) / 1.2, hue = (G.world * 36 + 180) % 360, title = WORLD_TITLE[G.world - 1];
-    g.save(); g.textAlign = 'center'; g.textBaseline = 'middle'; const cy = H * .4, drift = (1 - Math.min(1, e / 1.6)) * 14;
+    const a = e < 1.6 ? Math.pow(e / 1.6, 1.4) : e < 3 ? 1 : 1 - (e - 3) / 1.2, title = WORLD_TITLE[G.world - 1], acc = WORLD_LOOK[G.world - 1].accent;
+    g.save(); g.textAlign = 'center'; g.textBaseline = 'middle'; const cy = H * .4, drift = RM() ? 0 : (1 - Math.min(1, e / 1.6)) * 14;
     g.font = `700 ${Math.min(22, W * .055)}px system-ui, -apple-system, Segoe UI, sans-serif`; g.fillStyle = `rgba(255,244,234,${.75 * a})`;
     g.fillText(`World ${G.world}`.toUpperCase().split('').join(String.fromCharCode(8202)), W / 2, cy - Math.min(46, W * .11) + drift);
-    let fs = Math.min(W * .13, 64); g.font = `700 ${fs}px ${VS_TITLE}`; const tw = g.measureText(title).width;
-    if (tw > W * .9) { fs *= W * .9 / tw; g.font = `700 ${fs}px ${VS_TITLE}`; }
-    const acc = VS_ACC[G.world - 1];   // Dot P2: world accent, no shadowBlur
-    g.fillStyle = rgba(acc, .9 * a); g.fillText(title, W / 2, cy + drift);
-    g.font = `600 ${Math.min(15, W * .04)}px system-ui, sans-serif`; g.fillStyle = rgba('#FDE8B9', .6 * a);
-    g.fillText(`${PCN[WORLD_HOME(G.world)]} ${WORLDS[G.world - 1].scaleName}`, W / 2, cy + fs * .75 + drift);
+    let fs = Math.min(W * .12, 56); g.font = `700 ${fs}px "Space Grotesk", system-ui, sans-serif`; const tw = g.measureText(title).width;
+    if (tw > W * .9) { fs *= W * .9 / tw; g.font = `700 ${fs}px "Space Grotesk", system-ui, sans-serif`; }
+    g.fillStyle = rgba(acc, a); g.fillText(title, W / 2, cy + drift);
+    const rw = Math.min(W * .5, tw * .6) * Math.min(1, e / .6); g.fillStyle = rgba(acc, .7 * a); g.fillRect(W / 2 - rw / 2, cy + fs * .55 + drift, rw, 1.5);   // Dot: one accent rule
+    g.font = `600 ${Math.min(15, W * .04)}px system-ui, sans-serif`; g.fillStyle = rgba('#FDE8B9', .75 * a);
+    g.fillText(`${PCN[WORLD_HOME(G.world)]} ${WORLDS[G.world - 1].scaleName}`, W / 2, cy + fs * .95 + drift);
     g.restore();
   }
   function drawBand(t) {
     const b = G.band; if (!b) return; const top = bandY(t), bot = H, a = b.gone ? Math.max(0, 1 - (t - b.gone) / .5) : 1, k = b.charge;
     g.save(); g.globalCompositeOperation = 'lighter';
-    // Dot P2: violet fill .08-.18 (rises with charge), a 1.5 px ice leading line at .65, the blast crests to .26 within 180 ms
-    g.fillStyle = rgba('#AC4FFB', (.08 + .10 * k) * a); g.fillRect(0, top, W, bot - top);
-    g.lineWidth = 1.5; g.strokeStyle = rgba('#BFF3FF', .65 * a); g.beginPath(); g.moveTo(0, top); g.lineTo(W, top); g.stroke();
-    if (b.blastAt && t - b.blastAt < .5) { const e = t - b.blastAt, c = e < .18 ? e / .18 : 1 - (e - .18) / .32; g.fillStyle = rgba('#BFF3FF', .26 * c); g.fillRect(0, top, W, bot - top); }
+    g.fillStyle = rgba('#AC4FFB', (.08 + .10 * k) * a); g.fillRect(0, top, W, bot - top);   // Dot (P2): violet, brighter as it charges
+    const fade = g.createLinearGradient(0, top, 0, top + 60); fade.addColorStop(0, rgba('#BFF3FF', (.05 + .12 * k) * a)); fade.addColorStop(1, rgba('#BFF3FF', 0)); g.fillStyle = fade; g.fillRect(0, top, W, 60);
+    g.lineWidth = 1.5; g.strokeStyle = rgba('#BFF3FF', .65 * a); g.beginPath(); g.moveTo(0, top); g.lineTo(W, top); g.stroke();   // ice leading line
+    if (k > 0) { g.strokeStyle = rgba('#BFF3FF', .9 * a); g.lineWidth = 2; g.beginPath(); g.moveTo(0, top); g.lineTo(W * k, top); g.stroke(); }   // the charge runs along the line
+    if (b.blastAt && t - b.blastAt < .18) { g.fillStyle = rgba('#FFF4EA', .26 * (1 - (t - b.blastAt) / .18)); g.fillRect(0, top, W, bot - top); }   // one band-only crest
     g.restore();
   }
   function barrierRow(baseY) {   // Phill (Dec 8): one at a time, scattered, with lots of room around each so nothing gets in the way
@@ -1160,7 +1164,6 @@
     if (done === 'win') { $('goBody').textContent = `All 100 levels in ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}. Score ${sc}.`; }
     else $('goBody').textContent = `Score ${sc}. You cleared ${G.cleared} stack${G.cleared === 1 ? '' : 's'}${G.sweetsCleared ? ` and ${G.sweetsCleared} sweet spot${G.sweetsCleared === 1 ? '' : 's'}` : ''} in ${secs}s.`;
     $('goSmall').textContent = best ? 'New best!' : `Best: ${G.best}`; $('gameover').hidden = false;
-    if (window.SFS && done === 'win') { $('gameover').hidden = true; SFS.win({ score: sc, best: G.best, secs }); }
     const c = cannon(); burst(c.x, c.y, '#F525C4', t, 30);
   }
   function gHud() {
@@ -1202,9 +1205,7 @@
   let bankVerbIn = null;
   function bankVerb() {   // the player's own sound, sent into a 2.2 s reverb
     if (bankVerbIn && bankVerbIn.context === ctx) return bankVerbIn;
-    const len = Math.floor(ctx.sampleRate * 2.2), buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * .4; d[i] = lp * Math.pow(1 - i / len, 2.5) * 1.5; } }
-    const cv = ctx.createConvolver(); cv.buffer = buf; bankVerbIn = ctx.createGain(); bankVerbIn.gain.value = .6; bankVerbIn.connect(cv); cv.connect(verbOut()); return bankVerbIn;
+    return (bankVerbIn = verbSend('short', .6));
   }
   function gPlay(s, m, when) {
     duck(when, .22);   // Dec 20: pads lean back under the main arp
@@ -1248,7 +1249,7 @@
     if (!ctx) return; if (h === false) G.bhFedAt = -9;   // false = stop now (pause, game over, exit)
     if (h && !T.muted && !G.over && !G.paused) { G.bhFedAt = t; G.bhDroneHole = h; }
     const live = G.bhDroneHole && G.stacks.includes(G.bhDroneHole) && t - (G.bhFedAt || -9) < .4 && !T.muted && !G.over && !G.paused;
-    if (!live) { if (bhD) { const d = bhD; bhD = null; d.out.gain.cancelScheduledValues(ctx.currentTime); d.out.gain.setTargetAtTime(0, ctx.currentTime, .15); setTimeout(() => d.stop.forEach((n) => { try { n.stop(); } catch (e) {} }), 1200); } return; }
+    if (!live) { if (bhD) { const d = bhD; bhD = null; hold(d.out.gain, ctx.currentTime); d.out.gain.setTargetAtTime(0, ctx.currentTime, .15);   /* Dec 20: hold first (a bare cancel jumped and clicked) */ setTimeout(() => d.stop.forEach((n) => { try { n.stop(); } catch (e) {} }), 1200); } return; }
     const hh = G.bhDroneHole, ct = ctx.currentTime, ch = GPROG[Math.max(0, G.chord)] || GPROG[0], m = 48 + ch.root - (ch.root > 6 ? 12 : 0);
     if (!bhD) {
       const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); out.gain.value = 0; lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = .8;
@@ -1306,9 +1307,7 @@
   let bhVerbNode = null;
   function bhVerb() {   // a longer, softer reverb than the beams': 3.4 s tail
     if (bhVerbNode && bhVerbNode.context === ctx) return bhVerbNode;
-    const len = Math.floor(ctx.sampleRate * 3.4), buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * .35; d[i] = lp * Math.pow(1 - i / len, 2.2) * 1.6; } }
-    bhVerbNode = ctx.createConvolver(); bhVerbNode.buffer = buf; bhVerbNode.connect(verbOut()); return bhVerbNode;
+    return (bhVerbNode = verbSend('long', 1));
   }
   function gEnter(s, b, t) {
     if (s.bh && !LASER) bhMelody(t);   // laser game: the hole's melody runs in 8th notes while light streams in (bhStream8)
@@ -1371,9 +1370,7 @@
     if (i < 0) return m - 4; const j = i - 2; return j >= 0 ? oct * 12 + sc[j] : (oct - 1) * 12 + sc[j + n]; };
   let melVerbNode = null;
   function melVerb() { if (melVerbNode && melVerbNode.context === ctx) return melVerbNode;
-    const len = Math.floor(ctx.sampleRate * 2.2), buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6) * .9; }
-    melVerbNode = ctx.createConvolver(); melVerbNode.buffer = buf; melVerbNode.connect(verbOut()); return melVerbNode; }
+    return (melVerbNode = verbSend('short', .7)); }
   function melNote(kind, m, at, len) {   // lead: bright detuned saws + vibrato; harmony: softer saw/triangle; arp: short plucky square
     if (!ctx || T.muted) return;
     const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), f = hz(m), end = at + len;
@@ -1419,7 +1416,7 @@
   function burnSound(t, o) {
     if (!ctx) return;
     const want = o && !T.muted && !G.over;
-    if (!want) { if (burnS) { const b = burnS; burnS = null; b.out.gain.cancelScheduledValues(ctx.currentTime); b.out.gain.setTargetAtTime(0, ctx.currentTime, .06); setTimeout(() => b.stop.forEach((n) => { try { n.stop(); } catch (e) {} }), 600); } return; }
+    if (!want) { if (burnS) { const b = burnS; burnS = null; hold(b.out.gain, ctx.currentTime); b.out.gain.setTargetAtTime(0, ctx.currentTime, .06); setTimeout(() => b.stop.forEach((n) => { try { n.stop(); } catch (e) {} }), 600); } return; }
     const ct = ctx.currentTime, root = 36 + ((GPROG[Math.max(0, G.chord)] || GPROG[0]).root + 4) % 12 - 4;   // C2..G#2 neighbourhood
     if (!burnS) {
       const out = ctx.createGain(); out.gain.value = 0; out.connect(master);
@@ -1443,36 +1440,46 @@
     burnS.out.gain.setTargetAtTime(lvl / .1 * .9, ct, .08);
     burnS.crack.gain.setTargetAtTime(Math.random() < .25 ? hiss * (1.5 + Math.random()) : hiss * (.3 + Math.random() * .7), ct, .008);   // arc crackle
   }
-  function innerBeams(s, rot = 0, n = 12) {   // light bouncing around inside a shape, from where it got in (rot: turn the entry direction)
-    const walls = s.segs.concat([s.doorSeg]).map(([P, Q]) => [s.x + P[0], s.y + P[1], s.x + Q[0], s.y + Q[1]]), out = [], c0 = Math.cos(rot), s0 = Math.sin(rot);
-    let px = s.x + s.entry.x, py = s.y + s.entry.y, dx = s.entry.dx * c0 - s.entry.dy * s0, dy = s.entry.dx * s0 + s.entry.dy * c0; out.push([px, py]);
-    for (let k = 0; k < n; k++) { let best = null; for (const w of walls) { const r = raySeg(px, py, dx, dy, w); if (r && r.t > 1 && (!best || r.t < best.t)) best = r; }
+  // REFRACTION INSIDE SHAPES (Phill, Dec 20): "make it so the beam refracts inside the shape at least 5 times and changes depending on the
+  // angle of the laser". The shapes act like crystal (IN_N): the beam bends at the wall it came in through (Snell's law, using the laser's
+  // real direction and the wall it crossed), then bounces round the inner walls IN_BOUNCES times (at least IN_MIN). Real crystal shrinks the
+  // angle, which looked frozen, and a straight-on beam just went up and back down one line (checked in the browser), so the bent angle is
+  // widened IN_GAIN x and each shape has its own small twist (IN_TWIST): a nudge of the laser swings the whole pattern, and every bounce after
+  // that magnifies it. Two faint companion rays bend a little less and a little more (warm and cool), so the split shows the refraction.
+  const IN_N = 1.5, IN_DISP = .06, IN_BOUNCES = 8, IN_MIN = 5, IN_GAIN = 3, IN_TWIST = [.3, .5], IN_MAX = 1.35;
+  function innerBeams(s, n = IN_BOUNCES, eta = IN_N) {   // the refracted beam's path inside a shape, from where the light got in
+    const walls = s.segs.concat(s.doorSeg ? [s.doorSeg] : []).map(([P, Q]) => [s.x + P[0], s.y + P[1], s.x + Q[0], s.y + Q[1]]), out = [];
+    let px = s.x + s.entry.x, py = s.y + s.entry.y, dx = s.entry.dx, dy = s.entry.dy; out.push([px, py]);
+    // the wall it came in through: the one nearest the entry point; (ix, iy) = its normal pointing into the shape
+    let bw = null, bd = Infinity; for (const w of walls) { const d = segDist(px, py, w[0], w[1], w[2], w[3]); if (d < bd) { bd = d; bw = w; } }
+    if (bw) { const ex = bw[2] - bw[0], ey = bw[3] - bw[1], L = Math.hypot(ex, ey) || 1; let ix = -ey / L, iy = ex / L; if (dx * ix + dy * iy < 0) { ix = -ix; iy = -iy; }
+      const ti = Math.atan2(ix * dy - iy * dx, ix * dx + iy * dy), tt = Math.asin(clamp(Math.sin(ti) / eta, -1, 1));   // Snell: sin(in) = n sin(out)
+      const tw = (((s.seed || s.id || 0) * 1.37) % 1) - .5, twist = (tw >= 0 ? 1 : -1) * (IN_TWIST[0] + (IN_TWIST[1] - IN_TWIST[0]) * Math.abs(tw) * 2);
+      const th = IN_MAX * Math.tanh((twist + IN_GAIN * tt) / IN_MAX), c = Math.cos(th), sn = Math.sin(th); dx = ix * c - iy * sn; dy = ix * sn + iy * c; }
+    for (let k = 0; k < n; k++) { let best = null; for (const w of walls) { const h = raySeg(px, py, dx, dy, w); if (h && h.t > 1 && (!best || h.t < best.t)) best = h; }
       if (!best) break; px += dx * best.t; py += dy * best.t; out.push([px, py]); const L = Math.hypot(best.ex, best.ey), nx = -best.ey / L, ny = best.ex / L, dn = dx * nx + dy * ny; dx -= 2 * dn * nx; dy -= 2 * dn * ny; }
     return out;
   }
-  const INNER_AIM_K = 9;   // inner fan turns 9x the aim change (a 2 deg nudge swings it ~18 deg)
   function drawLaserFx(t) {
     for (const q of G.suckP || []) glowDot(q.x, q.y, q.soft ? 1.2 : 1.6, q.c, q.soft ? .5 : .95);
     for (const s of G.stacks) { if (!clearable(s)) continue;
       // burned holes: drawn by drawShape as a normal opening (Phill, Dec 11: no circle)
       // light inside: beams bouncing off the inner walls, and a soft glow
       if (s.entry && t - (s.lightAt || -9) < .12) {   // Phill (Dec 11): light inside should look beautiful, geometric, neon (it was one straight line)
-        const v = s.verts, k = clamp(1 - s.lightLeft / s.lightT, 0, 1), on = .75 + .25 * Math.sin(t * 14);
+        const v = s.verts, k = clamp(1 - s.lightLeft / s.lightT, 0, 1), on = CALM() ? .8 : .75 + .25 * Math.sin(t * 14), cq = CALM() ? .6 : 1;   // calm: steady, softer
         g.save(); g.beginPath(); v.forEach(([vx, vy], i) => i ? g.lineTo(s.x + vx, s.y + vy) : g.moveTo(s.x + vx, s.y + vy)); g.closePath(); g.clip();
-        g.fillStyle = rgba(s.col, .1 + .05 * Math.sin(t * 20)); g.fillRect(s.x - s.R - 4, s.y - s.R - 4, 2 * s.R + 8, 2 * s.R + 8);
+        g.fillStyle = rgba(s.col, CALM() ? .07 : .1 + .05 * Math.sin(t * 20)); g.fillRect(s.x - s.R - 4, s.y - s.R - 4, 2 * s.R + 8, 2 * s.R + 8);
         g.globalCompositeOperation = 'lighter'; g.lineCap = 'round'; g.lineJoin = 'round';
-        // a fan of light bouncing round inside from the entry point
-        // Phill (Dec 11): the beams inside follow YOUR aim, not a stock animation: the fan swings with how far the aim has moved since the
-        // light got in (x INNER_AIM_K), eased, so every shape looks different depending on how you came in and how you're steering.
-        if (!s.inSeen || t - s.inSeen > .3) { s.aimRef = aimAng; s.fanRot = (((s.seed || s.id || 0) * 1.37) % 1 - .5) * .3; } s.inSeen = t;
-        const want = clamp((aimAng - s.aimRef) * INNER_AIM_K, -.9, .9); s.fanRot += (want - s.fanRot) * .25;
-        const spread = .16 + .1 * Math.min(1, Math.abs(aimAng - s.aimRef) * 6);   // steering opens the fan a little
-        for (let f = -2; f <= 2; f++) { const pts = innerBeams(s, s.fanRot + (f + .5) * spread, 8), main = f === 0 || f === -1;   // never dead straight (a perpendicular beam just retraces itself)
-          for (let i = 0; i < pts.length - 1; i++) { const a = (main ? .7 : .5) * Math.pow(.8, i);
-            // Dot (P1): the same criss-cross geometry, drawn as fine ice lines (1 px, .42 fading on), with a faint shape-colour underlay
-            g.strokeStyle = rgba(s.col, a * .22); g.lineWidth = main ? 2.5 : 1.8; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke();
-            g.strokeStyle = rgba('#BFF3FF', (main ? .42 : .32) * Math.pow(.86, i)); g.lineWidth = main ? 1.25 : 1; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke();
-            if (i > 0 && main) glowDot(pts[i][0], pts[i][1], 1.6, '#BFF3FF', a * .8); } }   // small ice flares where the light strikes the inner walls
+        if (SKIN && SKIN.inner) SKIN.inner(g, s, t, innerBeams(s), k); else {
+        // the refracted beam: bends where it came in, then bounces off the inner walls (IN_MIN+ times), following the laser's real angle
+        const line = (pts, col, al, w, fade) => { for (let i = 0; i < pts.length - 1; i++) { g.strokeStyle = rgba(col, al * Math.pow(fade, i)); g.lineWidth = w; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke(); } };
+        const main = innerBeams(s), warm = innerBeams(s, Math.max(IN_MIN, IN_BOUNCES - 2), IN_N - IN_DISP), cool = innerBeams(s, Math.max(IN_MIN, IN_BOUNCES - 2), IN_N + IN_DISP);
+        line(warm, '#FD80C3', .3 * on * cq, 1, .84); line(cool, '#7FE3FF', .3 * on * cq, 1, .84);   // the split: a little less bent, a little more bent
+        // Dot (P1): fine ice lines with a faint shape-colour underlay; fades slowly so all the bounces stay visible
+        line(main, s.col, .24 * cq, 2.6, .9); line(main, '#BFF3FF', .5 * on, CALM() ? 1 : 1.25, .9);
+        for (let i = 1; i < main.length - 1; i++) glowDot(main[i][0], main[i][1], CALM() ? 1.1 : 1.7, '#BFF3FF', .6 * cq * Math.pow(.9, i));   // small ice flares where the light strikes the inner walls
+        glowDot(main[0][0], main[0][1], (CALM() ? 1.6 : 2.4) + k, '#FFF4EA', .8 * cq);   // where it got in
+        }
         g.restore(); }
       // burning a hole: 3 phases of sparks (embers, hot sparks, white-hot shower)
       if (s.burn) { const b = s.burn, x = s.x + b.x, y = s.y + b.y, ph = b.p < 1 / 3 ? 1 : b.p < 2 / 3 ? 2 : 3, fl = .75 + .25 * Math.sin(t * (ph === 3 ? 60 : 30));
@@ -1489,7 +1496,7 @@
     // flourish: the whole chord, quickly, upward
     runSparkle(t, G.clrKind); duck(t, .3);   // Dec 20: light highs that grow through a run of clears
     if (!T.muted && t - (G.flourishAt || -9) > .25) { G.flourishAt = t; relMul = susRel(); s.notes.forEach((m, i) => voice(s.sound, m + 12 - gBend(s), t + .02 + i * .05, susLen())); relMul = 1; }   // one flourish at a time (several clearing together made a loud stab)
-    burst(s.x, s.y, s.col, t, 40); for (const b of T.balls) if (b.inside === s) { b.inside = null; b.note = -1; b.t0 = t - BALL_LIFE + .4; }
+    if (LASER) clearFx(s, t); else burst(s.x, s.y, s.col, t, 40); if (OPT.vibrate && navigator.vibrate) try { navigator.vibrate(12); } catch (e) {} for (const b of T.balls) if (b.inside === s) { b.inside = null; b.note = -1; b.t0 = t - BALL_LIFE + .4; }
     G.stacks = G.stacks.filter((x) => x !== s); s.cleared = true;
     if (s.bh) holeCleared(s, t);
     if (s.group) sweetCheck(s.group, t);
@@ -1738,12 +1745,17 @@
   // away (about half the sideways shift the pull gives). Light only: the repel never moves the barrel (only the pull does). While the main beam is pulled, a warm pad in the
   // current chord swells: the closer the straight line would have passed to the opening's centre, the louder and brighter (still subtle).
   const PULL_AIM_RATE = 5.6, PULL_EXTRA = 30, REP_W = PULL_EXTRA / 2, REP_A = .16, PULL_GAIN = .055; let pullPad = null;
-  const pullOn = () => (aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo' || WF_SET.has(aimMode)) && foldMode() && aimAssist;
+  // Phill (Dec 20): "remove the magnetic pull/blackhole suck effect to the falling shapes. Only the black hole boss has that." SHAPE_PULL off
+  // turns off the opening pull, the corner repel, the barrel magnet, the pull pad and the specks streaming into openings. The black hole
+  // still bends light into its mouth (that runs on its own, not on pullOn). solidLook keeps the beam's look the same as before.
+  const SHAPE_PULL = false;
+  const solidLook = () => (aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo' || WF_SET.has(aimMode)) && foldMode();
+  const pullOn = () => SHAPE_PULL && solidLook() && aimAssist;
   function pullPadStep(lv, t) {
     if (!ctx || T.muted || G.paused || !G.on) lv = 0;
     if (!lv) { if (pullPad) { const p = pullPad; if (!p.off) { p.off = true; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, .5); p.stopAt = t + 3; } if (t > p.stopAt) { for (const o of p.oscs) o.o.stop(); pullPad = null; } } return; }
     const ch = GPROG[Math.max(0, G.chord)], r = 48 + ch.root - (ch.root > 6 ? 12 : 0), notes = [r, r + 12, r + 12 + ch.iv[1], r + 12 + ch.iv[2], r + 24 + ch.iv[3]];
-    if (pullPad && pullPad.off) { for (const o of pullPad.oscs) o.o.stop(t + .1); pullPad = null; }
+    if (pullPad && pullPad.off) { hold(pullPad.out.gain, t); pullPad.out.gain.setTargetAtTime(0, t, .02); for (const o of pullPad.oscs) o.o.stop(t + .15); pullPad = null; }   // Dec 20: fade before stopping (it cut off mid-sound)
     if (!pullPad) { const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), vib = ctx.createOscillator(), vg = ctx.createGain();
       lp.type = 'lowpass'; lp.frequency.value = 500; lp.Q.value = .3; lp.connect(out); out.connect(padOut()); wet.gain.value = 1.1; out.connect(wet); wet.connect(bhVerb());
       vib.frequency.value = .3; vg.gain.value = 6; vib.connect(vg); vib.start(t); out.gain.setValueAtTime(0, t);
@@ -1769,7 +1781,7 @@
     if (!on) { if (rubPad) { const p = rubPad; if (!p.off) { p.off = true; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, .6); p.stopAt = t + 4; } if (t > p.stopAt) { for (const o of p.oscs) o.stop(); rubPad = null; } } return; }
     const ch = GPROG[Math.max(0, G.chord)], r = 48 + ch.root - (ch.root > 6 ? 12 : 0);
     const lo = [r, r + 7], hi = [r + 12 + ch.iv[1], r + 12 + ch.iv[2], r + 24 + ch.iv[3]];
-    if (rubPad && rubPad.off) { for (const o of rubPad.oscs) o.stop(t + .1); rubPad = null; }
+    if (rubPad && rubPad.off) { hold(rubPad.out.gain, t); rubPad.out.gain.setTargetAtTime(0, t, .02); for (const o of rubPad.oscs) o.stop(t + .15); rubPad = null; }
     if (!rubPad) { const out = ctx.createGain(), wet = ctx.createGain(), trem = ctx.createGain(), purr = ctx.createOscillator(), pd = ctx.createGain(), oscs = [], side = {};
       out.gain.setValueAtTime(0, t); trem.gain.value = 1; trem.connect(out); out.connect(padOut()); wet.gain.value = 1.2; out.connect(wet); wet.connect(bhVerb());
       purr.type = 'sine'; purr.frequency.value = 1.5; pd.gain.value = 0; purr.connect(pd); pd.connect(trem.gain); purr.start(t); oscs.push(purr);
@@ -1898,14 +1910,15 @@
   function shieldPath(x, y, r) { g.beginPath(); g.moveTo(x, y - r); g.quadraticCurveTo(x + r * .95, y - r * .85, x + r * .85, y - r * .2); g.quadraticCurveTo(x + r * .7, y + r * .6, x, y + r); g.quadraticCurveTo(x - r * .7, y + r * .6, x - r * .85, y - r * .2); g.quadraticCurveTo(x - r * .95, y - r * .85, x, y - r); g.closePath(); }
   function drawShieldIcon(t) {
     const o = G.shieldIcon; if (!o) return; const pop = Math.min(1, (t - o.t0) / .35), r = SHIELD_R * (.6 + .4 * pop) * (1 + .06 * Math.sin(t * 7));
-    g.save(); g.fillStyle = rgba('#2A0F48', .85); g.strokeStyle = '#FDC626'; g.lineWidth = 1.5; shieldPath(o.x, o.y, r); g.fill(); g.stroke();   // Dot P2: 1.5 px gold, no shadowBlur
-    g.strokeStyle = rgba('#FFF4EA', .8); g.lineWidth = 1.5; shieldPath(o.x, o.y, r * .55); g.stroke(); g.restore();
+    g.save(); g.fillStyle = rgba('#2A0F48', .85); g.strokeStyle = '#FDC626'; g.lineWidth = 1.5; shieldPath(o.x, o.y, r); g.fill(); g.stroke();   // Dot (P2): gold silhouette
+    g.strokeStyle = rgba('#FFF4EA', .75); g.lineWidth = 1; shieldPath(o.x, o.y, r * .55); g.stroke(); g.restore();
   }
   function drawShield(t) {   // the bubble round the cannon while shielded; it flickers in the last 3 s
     if (!G.on || G.over || !(t < (G.shieldUntil || 0))) return; const left = G.shieldUntil - t, c = cannon();
     const a = left > 3 ? .8 : .8 * (.5 + .5 * Math.sin(t * 22)), r = 44 + 2 * Math.sin(t * 4);
-    g.save(); g.strokeStyle = rgba('#FDC626', a * .18); g.lineWidth = 5; g.beginPath(); g.arc(c.x, c.y, r, 0, 7); g.stroke();   // Dot P2: 1.5 px gold ring, soft halo pass instead of shadowBlur
-    g.strokeStyle = rgba('#FDC626', a); g.lineWidth = 1.5; g.stroke(); g.fillStyle = rgba('#FDC626', a * .06); g.fill(); g.restore();
+    g.save(); g.strokeStyle = rgba('#FDC626', a); g.lineWidth = 1.5; g.beginPath(); g.arc(c.x, c.y, r, 0, 7); g.stroke();   // Dot (P2): gold, pale inner edge
+    g.strokeStyle = rgba('#FFF4EA', a * .75 * .6); g.lineWidth = 1; g.beginPath(); g.arc(c.x, c.y, r - 3, 0, 7); g.stroke();
+    g.fillStyle = rgba('#AC4FFB', a * .08); g.fill(); g.restore();
   }
   function fastBounce(b, t) {   // Phill: a rainbow ball gets two bounces off walls or shapes; the third one ends it
     if (!b.fast) return false; b.bounces = (b.bounces || 0) + 1; if (b.bounces <= 2) return false;
@@ -2053,13 +2066,12 @@
       g.lineWidth = 1.5; g.beginPath(); g.arc(s.S[0], sy, r + 7, 0, 7); g.stroke(); g.shadowBlur = 0; });
   }
   function drawHole(s, t) {
-    drawRings(s, t);
+    if (CALM()) { g.save(); g.globalAlpha = .55; drawRings(s, t); g.restore(); } else drawRings(s, t);   // calm: the boss's rings at half strength
     const fl = Math.max(0, 1 - (t - s.flash) / .25), left = s.need - s.got;
-    // Dot P2: deep disc, 1.5 px violet ring, 5 px halo at .15, up to 6 ice specks orbiting; no shadowBlur
-    g.fillStyle = '#0B0118'; g.beginPath(); g.arc(s.x, s.y, s.R, 0, 7); g.fill();
-    g.strokeStyle = rgba('#AC4FFB', .15 + .15 * fl); g.lineWidth = 5; g.stroke();
-    g.strokeStyle = rgba('#AC4FFB', .9); g.lineWidth = 1.5; g.stroke();
-    g.fillStyle = rgba('#BFF3FF', .8); for (let k = 0; k < 6; k++) { const a0 = t * (1.4 + k * .23) + k * 1.05, rr = s.R * (1.12 + .1 * (k % 3)); g.beginPath(); g.arc(s.x + Math.cos(a0) * rr, s.y + Math.sin(a0) * rr, 1.2, 0, 7); g.fill(); }
+    g.fillStyle = '#05000c'; g.beginPath(); g.arc(s.x, s.y, s.R, 0, 7); g.fill();   // Dot (P2): a deep disc
+    g.strokeStyle = rgba('#AC4FFB', .15 + .2 * fl); g.lineWidth = 5; g.beginPath(); g.arc(s.x, s.y, s.R + 2.5, 0, 7); g.stroke();   // 5 px halo
+    g.strokeStyle = rgba('#AC4FFB', .9); g.lineWidth = 1.5; g.beginPath(); g.arc(s.x, s.y, s.R, 0, 7); g.stroke();   // 1.5 px violet ring
+    if (!RM()) for (let k = 0; k < 6; k++) { const a0 = t * (.9 + k * .13) + k * 1.05, rr = s.R * (1.15 + .35 * ((t * .4 + k * .17) % 1)); g.fillStyle = rgba('#BFF3FF', .55); g.fillRect(s.x + Math.cos(a0) * rr - .5, s.y + Math.sin(a0) * rr - .5, 1, 1); }   // six ice specks drifting in
     g.fillStyle = '#FFF4EA'; g.font = '800 15px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(left, s.x, s.y); g.textAlign = 'left';
   }
   // floating "+5" etc.
@@ -2072,7 +2084,7 @@
   function drawPrismTimer(s, t) {   // the diamond's light left: a draining ring and the whole seconds in the middle
     if (s.life == null) return; const k = Math.max(0, s.life / s.lifeMax), r = s.R + 7, low = s.life < 3;
     g.save(); g.lineWidth = 3; g.lineCap = 'round'; g.strokeStyle = rgba(low ? '#FF5A7A' : s.blue ? '#9FD0FF' : '#E8FBFF', low ? .6 + .4 * Math.sin(t * 14) : .8);
-    g.beginPath(); g.arc(s.x, s.y, r, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * k); g.stroke();
+    g.shadowColor = g.strokeStyle; g.shadowBlur = 10; g.beginPath(); g.arc(s.x, s.y, r, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * k); g.stroke(); g.shadowBlur = 0;
     g.fillStyle = '#FFF4EA'; g.font = '800 14px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(Math.ceil(s.life), s.x, s.y); g.textAlign = 'left'; g.restore();
   }
   function drawPrism(s, t) {
@@ -2080,13 +2092,11 @@
     g.save(); g.beginPath(); v.forEach(([x, y], i) => (i ? g.lineTo : g.moveTo).call(g, s.x + x, s.y + y)); g.closePath();
     if (s.blue) {   // the blue diamond: deep blue glass, bright blue edge, white-hot when it fans
       const bg = g.createLinearGradient(s.x, s.y - s.R, s.x, s.y + s.R); bg.addColorStop(0, rgba('#9FD0FF', lit ? .5 : .22)); bg.addColorStop(1, rgba('#1C5BFF', lit ? .45 : .2));
-      g.fillStyle = bg; g.fill(); g.strokeStyle = rgba('#3D9BFF', lit ? .35 : .18); g.lineWidth = 8; g.stroke(); g.strokeStyle = lit ? '#E8F4FF' : '#3D9BFF'; g.lineWidth = 2.5; g.stroke(); g.strokeStyle = rgba('#F5FDFF', .8); g.lineWidth = 1; g.stroke();   // Dot P2: no shadowBlur
+      g.fillStyle = bg; g.fill(); g.shadowColor = lit ? '#BFE0FF' : '#3D9BFF'; g.shadowBlur = lit ? 30 : 16; g.strokeStyle = lit ? '#E8F4FF' : '#3D9BFF'; g.lineWidth = 3; g.stroke(); g.shadowBlur = 0;
       g.strokeStyle = rgba('#BFE0FF', .45); g.lineWidth = 1; g.beginPath(); g.moveTo(s.x + v[0][0], s.y + v[0][1]); g.lineTo(s.x + v[2][0], s.y + v[2][1]); g.moveTo(s.x + v[1][0], s.y + v[1][1]); g.lineTo(s.x + v[3][0], s.y + v[3][1]); g.stroke();
       g.restore(); return; }
     const gr = g.createLinearGradient(s.x - s.R, s.y - s.R, s.x + s.R, s.y + s.R); RAINBOW.forEach((c, i) => gr.addColorStop(i / 5, rgba(c, lit ? .32 : .14)));
-    g.fillStyle = gr; g.fill();   // Dot P2: rainbow edge segments (2.5 px) with a 1 px near-white edge; no shadowBlur
-    v.forEach(([x, y], i) => { const [x2, y2] = v[(i + 1) % v.length]; g.strokeStyle = rgba(RAINBOW[(i * 2 + (lit ? Math.floor(t * 6) : 0)) % RAINBOW.length], lit ? 1 : .85); g.lineWidth = lit ? 3 : 2.5; g.beginPath(); g.moveTo(s.x + x, s.y + y); g.lineTo(s.x + x2, s.y + y2); g.stroke(); });
-    g.beginPath(); v.forEach(([x, y], i) => (i ? g.lineTo : g.moveTo).call(g, s.x + x, s.y + y)); g.closePath(); g.strokeStyle = rgba('#F5FDFF', lit ? 1 : .8); g.lineWidth = 1; g.stroke();
+    g.fillStyle = gr; g.fill(); g.shadowColor = lit ? '#FFFFFF' : '#BFF3FF'; g.shadowBlur = lit ? 26 : 14; g.strokeStyle = rgba('#E8FBFF', .9); g.lineWidth = 2.5; g.stroke(); g.shadowBlur = 0;
     g.strokeStyle = rgba('#E8FBFF', .35); g.lineWidth = 1; g.beginPath(); g.moveTo(s.x + v[0][0], s.y + v[0][1]); g.lineTo(s.x + v[2][0], s.y + v[2][1]); g.moveTo(s.x + v[1][0], s.y + v[1][1]); g.lineTo(s.x + v[3][0], s.y + v[3][1]); g.stroke();
     g.restore();
   }
@@ -2169,9 +2179,7 @@
   let lzVerbNode = null;
   function lzVerb() {   // one small shared reverb (1.6 s decaying noise impulse)
     if (lzVerbNode && lzVerbNode.context === ctx) return lzVerbNode;
-    const len = Math.floor(ctx.sampleRate * 1.6), buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
-    lzVerbNode = ctx.createConvolver(); lzVerbNode.buffer = buf; lzVerbNode.connect(verbOut()); return lzVerbNode;
+    return (lzVerbNode = verbSend('short', .75));
   }
   const inView = (a, b) => !((a[0] < 0 && b[0] < 0) || (a[0] > W && b[0] > W) || (a[1] < 0 && b[1] < 0) || (a[1] > H && b[1] > H));
   // Phill (Dec 7): the crossing sound is no longer a stab: a subtle synth chord that swells in smoothly (slow attack),
@@ -2234,8 +2242,10 @@
     G.inZone = inZone;
   }
   function drawZone(t) {
+    if (SKIN && SKIN.zone) return SKIN.zone(g, H * (1 - G.zoneShow), W, H, t);
     const zt = H * (1 - G.zoneShow), gr = g.createLinearGradient(0, zt, 0, H);
-    gr.addColorStop(0, 'rgba(109,59,248,0)'); gr.addColorStop(1, 'rgba(109,59,248,.22)'); g.fillStyle = gr; g.fillRect(0, zt, W, H - zt);
+    gr.addColorStop(0, 'rgba(109,59,248,0)'); gr.addColorStop(1, CALM() ? 'rgba(109,59,248,.08)' : 'rgba(109,59,248,.22)'); g.fillStyle = gr; g.fillRect(0, zt, W, H - zt);
+    if (CALM()) { g.lineWidth = 1; g.strokeStyle = 'rgba(172,79,251,.32)'; g.beginPath(); g.moveTo(0, zt); g.lineTo(W, zt); g.stroke(); return; }   // calm: one steady hairline
     g.setLineDash([6, 8]); g.lineWidth = 1.5; g.strokeStyle = rgba('#AC4FFB', .55 + .2 * Math.sin(t * 3)); g.beginPath(); g.moveTo(0, zt); g.lineTo(W, zt); g.stroke(); g.setLineDash([]);
   }
   function gUpdate(dt, t) {
@@ -2368,23 +2378,27 @@
   }
   function drawShape(s, t) {
     const fl = Math.max(0, 1 - (t - s.flash) / .25), left = LASER ? Math.ceil(s.lightLeft) : s.need - s.got, k = LASER ? 1 - s.lightLeft / s.lightT : s.got / s.need, a = meltAmt(s);
+    if (SKIN && SKIN.shape) { const hc = holeCut(s), ab = (P) => [s.x + P[0], s.y + P[1]];
+      return SKIN.shape(g, s, t, { left, k, fl, melt: a, lit: t - (s.lightAt || -9) < .12, solid: !!s.solid, walls: hc.segs.map(([P, Q]) => [ab(P), ab(Q)]),
+        door: s.doorSeg ? [ab(s.doorSeg[0]), ab(s.doorSeg[1])] : null, holes: hc.doors.map(([P, Q]) => [ab(P), ab(Q)]), verts: s.verts.map(ab),
+        label: s.solid ? '' : (s.group ? '✦ ' : '') + s.chordName + ' · ' + GROLES[s.role].name + ' ' + DIR_ICON[s.dir] }); }
     const outline = () => { g.beginPath(); const v = s.verts; for (let i = 0; i < v.length; i++) meltLine(s, v[i], v[(i + 1) % v.length], t, a, i === 0); g.closePath(); };
     outline(); g.fillStyle = rgba('#12022A', .82 - .25 * a); g.fill();
     // fill level rises from the bottom as balls land
-    g.save(); outline(); g.clip(); g.fillStyle = rgba(s.col, .18 + .1 * fl + .25 * a); g.fillRect(s.x - s.R - 20, s.y + s.R - 2 * s.R * k, 2 * s.R + 40, 2 * s.R * k + s.R); g.restore();
+    g.save(); outline(); g.clip(); g.fillStyle = rgba(s.col, (CALM() ? .1 : .18) + .1 * fl + .25 * a); g.fillRect(s.x - s.R - 20, s.y + s.R - 2 * s.R * k, 2 * s.R + 40, 2 * s.R * k + s.R); g.restore();
     // walls: glow harder and run hot (toward white) as they melt
     // VIOLET SIGNAL (Dot's report, P1): a 6 px soft halo + a 2 px crisp outline, butt ends exactly at the real gap so the glow never
     // bridges the opening; no shadowBlur. A filled flash (fl) crests the outline toward warm white for up to ~80 ms; melting runs hotter.
     const hc = holeCut(s), wall = () => { g.beginPath(); for (const [P, Q] of hc.segs) meltLine(s, P, Q, t, a, true); };
     g.lineCap = 'butt'; g.lineJoin = 'round';
-    wall(); g.lineWidth = 6 + 4 * a; g.strokeStyle = rgba(s.col, .12 + .2 * fl + .35 * a); g.stroke();
-    g.lineWidth = 2 + 1.5 * a; g.strokeStyle = fl > .68 ? rgba('#FFF4EA', .95) : rgba(s.col, .95); g.stroke();
+    wall(); if (!CALM() || a > .05) { g.lineWidth = 6 + 4 * a; g.strokeStyle = rgba(s.col, (CALM() ? .06 : .12) + .2 * fl + .35 * a); g.stroke(); }   // calm: no halo, just the line
+    g.lineWidth = (CALM() ? 1.5 : 2) + 1.5 * a; g.strokeStyle = fl > .68 ? rgba('#FFF4EA', .95) : rgba(s.col, CALM() ? .85 : .95); g.stroke();
     if (a > .05) { g.lineWidth = 1.5; g.strokeStyle = rgba('#FFF4EA', .55 * a); g.shadowColor = '#FFF4EA'; g.shadowBlur = 10 * a; g.beginPath(); for (const [P, Q] of hc.segs) meltLine(s, P, Q, t, a, true); g.stroke(); }
     g.shadowBlur = 0; g.lineCap = 'butt'; g.lineJoin = 'miter';
     if (s.solid) return;   // cluster pieces / bumpers: no count, no opening, no label
     drawLit(s, t);
     // drips run off the lower corners, longer as the melt deepens
-    if (a > .08) { const bots = s.verts.filter((p) => p[1] > s.R * .2);
+    if (a > .08 && !CALM()) { const bots = s.verts.filter((p) => p[1] > s.R * .2);   // calm: no drips
       g.lineCap = 'round'; g.shadowColor = s.col; g.shadowBlur = 12;
       bots.forEach((p, i) => { const base = meltPt(s, p[0], p[1], t, a), cyc = ((t * .35 + i * .37 + s.id * .13) % 1), len = a * s.R * (.25 + .9 * cyc);
         g.strokeStyle = rgba(s.col, .85 * a * (1 - cyc * .6)); g.lineWidth = 3 + 3 * a * (1 - cyc); g.beginPath(); g.moveTo(base[0], base[1]); g.lineTo(base[0], base[1] + len); g.stroke();
@@ -2401,9 +2415,9 @@
     // text sags and stretches with the shape
     const tc = s.lp ? meltPt(s, s.lp[0], s.lp[1], t, a) : meltPt(s, 0, s.n === 3 ? s.R * .18 : 0, t, a);
     g.save(); g.translate(tc[0], tc[1]); g.scale(1 + .08 * a * Math.sin(t * 2 + s.id), 1 + .35 * a); g.rotate(.08 * a * Math.sin(t * 1.3 + s.id));
-    g.font = `800 ${Math.max(13, Math.round(s.R * .46))}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; vsText(left, 0, 0, '#FFF4EA'); g.restore();
+    g.font = CALM() ? `600 ${Math.max(13, Math.round(s.R * .42))}px system-ui, sans-serif` : `800 ${Math.max(13, Math.round(s.R * .46))}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; vsText(left, 0, 0, '#FFF4EA'); g.restore();
     const lc = s.lp ? meltPt(s, s.lp[0], s.lp[1] - s.R * .32, t, a) : meltPt(s, 0, -s.R * (s.n === 3 ? .1 : .5), t, a);
-    g.font = '600 11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; vsText((s.group ? '✦ ' : '') + s.chordName + ' · ' + GROLES[s.role].name + ' ' + DIR_ICON[s.dir] + (s.d > 0 ? '  ↓' + Math.round(gBend(s)) : ''), lc[0], lc[1], '#FDE8B9'); g.textAlign = 'left';
+    g.font = CALM() ? '500 10px system-ui, sans-serif' : '600 11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; vsText((s.group ? '✦ ' : '') + s.chordName + ' · ' + GROLES[s.role].name + ' ' + DIR_ICON[s.dir] + (s.d > 0 ? '  ↓' + Math.round(gBend(s)) : ''), lc[0], lc[1], CALM() ? 'rgba(186,170,199,.85)' : '#FDE8B9'); g.textAlign = 'left';
   }
 
   // ---------- update ----------
@@ -2447,19 +2461,17 @@
   function rrect(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
   function draw(t) {
     g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'source-over';
-    g.fillStyle = G.on && !B.on ? VS_BG[(G.world || 1) - 1] : '#100122'; g.fillRect(0, 0, W, H);   // Dot P3: per-world background tint
-    const vg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, 'rgba(74,14,109,.35)'); vg.addColorStop(1, 'rgba(16,1,34,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
+    drawWorldBg();
+    if (G.menu) return;   // a menu is up: just the world's backdrop behind it
     if (B.on) { bDraw(t); return; }
-    if (G.on) drawMotif();
-    if (G.on) { sprawlUnder(() => { if (!G.over) drawZone(t); drawChecker(t); drawBand(t); }); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.barrier ? drawBarrier : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); if (LASER) drawLaserFx(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
+    if (G.on) { sprawlUnder(() => { if (!G.over) drawZone(t); drawChecker(t); drawBand(t); }); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.barrier ? drawBarrier : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); if (LASER) drawLaserFx(t); drawClearFx(t, Math.min(.05, t - (G.fxLast || t))); G.fxLast = t; drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
     g.globalCompositeOperation = 'lighter';
     for (const b of T.balls) {
       if (b.inside) { const s = b.inside, act = G.on ? (t - (b.hitAt || -9) < .12 ? {} : null) : s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = G.on ? 9 : s.hold - (t - b.tin);
         const ma = meltAmt(s), mp = ma > 0 ? meltPt(s, b.x - s.x, b.y - s.y, t, ma) : [b.x, b.y];
         glowDot(mp[0], mp[1], act ? 6.5 : 4.5, act ? '#FFF4EA' : s.col, Math.min(1, left / .6) * (act ? 1 : .85)); }
       else glowDot(b.x, b.y, 4, b.fast ? RAINBOW[Math.floor(t * 8 + b.t0 * 13) % 6] : '#FDE8B9', Math.min(1, (BALL_LIFE - (t - b.t0)) / 1)); }
-    if (G.on && T.sparks.length > 24) T.sparks.splice(0, T.sparks.length - 24);   // Dot P3: at most 24 decorative sparks at once
-    for (const p of T.sparks) glowDot(p.x, p.y, 2.5, p.c, 1 - (t - p.t0) / .5);
+    for (const p of T.sparks) glowDot(p.x, p.y, CALM() ? 1.4 : 2.5, p.c, (CALM() ? .6 : 1) * (1 - (t - p.t0) / .5));
     g.globalCompositeOperation = 'source-over';
     drawCannon(t);
   }
@@ -2548,11 +2560,19 @@
     return out;
   }
   const SOLID_COL = '#F525C4';
+  // calm beam (Dec 20): a soft 4 px wash, a 1.5 px colour line and a 1 px cream core for the beam and its first bank; later bounces one
+  // quiet violet-grey hairline; bounce points a single small dot. No wide halo.
+  function calmBeam(gp, col, k, a, path) {
+    if (k < 2) { g.strokeStyle = rgba(col, .07 * a); g.lineWidth = 4; path(gp); g.strokeStyle = rgba(col, .5 * a); g.lineWidth = 1.5; path(gp); g.strokeStyle = rgba('#FFF4EA', .8 * a); g.lineWidth = .9; path(gp);
+      if (k === 1) { g.fillStyle = rgba('#FFF4EA', .7 * a); g.beginPath(); g.arc(gp[0][0], gp[0][1], 1.4, 0, 7); g.fill(); } }
+    else { g.strokeStyle = rgba('#BAAAC7', Math.min(.2, a * 1.1)); g.lineWidth = .8; path(gp); }
+  }
   function drawSolidSight(t, sp) {
     const pts = sp.pts, bend = sp.bend, pull = sp.pull || 0, pulled = !!bend && !!sp.goal && !sp.goal.s.bh;
     const path = (arr) => { g.beginPath(); arr.forEach(([x, y], q) => q ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
     g.lineJoin = 'round'; const grp = beamGroups(sp);
     for (let j = grp.length - 1; j >= 0; j--) { const { k, pts: gp } = grp[j], a = beamAlpha(k), main = k === 0;
+      if (CALM()) { calmBeam(gp, SOLID_COL, k, a, path); continue; }
       if (k < 2) { g.strokeStyle = rgba(SOLID_COL, .13 * a); g.lineWidth = 7; path(gp); g.strokeStyle = rgba(SOLID_COL, .72 * a); g.lineWidth = 3; path(gp); g.strokeStyle = rgba('#FFF4EA', .95 * a); g.lineWidth = 1.25; path(gp); }   // Dot (P1) beam layers
       else { g.strokeStyle = rgba('#FD80C3', Math.min(.3, a * 1.5)); g.lineWidth = 1; path(gp); } }
     g.lineJoin = 'miter';
@@ -2573,13 +2593,15 @@
   }
   function drawSight(t) {
     if (G.over) return; const { pts, goal } = sightPath(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
-    const sp0 = G.on ? sightPath() : null, solid = !!sp0 && pullOn() && !(goal && goal.s.bh);
+    const sp0 = G.on ? sightPath() : null, solid = !!sp0 && solidLook() && !(goal && goal.s.bh);
+    if (SKIN && SKIN.beam && sp0) { g.globalCompositeOperation = 'source-over'; SKIN.beam(g, beamGroups(sp0), t, { cannon: cannon(), ang: aimAng, goal: goal && goal.s, hole: !!(goal && goal.s.bh) }); drawFan(); g.lineCap = 'butt'; return; }
     if (solid) { drawSolidSight(t, sp0); drawFan(); g.lineCap = 'butt'; g.globalCompositeOperation = 'source-over'; return; }
     const grp = beamGroups(sp0 || { pts }), gline = (gp) => { g.beginPath(); gp.forEach(([x, y], q) => q ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); }; g.lineJoin = 'round';
     for (let j = grp.length - 1; j >= 0; j--) {   // faint ones first so the main beam sits on top; one polyline per bounce (bend included)
       const { k, pts: gp } = grp[j], a = beamAlpha(k), main = k === 0;
       // Dot (P1): primary (the beam and its first bank) = 7 px magenta .13 + 3 px magenta .72 + 1.25 px near-white .95 core; faint later bounces = one 1 px pink line up to .30, no halo
       const bc = goal && goal.s.bh ? '#FDC626' : '#F525C4';
+      if (CALM()) { calmBeam(gp, bc, k, a, gline); continue; }
       if (k < 2) { g.strokeStyle = rgba(bc, .13 * a); g.lineWidth = 7; gline(gp); g.strokeStyle = rgba(bc, .72 * a); g.lineWidth = 3; gline(gp); g.strokeStyle = rgba('#FFF4EA', .95 * a); g.lineWidth = 1.25; gline(gp); }
       else { g.strokeStyle = rgba('#FD80C3', Math.min(.3, a * 1.5)); g.lineWidth = 1; gline(gp); }
       if (k > 0 && k < 3) { glowDot(gp[0][0], gp[0][1], 2.3, bc, .7 * a); g.fillStyle = rgba('#FFF4EA', .9 * a); g.beginPath(); g.arc(gp[0][0], gp[0][1], 1, 0, 7); g.fill(); }   // bounce point: 2 px core + cached halo
@@ -2610,7 +2632,7 @@
     // Dec 20 (Phill picked Glide): the page remembered his last test joystick (Laser pointer), so anyone left on B or C moves to Glide once
     if (localStorage.getItem('bhd.sf.wfV') !== '1') { localStorage.setItem('bhd.sf.wfV', '1'); if (aimMode === 'wfStick' || aimMode === 'wfPoint') { aimMode = 'wfGlide'; localStorage.setItem('bhd.sf.aimMode', aimMode); } } } catch (e) {}
   { const se = $('gAimMode'); if (se) { se.value = aimMode; se.onchange = () => { aimMode = se.value; try { localStorage.setItem('bhd.sf.aimMode', aimMode); } catch (e) {} }; } }
-  // AIM ASSIST toggle (Phill, Dec 20): on = the opening pull (light bends into openings), corner repel and the barrel magnet; off = pure
+  // AIM ASSIST (Phill, Dec 20; the checkbox is gone since SHAPE_PULL went off later that night): on = the opening pull (light bends into openings), corner repel and the barrel magnet; off = pure
   // aim, the light goes exactly where you point it. Black holes still bend light either way (that's the hole, not an assist).
   let aimAssist = true; try { aimAssist = localStorage.getItem('bhd.sf.assist') !== '0'; } catch (e) {}
   { const cb = $('gAssist'); if (cb) { cb.checked = aimAssist; cb.onchange = () => { aimAssist = cb.checked; G.sightCache = null; try { localStorage.setItem('bhd.sf.assist', aimAssist ? '1' : '0'); } catch (e) {} }; } }
@@ -2741,12 +2763,12 @@
   const SILK_L = 105, SILK_TICK = 18;
   function silkRail(p, r, k) {
     if (k <= 0) return; const ca = Math.cos(r), sa = Math.sin(r), val = p.id === 'aim' ? (aimAng - AIM_MIN) / wfRange : railX, ph = ((val * wfAimLen()) % SILK_TICK + SILK_TICK) % SILK_TICK;
-    g.save(); g.lineCap = 'round'; g.lineWidth = 1; g.strokeStyle = rgba('#FDE8B9', .4 * k);
+    const cq = CALM() ? .7 : 1, ink = SKIN && SKIN.ui ? SKIN.ui.ink : '#FDE8B9'; g.save(); g.lineCap = 'round'; g.lineWidth = 1; g.strokeStyle = rgba(ink, .4 * k * cq);
     g.beginPath(); g.moveTo(p.ax - ca * SILK_L, p.ay - sa * SILK_L); g.lineTo(p.ax + ca * SILK_L, p.ay + sa * SILK_L); g.stroke();
-    g.strokeStyle = rgba('#FDE8B9', .52 * k); g.beginPath();
+    g.strokeStyle = rgba(ink, .52 * k * cq); g.beginPath();
     for (let d = -SILK_L + ph; d <= SILK_L; d += SILK_TICK) { const cx = p.ax + ca * d, cy = p.ay + sa * d; g.moveTo(cx + sa * 3, cy - ca * 3); g.lineTo(cx - sa * 3, cy + ca * 3); }
     g.stroke(); const moving = performance.now() - (p.mv || -1e9) < 120;
-    g.lineWidth = 1.3; g.strokeStyle = rgba(moving ? '#BFF3FF' : '#FDE8B9', .8 * k); g.beginPath(); g.arc(p.x, p.y, 16, 0, 7); g.stroke(); g.restore();
+    if (SKIN && SKIN.touch) { SKIN.touch(g, p.x, p.y, now(), k); g.restore(); return; } g.lineWidth = 1.3; g.strokeStyle = rgba(moving ? '#BFF3FF' : ink, .8 * k); g.beginPath(); g.arc(p.x, p.y, 16, 0, 7); g.stroke(); g.restore();
   }
   // GLIDE LOOK v2 = CAPILLARY BLOOM (Phill picked it, Dec 20; Dot's design, StackFall-Joystick-Graphics-v2): liquid beads pulled through
   // invisible glass. A split meniscus (two facing arcs) rides the thumb's projected spot on its line; behind it, two thin meniscus threads and
@@ -2776,7 +2798,7 @@
     g.restore();
   }
   function drawWF() {   // thin wireframes only; ghost outlines show where the thumbs naturally rest while no thumb is down
-    const td = tdNow(), C = (a) => rgba('#FDE8B9', a), held = [...wfP.values()], t = performance.now() / 1000; wfDT = Math.min(.05, t - (drawWF.t || t)); drawWF.t = t;
+    const td = tdNow(), C = (a) => rgba(SKIN && SKIN.ui ? SKIN.ui.ink : '#FDE8B9', a), held = [...wfP.values()], t = performance.now() / 1000; wfDT = Math.min(.05, t - (drawWF.t || t)); drawWF.t = t;
     g.save(); g.lineWidth = 1.2; g.lineCap = 'round';
     const line = (x, y, r, L, a, dash) => { g.strokeStyle = C(a); g.setLineDash(dash || []); g.beginPath(); g.moveTo(x - Math.cos(r) * L, y - Math.sin(r) * L); g.lineTo(x + Math.cos(r) * L, y + Math.sin(r) * L); g.stroke(); g.setLineDash([]); };
     const ring = (x, y, R, a, dash) => { g.strokeStyle = C(a); g.setLineDash(dash || []); g.beginPath(); g.arc(x, y, R, 0, 7); g.stroke(); g.setLineDash([]); };
@@ -2838,7 +2860,7 @@
       recPush(['s', r3(t), r3(aimAng), r3(railX), lit ? 1 : 0, G.world || 0, G.lvlNow || 0, G.stacks.length, r3(low)]); }
     if (t >= REC.next) { REC.next = t + 15; recFlush(); }
   }
-  document.addEventListener('visibilitychange', () => { if (document.hidden && REC.on) recFlush(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && REC.on) recFlush(); if (document.hidden && G.on && !G.over && !G.paused && window.SF) sfEmit('autopause', {}); });
   // THUMB SUMMARY (Dec 11): the raw recording is too big to read whole, so the page boils each session down to one small doc in
   // "thumbsum" (where the aim thumb sits on the pad, how far it reaches, stroke sizes and speeds, overshoots, time to light a shape, clears/deaths).
   function thumbSummarize(docs) {
@@ -3043,6 +3065,7 @@
   const bankK = () => { const b = bankInfo(); return b ? clamp(420 / (b.l1 + b.l2), .45, 1) : 1; };
   const blk = { t: 0, pa: null, px: null, w: 0, v: 0, rot: 0, slide: 0, bulge: [0, 0] };
   function drawBlocks() {
+    if (CALM()) return drawBlocksCalm();
     const held = [...foldHeld.entries()], onA = held.some(([, q]) => q.id === 'aim'), onM = held.some(([, q]) => q.id === 'move'), sliderT = aimMode === 'blocksSlider', bankV = aimMode === 'bankDuo', bi = bankV ? bankInfo() : null;
     const c = cannon(), d = { x: Math.cos(aimAng), y: Math.sin(aimAng) }, T = blockTop(), Bt = H - 8, yK = c.y - BLOCK_POCKET, m = 8, r = 18;
     const t0 = performance.now() / 1000, dt = Math.min(.05, blk.t ? t0 - blk.t : 0); blk.t = t0;
@@ -3110,6 +3133,33 @@
       g.setLineDash([5, 6]); g.lineDashOffset = -t0 * 30; g.strokeStyle = 'hsla(185,100%,85%,.5)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(bi.x, bi.y); g.lineTo(bi.x + bi.ox / L * 60, bi.y + bi.oy / L * 60); g.stroke(); g.setLineDash([]);   // ghost of the leaving angle
       g.restore(); }
   }
+  // CALM JOYSTICKS (Phill, Dec 20): the two thumb blocks as Dot's matte panels: flat surface violet, a 1 px quiet edge, straight slot walls
+  // along the laser (no bulge, grain, arcs, bevel or glow). A held block lifts to the elevated violet with a faint ice edge, and a small ring
+  // marks where the thumb landed. A tiny MOVE / AIM caption sits low in each block like the screens' eyebrow text.
+  function drawBlocksCalm() {
+    const held = [...foldHeld.entries()], onA = held.some(([, q]) => q.id === 'aim'), onM = held.some(([, q]) => q.id === 'move');
+    const c = cannon(), d = { x: Math.cos(aimAng), y: Math.sin(aimAng) }, T = blockTop(), Bt = H - 8, yK = c.y - BLOCK_POCKET, m = 8, r = 16;
+    const at = (side, Y) => { const nx = -d.y * side, ny = d.x * side, px = c.x + nx * BLOCK_SLOT, py = c.y + ny * BLOCK_SLOT, tt = (Y - py) / (d.y || -1e-6); return px + tt * d.x; };
+    const frame = () => { g.beginPath(); g.roundRect ? g.roundRect(m, T, W - 2 * m, Bt - T, r) : g.rect(m, T, W - 2 * m, Bt - T); };
+    for (const side of [-1, 1]) { const i = side < 0 ? 0 : 1, on = side < 0 ? onM : onA;
+      const xT = at(side, T), xK = at(side, yK), far = side < 0 ? -60 : W + 60, xP = side < 0 ? Math.min(xK, c.x - BLOCK_POCKET) : Math.max(xK, c.x + BLOCK_POCKET), edge = [];
+      for (let k = 0; k <= 14; k++) { const f = k / 14; edge.push([xT + (xK - xT) * f, T + (yK - T) * f]); }
+      edge.push([xP, yK + 10], [xP, H + 60]);
+      (blk.edges || (blk.edges = []))[i] = edge.slice();
+      g.save(); frame(); g.clip();
+      g.beginPath(); g.moveTo(far, T - 1); for (const [x, y] of edge) g.lineTo(x, y); g.lineTo(far, H + 60); g.closePath();
+      if (SKIN && SKIN.block) { g.save(); g.clip(); SKIN.block(g, { side, on, T, Bt, W, H, c, edge, t: now() }); g.restore(); g.restore(); continue; }
+      g.fillStyle = on ? 'rgba(42,15,72,.74)' : 'rgba(33,13,50,.6)'; g.fill();
+      g.beginPath(); edge.slice(0, 16).forEach(([x, y], k) => k ? g.lineTo(x, y) : g.moveTo(x, y)); g.lineTo(xP, H);
+      g.lineWidth = 1; g.strokeStyle = on ? 'rgba(191,243,255,.42)' : 'rgba(86,64,105,.95)'; g.stroke();   // the slot wall: one quiet line
+      g.font = '700 10px system-ui, sans-serif'; g.textBaseline = 'bottom'; g.textAlign = side < 0 ? 'left' : 'right';
+      g.fillStyle = on ? 'rgba(253,232,185,.55)' : 'rgba(186,170,199,.38)'; g.fillText(side < 0 ? 'M O V E' : 'A I M', side < 0 ? m + 14 : W - m - 14, Bt - 12);
+      g.restore(); }
+    g.save(); if (blk.edges && blk.edges[0] && blk.edges[1]) { const L = blk.edges[0], R = blk.edges[1]; g.beginPath(); g.rect(-99, -99, W + 198, H + 198);
+      g.moveTo(L[0][0], L[0][1] - 40); L.forEach(([x, y]) => g.lineTo(x, y)); for (let k = R.length - 1; k >= 0; k--) g.lineTo(R[k][0], R[k][1]); g.lineTo(R[0][0], R[0][1] - 40); g.closePath(); g.clip('evenodd'); }
+    g.lineWidth = 1; g.strokeStyle = SKIN && SKIN.ui ? SKIN.ui.edge : 'rgba(86,64,105,.95)'; frame(); g.stroke(); g.restore();
+    for (const [pid] of held) { const fc = floatC.get(pid); if (!fc) continue; if (SKIN && SKIN.touch) { SKIN.touch(g, fc.x, fc.y, now()); continue; } g.lineWidth = 1; g.strokeStyle = 'rgba(191,243,255,.5)'; g.beginPath(); g.arc(fc.x, fc.y, 18, 0, 7); g.stroke(); }
+  }
   // SPRAWL joystick (Phill, Dec 11): duo 4 controls and look, but falling shapes push the blocks out of the way too, the way the laser's slot
   // does. A shape sinking into the blocks gets engulfed in a bubble of empty space, and little thruster lasers on the bubble's rim spray
   // well-aimed sparks at its walls: support welders working on holes that never open, but every spark adds to the clear (SPRAWL_RATE of
@@ -3148,10 +3198,10 @@
     q.save(); q.globalCompositeOperation = 'destination-out'; q.fillStyle = '#000'; sprawlHoles(q, 0); q.fill('nonzero'); q.restore();
     if (!swCv.lip) swCv.lip = document.createElement('canvas'); const lc = swCv.lip; if (lc.width !== cv.width || lc.height !== cv.height) { lc.width = cv.width; lc.height = cv.height; }
     const l = lc.getContext('2d'); l.setTransform(1, 0, 0, 1, 0, 0); l.clearRect(0, 0, lc.width, lc.height); l.setTransform(DPR, 0, 0, DPR, 0, 0);   // lit lip = (space + 3 px) minus space, kept inside the block frame
-    l.fillStyle = 'rgba(255,190,245,.8)'; sprawlHoles(l, 3); l.fill('nonzero'); l.globalCompositeOperation = 'destination-out'; l.fillStyle = '#000'; sprawlHoles(l, 0); l.fill('nonzero'); l.globalCompositeOperation = 'source-over';
+    l.fillStyle = CALM() ? 'rgba(253,232,185,.32)' : 'rgba(255,190,245,.8)'; sprawlHoles(l, CALM() ? 1.5 : 3); l.fill('nonzero'); l.globalCompositeOperation = 'destination-out'; l.fillStyle = '#000'; sprawlHoles(l, 0); l.fill('nonzero'); l.globalCompositeOperation = 'source-over';
     q.save(); q.beginPath(); q.rect(9, blockTop() + 1, W - 18, H - blockTop() - 10); q.clip();
     if (blk.edges && blk.edges[0] && blk.edges[1]) { const L = blk.edges[0], R = blk.edges[1]; q.beginPath(); q.rect(-99, -99, W + 198, H + 198);   // and only on block material: not inside the laser slot
-      q.moveTo(L[0][0], L[0][1] - 40); L.forEach(([x, y]) => q.lineTo(x, y)); for (let k = R.length - 1; k >= 0; k--) q.lineTo(R[k][0], R[k][1]); q.lineTo(R[0][0], R[0][1] - 40); q.closePath(); q.clip('evenodd'); } q.shadowColor = '#ff7ae8'; q.shadowBlur = 8; q.setTransform(1, 0, 0, 1, 0, 0); q.drawImage(lc, 0, 0); q.restore();
+      q.moveTo(L[0][0], L[0][1] - 40); L.forEach(([x, y]) => q.lineTo(x, y)); for (let k = R.length - 1; k >= 0; k--) q.lineTo(R[k][0], R[k][1]); q.lineTo(R[0][0], R[0][1] - 40); q.closePath(); q.clip('evenodd'); } q.shadowColor = '#ff7ae8'; q.shadowBlur = CALM() ? 0 : 8; q.setTransform(1, 0, 0, 1, 0, 0); q.drawImage(lc, 0, 0); q.restore();
     g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(swCv, 0, 0); g.restore();
   }
   function wallHit(s, x0, y0, x1, y1) {   // first point on the shape's outline along x0,y0 -> x1,y1 (falls back to its edge circle)
@@ -3168,6 +3218,11 @@
   }
   const swP = [], swRing = [];   // welder sparks, ploop ripples
   function drawSprawl(t0, dt) {   // rims, nozzles and spark streams around engulfed shapes (drawn after the blocks)
+    if (CALM()) {   // calm: no welders or spark streams; an engulfed hole closes with one soft ring
+      if (G.swGhost) G.swGhost = G.swGhost.filter((gh) => { if (t0 - gh.t0 < PLOOP_T) return true; swRing.push({ x: gh.x, y: gh.y, t0, hue: 0 }); return false; });
+      for (let i = swRing.length - 1; i >= 0; i--) { const r = swRing[i], f = (t0 - r.t0) / .5; if (f > 1) { swRing.splice(i, 1); continue; }
+        g.strokeStyle = rgba('#FDE8B9', .35 * (1 - f)); g.lineWidth = 1; g.beginPath(); g.arc(r.x, r.y, 6 + 26 * f, 0, 7); g.stroke(); }
+      swP.length = 0; return; }
     if (G.swGhost) G.swGhost = G.swGhost.filter((gh) => { if (t0 - gh.t0 < PLOOP_T) return true;   // the ploop: a puff of pixel sparkles where the hole snapped shut
       for (let k = 0; k < 26; k++) { const a = Math.random() * 7, v = 30 + Math.random() * 110, r0 = Math.random() * 6; swP.push({ x: gh.x + Math.cos(a) * r0, y: gh.y + Math.sin(a) * r0, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 30, life: 0, age: 0, spark: .25 + Math.random() * .35, h: gh.hue + (Math.random() - .5) * 40 }); }
       swRing.push({ x: gh.x, y: gh.y, t0, hue: gh.hue }); return false; });
@@ -3223,15 +3278,17 @@
   }
   function drawStrip(t) {
     const y = H - stripH(), moving = [...pads.values()].some((p) => p.y >= y);
-    const gr = g.createLinearGradient(0, y, 0, H); gr.addColorStop(0, rgba('#AC4FFB', moving ? .16 : .07)); gr.addColorStop(1, rgba('#AC4FFB', 0)); g.fillStyle = gr; g.fillRect(0, y, W, H - y);
-    g.strokeStyle = rgba('#AC4FFB', moving ? .55 : .25); g.lineWidth = 1; g.setLineDash([2, 8]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
-    g.fillStyle = rgba('#FDE8B9', moving ? .5 : .28); g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('◀ slide to move ▶', 12, y + 8);
+    const own = CALM() && (blocksOn() || WF_SET.has(aimMode));   // calm: the blocks / rail are the controls, so no extra strip band
+    if (!own) { const gr = g.createLinearGradient(0, y, 0, H); gr.addColorStop(0, rgba('#AC4FFB', moving ? .16 : .07)); gr.addColorStop(1, rgba('#AC4FFB', 0)); g.fillStyle = gr; g.fillRect(0, y, W, H - y);
+    g.strokeStyle = rgba('#AC4FFB', moving ? .55 : .25); g.lineWidth = 1; g.setLineDash([2, 8]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]); }
+    if (!own) { g.fillStyle = rgba('#FDE8B9', moving ? .5 : .28); g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('◀ slide to move ▶', 12, y + 8); }   // calm: the blocks carry their own caption
     if (firing && !firing.key) { g.strokeStyle = rgba('#FDE8B9', .45); g.lineWidth = 1.5; g.beginPath(); g.arc(firing.x, firing.y, 18, 0, 7); g.stroke(); }
     drawShield(t); drawSight(t); drawHitAngle(); drawBandAngle(); if (G.camp) { drawLvlUp(t); drawWorldIntro(t); } drawFoldSliders();
   }
   function drawCannon(t) {
     drawStrip(t);
     const c = cannon(), on = !!firing || (G.on && !G.over), ang = Math.atan2(aim.y, aim.x);
+    if (SKIN && SKIN.cannon) return SKIN.cannon(g, c, ang, t, on);
     g.save(); g.translate(c.x, c.y); g.rotate(ang);
     // Dot (P1): matte violet body, 1 px gold edge (.8), 2 px gold barrel lip, 1 px cream firing glint; no shadowBlur
     g.fillStyle = '#2A0F48'; g.strokeStyle = 'rgba(253,198,38,.8)'; g.lineWidth = 1;
@@ -3247,7 +3304,7 @@
   // Phill (Dec 10): while the colour blast band is up, the same kind of readout as the grid's: an arc and the degrees at the bounce
   // whose light runs into the band (angle from level), mint inside the 45 degree window that charges it.
   function drawBandAngle() {   // ONE readout, on the main beam only (Phill)
-    const b = G.band; if (!LASER || !G.on || G.over || !b || b.gone) return; const sp = sightPath(), P = (sp && sp.pts) || []; if (P.length < 2) return;
+    const b = G.band; if (OPT.noAngles || !LASER || !G.on || G.over || !b || b.gone) return; const sp = sightPath(), P = (sp && sp.pts) || []; if (P.length < 2) return;
     const top = bandY(now()), tol = MIRROR_TOL * 180 / Math.PI; g.save(); g.lineCap = 'round'; g.font = '700 13px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (let i = 0; i < Math.min(P.length - 1, BAND_BEAMS); i++) {
       const A = P[i], B = P[i + 1], dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy); if (L < 30) continue;
@@ -3262,7 +3319,7 @@
     g.textAlign = 'left'; g.restore();
   }
   function drawHitAngle() {
-    if (!ckLive() || !G.on || G.over) return; const sp = sightPath(); if (!sp || sp.snapAt == null || !sp.snapSeg) return;
+    if (OPT.noAngles || !ckLive() || !G.on || G.over) return; const sp = sightPath(); if (!sp || sp.snapAt == null || !sp.snapSeg) return;
     const P = sp.pts, H0 = P[sp.snapAt], A0 = P[sp.snapAt - 1], B0 = P[sp.snapAt + 1]; if (!H0 || !A0) return;
     const sg = sp.snapSeg, lx = sg[2] - sg[0], ly = sg[3] - sg[1], lL = Math.hypot(lx, ly), bx = A0[0] - H0[0], by = A0[1] - H0[1], bL = Math.hypot(bx, by);
     if (lL < 1 || bL < 1) return;
@@ -3279,7 +3336,7 @@
   }
   function frame() {
     const tt = performance.now() / 1000, dt = Math.min(.05, tt - last); last = tt;
-    if (ctx && !B.on) { controlsStep(dt); if (G.on) { if (!G.paused) gUpdate(dt, now()); } else update(dt, now()); }
+    if (ctx && !B.on && !G.menu) { controlsStep(dt); if (G.on) { if (!G.paused) gUpdate(dt, now()); } else update(dt, now()); }
     draw(now());
     requestAnimationFrame(frame);
   }
@@ -3395,5 +3452,62 @@
     $('gExit').textContent = '✕ Build';
   }
   $('bPlay').onclick = () => bPlay();
+  // ======================================================================
+  // VIOLET SIGNAL P3 (Dot's report, Dec 20): every world gets its own background tint, accent and a faint motif in two corners.
+  // Decoration only: drawn once into a cached canvas per screen size and world, 10% alpha, at the screen edges, behind play.
+  // ======================================================================
+  const WORLD_LOOK = [
+    ['#100122', '#BFF3FF', 'M8 52H56'], ['#140622', '#AC4FFB', 'M3 20L20 3M44 61L61 44'], ['#110B23', '#7CFFCB', 'M6 8l10 15l-10 15M55 24l-10 15l10 15'],
+    ['#160623', '#FD80C3', 'M6 8l8 6l-8 6M58 38l-8 6l8 6'], ['#0A1027', '#3D9BFF', 'M4 9h56M4 14h56M4 53h56'], ['#1C0C19', '#FDC626', 'M5 5h3m4 0h3m4 0h3m20 54h3m4 0h3m4 0h3'],
+    ['#0F0926', '#B4A5FF', 'M2 30A28 28 0 0 1 30 2M34 62A28 28 0 0 0 62 34'], ['#0C1025', '#BFF3FF', 'M5 3v20M12 3v13M3 5h20M3 12h13M59 61V41M52 61V48M61 59H41M61 52H48'],
+    ['#110724', '#FEAC83', 'M2 4Q10 16 22 6M42 58q12-10 20 2M47 61q5-5 12 0'], ['#0B0118', '#AC4FFB', 'M0 24Q8 8 24 0M40 64Q56 56 64 40'],
+  ].map(([bg, accent, motif]) => ({ bg, accent, motif }));
+  const lookWorld = () => clamp((G.on && G.camp ? G.world : G.menuWorld) || 1, 1, 10);
+  let bgCache = null;
+  function drawWorldBg() {
+    if (SKIN && SKIN.bg) return SKIN.bg(g, W, H, now(), lookWorld());
+    const w = lookWorld(), key = `${w}|${W}|${H}|${DPR}|${CALM()}`;
+    if (!bgCache || bgCache.key !== key) {
+      const L = WORLD_LOOK[w - 1], c = bgCache && bgCache.c || document.createElement('canvas'); c.width = Math.round(W * DPR); c.height = Math.round(H * DPR);
+      const q = c.getContext('2d'); q.setTransform(DPR, 0, 0, DPR, 0, 0); q.fillStyle = L.bg; q.fillRect(0, 0, W, H);
+      const vg = q.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, rgba(L.accent, .07)); vg.addColorStop(.55, 'rgba(74,14,109,.16)'); vg.addColorStop(1, rgba(L.bg, 0));
+      if (!CALM()) { q.fillStyle = vg; q.fillRect(0, 0, W, H); }   // calm: flat, like the screens
+      const S = Math.min(W, H) * .62, path = new Path2D(L.motif);   // the 64x64 motif: its top-left half in the top-left corner, its bottom-right half in the bottom-right corner
+      q.strokeStyle = rgba(L.accent, .1); q.lineCap = 'round'; q.lineJoin = 'round';
+      for (const [ox, oy, tl] of [[0, 0, true], [W - S, H - S, false]]) {
+        q.save(); q.translate(ox, oy); q.scale(S / 64, S / 64); q.beginPath(); if (tl) { q.moveTo(0, 0); q.lineTo(64, 0); q.lineTo(0, 64); } else { q.moveTo(64, 64); q.lineTo(64, 0); q.lineTo(0, 64); } q.closePath(); q.clip();
+        q.lineWidth = 1.5 * 64 / S; q.stroke(path); q.restore(); }
+      bgCache = { key, c };
+    }
+    g.drawImage(bgCache.c, 0, 0, W, H);
+  }
+  // clear sparks (Dot P3): up to eight 1-2 px sparks per clear, gone within 180 ms, 24 at most on screen; plus an 80 ms warm-white outline crest
+  const CSPARKS = [];
+  function clearFx(s, t) {
+    if (SKIN && SKIN.clear) { SKIN.clear(s, t); return; }
+    if (RM()) { CSPARKS.push({ crest: s, t0: t }); return; }
+    for (let j = 0; j < 8; j++) { const a = j / 8 * 6.283 + Math.random() * .5, v = 110 + Math.random() * 90; CSPARKS.push({ x: s.x, y: s.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t0: t, c: s.col || '#BFF3FF', r: 1 + Math.random() }); }
+    CSPARKS.push({ crest: s, t0: t });
+    let n = 0; for (let i = CSPARKS.length - 1; i >= 0; i--) if (!CSPARKS[i].crest && ++n > 24) CSPARKS.splice(i, 1);
+  }
+  function drawClearFx(t, dt) {
+    if (SKIN && SKIN.drawClear) SKIN.drawClear(g, t, dt);
+    g.save(); g.globalCompositeOperation = 'lighter';
+    for (let i = CSPARKS.length - 1; i >= 0; i--) { const p = CSPARKS[i], e = t - p.t0;
+      if (p.crest) { if (e > .08) { CSPARKS.splice(i, 1); continue; } const s = p.crest; if (!s.verts) continue; g.strokeStyle = rgba('#FFF4EA', .9 * (1 - e / .08)); g.lineWidth = 2; g.beginPath(); s.verts.forEach(([x, y], k) => k ? g.lineTo(s.x + x, s.y + y) : g.moveTo(s.x + x, s.y + y)); g.closePath(); g.stroke(); continue; }
+      if (e > .18) { CSPARKS.splice(i, 1); continue; }
+      p.x += p.vx * dt; p.y += p.vy * dt; g.fillStyle = rgba(p.c, 1 - e / .18); g.fillRect(p.x - p.r / 2, p.y - p.r / 2, p.r, p.r); }
+    g.restore();
+  }
+  // pause (same freeze as the sound picker), quit to the menu, start a world (Dec 20 release screens)
+  function gPause(on) {
+    if (on) { if (!G.on || G.over || G.paused) return; dronesStopAll(); lzPadOff(now()); burnSound(0, null); bhDrone(0, false); G.paused = true; G.pauseAt = performance.now(); return; }
+    if (!G.paused) return; G.paused = false; const pd = (performance.now() - G.pauseAt) / 1000; G.t0 += pd; G.boostUntil += pd; G.sweetNext += pd; G.ct0 += pd; if (G.shieldUntil) G.shieldUntil += pd; if (G.shieldNext) G.shieldNext += pd;
+  }
+  function gQuit() { G.paused = false; gSoundOpen(false); burnSound(0, null); bhDrone(0, false); dronesStopAll(); lzPadOff(now()); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('gtut').hidden = true; G.menu = true; }
+  function gPlayWorld(w) { G.menu = false; G.paused = false; $('gsound').hidden = true; window.SF_START_WORLD = w || 1; window.SF_START_LVL = 1; realign(); $('title').hidden = true; $('gExit').hidden = true; $('goToy').hidden = true; gStart(); }
+  window.SF = { on: (e, f) => (SFH[e] = SFH[e] || []).push(f), audioStart, play: gPlayWorld, pause: gPause, quit: gQuit, tut: (on) => gTut(on), G, T, WORLD_LOOK, WORLD_TITLE, WORLDS, PCN, WORLD_HOME,
+    setMenu: (on, w) => { G.menu = !!on; if (w) G.menuWorld = w; }, setVolume: (v) => { OPT.volume = v; if (master) master.gain.value = .9 * v; }, setMuted: (m) => { T.muted = !!m; }, hasAudio: () => !!ctx,
+    soundPanel: (on) => { if (on) { renderGSounds(); syncSus(); } else gSoundOpen(false); $('gsound').hidden = !on; } };
   window.__toy = { rub: () => ({ L: +rubE.L.toFixed(2), R: +rubE.R.toFixed(2), pad: !!rubPad, g: rubPad ? +rubPad.out.gain.value.toFixed(4) : null, ctx: ctx && ctx.state }), holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, aimAng: () => aimAng, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece, sweetEnd, setLevel, levelBreak, FORM2, clusterRing, colorBlast, makeBarrier, gClear, setWorld, campDeath, bandShow, campPieces, wavePieces, worldProg, worldMelody, clearable, thumbSummarize };
 })();

@@ -9,8 +9,6 @@
 <title>Stack Fall · MusicSee</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="toy.css">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="screens.css">
 </head>
 <body class="toy">
@@ -34,14 +32,13 @@
   <button id="gameBtn" class="pill game">▶ Game</button>
   <button id="buildBtn" class="pill">✎ Build</button>
   <button id="muteBtn" class="icon" aria-pressed="false" title="Mute">♪</button>
-  <button class="icon fsBtn fsToggle" title="Full screen" aria-label="Full screen"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" stroke="currentColor" stroke-width="1.75" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <button class="icon fsBtn fsToggle" title="Full screen">⛶</button>
 </header>
 
 <header id="gbar" hidden>
   <span class="gstat" id="gLvlWrap" hidden><b id="gLvl">W1-1</b> <b id="gLives" class="lives">●●●</b></span><span class="gstat">Score <b id="gScore">0</b></span><span class="gstat">Best <b id="gBest">0</b></span><span class="gstat">🔥 <b id="gRate">1.5</b>/s<b id="gBoost" class="boost"></b></span><span class="gstat">♪ <b id="gChord">Cmaj7</b></span>
-  <button id="gSoundBtn" class="icon" title="Ball sound" aria-label="Ball sound"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 10v4h4l5 4V6l-5 4H4m12-1q4 3 0 6" stroke="currentColor" stroke-width="1.75" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-  <button id="gPauseBtn" class="icon" aria-label="Pause" title="Pause" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 5v14m6-14v14" stroke="currentColor" stroke-width="1.75" fill="none" stroke-linecap="round"/></svg></button>
-  <button class="icon fsBtn fsToggle" title="Full screen" aria-label="Full screen"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" stroke="currentColor" stroke-width="1.75" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <button id="gSoundBtn" class="icon" title="Ball sound">🔊</button>
+  <button class="icon fsBtn fsToggle" title="Full screen">⛶</button>
   <button id="gExit" class="pill ghost">✕ Toy</button>
 </header>
 <header id="bbar" hidden>
@@ -68,7 +65,6 @@
     <small>All the way down, each new hit on a shape cuts off the last one, so fast hits never ring into each other. Turn it up to let notes ring and overlap.</small>
     <label class="susrow"><input id="gSliders" type="checkbox"> Slider controls (same as the foldable)</label>
     <label class="susrow">Aim control <select id="gAimMode"><option value="wfGlide">Wireframe A: Glide (drag along your thumb line)</option><option value="wfStick">Wireframe B: Thumbsticks (tilt to turn)</option><option value="wfPoint">Wireframe C: Laser pointer (move a target)</option><option value="sprawl">Main joystick 1 (Sprawl)</option><option value="bankDuo">World 2 Bank Shot Alley joystick</option><option value="blocksDuo4">Slot blocks duo 4 (duo 3 + openings pull the light)</option><option value="blocksDuo3">Slot blocks duo 3 (duo + left thumb steers aim)</option><option value="blocksDuo2">Slot blocks duo 2 (right: sideways slides, up/down aims)</option><option value="blocksDuo">Slot blocks duo (right thumb aims + slides)</option><option value="blocksFloat">Slot blocks (no pads calibrated v2)</option><option value="blocksSlider">Slot blocks (slider calibrated)</option><option value="reticle">Crosshair (put the light where you want it)</option><option value="orbsFit">Floating balls (calibrated)</option><option value="orbs">Floating balls</option><option value="floatFit">No pads (calibrated v2)</option><option value="scrubFit">Slider (calibrated)</option><option value="scrub">Slider (finer below)</option><option value="custom2">Custom pad v2 (corner-anchored)</option><option value="custom">Custom pad (from your data)</option><option value="joyFast">Fast center slow edges</option><option value="joyCal">Fast center slow edges (calibrated)</option><option value="float">No pads (thumbs anywhere)</option><option value="raw">No pads, no calibration (laser follows thumb)</option><option value="joyFine">Joystick: fine centre, fast edge</option></select></label>
-    <label class="susrow"><input id="gAssist" type="checkbox" checked> Aim assist (magnet + openings pull the light)</label>
     <label class="susrow"><input id="gRec" type="checkbox"> Record my thumbs (for calibration)</label>
     <small id="gRecInfo">While on, your touches, aim and hits are saved to this test page so Claude can tune the controls. Nothing else is recorded.</small>
     <button id="gSoundDone" class="primary">Back to the game</button>
@@ -129,108 +125,6 @@
   <div class="head"><b>Presets</b><span>Replaces the stacks on screen</span><button id="presetClose" class="pill ghost">Close</button></div>
   <div id="presetList"></div>
 </section>
-<!-- ===== APP SCREENS (storyboard + Dot's Violet Signal). Logic: screens.js. Title text "Stack Fall" is separate from the mark, so a new name swaps in later. ===== -->
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-  <symbol id="sfMark" viewBox="0 0 24 24"><path d="M19 7 12 3 4 7.5v9L12 21l8-4.5v-4" stroke="#AC4FFB" stroke-width="1.75" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="m1 17 9-7 4 3 9-7" stroke="#FFF4EA" stroke-width="1.75" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-  <symbol id="sfBack" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="1.75" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-</defs></svg>
-
-<section id="sfBoot" class="sfs" hidden>
-  <div class="sfcol sfcenter">
-    <div class="sflogo"><svg class="mark" aria-hidden="true"><use href="#sfMark"/></svg><h1 class="sfname">Stack Fall</h1><p class="sftag">WORKING TITLE</p></div>
-    <button id="sfTap" class="sftap" data-focus>Tap to start</button>
-    <div id="sfLoad" class="sfload" hidden><div class="track"><div id="sfLoadBar" class="fill"></div></div><p>Loading sounds</p></div>
-    <p class="sfhint"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3" stroke="currentColor" stroke-width="1.75" fill="none"/><rect x="3" y="14" width="4" height="6" rx="1.5" stroke="currentColor" stroke-width="1.75" fill="none"/><rect x="17" y="14" width="4" height="6" rx="1.5" stroke="currentColor" stroke-width="1.75" fill="none"/></svg>Best with sound on</p>
-  </div>
-</section>
-
-<section id="sfIntro" class="sfs" hidden aria-label="Intro. Tap to skip.">
-  <svg class="sfintro" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-    <g class="fall f1"><polyline points="70,170 50,135 70,100 110,100 130,135 110,170" fill="none" stroke="#FD80C3" stroke-width="2"/></g>
-    <g class="fall f2"><polyline points="300,250 270,250 285,224 300,224" fill="none" stroke="#3D9BFF" stroke-width="2"/></g>
-    <g class="fall f3"><polyline points="196,360 160,360 160,300 232,300 232,360 216,360" fill="none" stroke="#AC4FFB" stroke-width="2"/></g>
-    <g class="hex"><polygon class="hexfill" points="120,440 165,466 165,518 120,544 75,518 75,466" fill="#F525C4" fill-opacity="0"/>
-      <polyline points="110,544 75,518 75,466 120,440 165,466 165,518 130,544" fill="none" stroke="#F525C4" stroke-width="2"/></g>
-    <polyline class="beam halo" points="195,790 372,560 120,520" fill="none" stroke="#F525C4" stroke-opacity=".13" stroke-width="7" stroke-linejoin="round"/>
-    <polyline class="beam" points="195,790 372,560 120,520" fill="none" stroke="#F525C4" stroke-opacity=".72" stroke-width="3" stroke-linejoin="round"/>
-    <polyline class="beam" points="195,790 372,560 120,520" fill="none" stroke="#FFF4EA" stroke-width="1.25" stroke-linejoin="round"/>
-    <g class="cannon"><circle cx="195" cy="800" r="24" fill="#2A0F48" stroke="#FDC626" stroke-opacity=".8"/><circle cx="195" cy="800" r="6" fill="#FDC626"/></g>
-  </svg>
-  <div class="sfcol sfcenter sfintroname"><div class="sflogo"><svg class="mark" aria-hidden="true"><use href="#sfMark"/></svg><p class="sfname big">Stack Fall</p><p class="sftag">WORKING TITLE</p></div></div>
-  <p class="sfskip">Tap to skip</p>
-</section>
-
-<section id="sfMenu" class="sfs" hidden>
-  <div class="sfcol">
-    <div class="sflogo top"><svg class="mark" aria-hidden="true"><use href="#sfMark"/></svg><h1 class="sfname">Stack Fall</h1><p class="sftag">WORKING TITLE</p></div>
-    <div class="sfbtns">
-      <button id="sfPlay" class="vsb pri tall" data-focus><span>Play</span><small id="sfPlaySub">World 1 · First Light</small></button>
-      <button id="sfWorldsBtn" class="vsb">Worlds</button>
-      <button id="sfHowBtn" class="vsb">How to play</button>
-      <button id="sfSetBtn" class="vsb">Settings</button>
-    </div>
-    <p class="sffoot"><span>BEST <b id="sfMenuBest">0</b></span><button id="sfCreditsBtn" class="sflink">Credits</button></p>
-  </div>
-</section>
-
-<section id="sfWorlds" class="sfs" hidden>
-  <div class="sfcol"><header class="sfhead"><button class="sfbackb" data-back="menu" aria-label="Back"><svg width="22" height="22"><use href="#sfBack"/></svg></button><h2>Worlds</h2></header>
-  <div id="sfWorldList" class="sfwl"></div></div>
-</section>
-
-<section id="sfSettings" class="sfs" hidden>
-  <div class="sfcol"><header class="sfhead"><button class="sfbackb" data-back="prev" aria-label="Back"><svg width="22" height="22"><use href="#sfBack"/></svg></button><h2>Settings</h2></header>
-  <div class="sfset">
-    <p class="sec">SOUND</p>
-    <label class="row"><span>Volume</span><b id="sfVolVal">100%</b></label><input id="sfVol" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume">
-    <p class="sec">CONTROLS</p>
-    <label class="row" for="sfJoy"><span>Joystick</span></label><select id="sfJoy"></select>
-    <label class="row tog"><span>Aim assist<small>Openings pull the light in</small></span><input id="sfAssist" type="checkbox"></label>
-    <p class="sec">TEST OPTIONS <small>(ideas from the storyboard, your call)</small></p>
-    <label class="row tog"><span>All worlds open<small>Play any world from Worlds without beating the ones before</small></span><input id="sfOpt_allWorlds" type="checkbox"></label>
-    <label class="row tog"><span>Pause button<small>Replaces the full screen button in play</small></span><input id="sfOpt_pause" type="checkbox"></label>
-    <label class="row tog"><span>Boss warning<small>Faint "black hole" under Level 10</small></span><input id="sfOpt_boss" type="checkbox"></label>
-    <label class="row tog"><span>Short intro<small>Only the name after the first open</small></span><input id="sfOpt_shortIntro" type="checkbox"></label>
-    <button id="sfReset" class="vsb danger">Reset progress</button>
-  </div></div>
-</section>
-
-<section id="sfCredits" class="sfs" hidden>
-  <div class="sfcol"><header class="sfhead"><button class="sfbackb" data-back="menu" aria-label="Back"><svg width="22" height="22"><use href="#sfBack"/></svg></button><h2>Credits</h2></header>
-  <div class="sfcredits">
-    <div class="sflogo"><svg class="mark" aria-hidden="true"><use href="#sfMark"/></svg><p class="sfname">Stack Fall</p></div>
-    <p class="sec">GAME AND DESIGN</p><p class="nm">Phill</p>
-    <p class="sec">MUSIC</p><p class="nm">Chillistick</p><a href="https://on.soundcloud.com/B3wRmOa0E83diNQgqA" target="_blank" rel="noopener">Listen on SoundCloud</a>
-    <p class="sec">MADE WITH</p><p class="sm">Claude and Dot</p>
-    <p class="ver">Version 0.2 · test</p>
-  </div></div>
-</section>
-
-<section id="sfPause" class="sfs veil" hidden>
-  <div class="sfcol sfcenter"><h2 class="sfh">Paused</h2><p id="sfPauseInfo" class="sfinfo"></p>
-  <div class="sfbtns"><button id="sfResume" class="vsb pri" data-focus>Resume</button><button id="sfRestart" class="vsb">Restart world</button><button id="sfPauseSet" class="vsb">Settings</button><button id="sfQuit" class="vsb">Quit to menu</button></div></div>
-</section>
-
-<section id="sfOut" class="sfs veil" hidden>
-  <div class="sfcol sfcenter"><p class="sflives" aria-hidden="true">○○○</p><h2 class="sfh">Out of lives</h2><p id="sfOutBody" class="sfinfo"></p>
-  <div class="sfstats"><div><small>Score</small><b id="sfOutScore">0</b></div><div><small>Best</small><b id="sfOutBest">0</b></div></div><p id="sfOutReached" class="sfinfo"></p>
-  <div class="sfbtns"><button id="sfOutRetry" class="vsb pri" data-focus>Try again</button><button id="sfOutMenu" class="vsb">Main menu</button></div></div>
-</section>
-
-<section id="sfWd" class="sfs veil" hidden>
-  <div class="sfcol sfcenter"><p id="sfWdEyebrow" class="sftag">WORLD 1</p><h2 id="sfWdTitle" class="sfh">First Light complete</h2>
-  <div class="sfstats"><div><small>Score</small><b id="sfWdScore">0</b></div><div><small>Best</small><b id="sfWdBest">0</b></div></div><p id="sfWdNew" class="sfnew" hidden>New best</p>
-  <p id="sfWdNext" class="sfunlock"></p>
-  <div class="sfbtns"><button id="sfWdNextBtn" class="vsb pri" data-focus>Next world</button><div class="pair"><button id="sfWdReplay" class="vsb">Replay</button><button id="sfWdMenu" class="vsb">Menu</button></div></div></div>
-</section>
-
-<section id="sfWin" class="sfs veil" hidden>
-  <div class="sfcol sfcenter"><div class="sflogo"><svg class="mark" aria-hidden="true"><use href="#sfMark"/></svg><p class="sfname">Stack Fall</p></div><h2 class="sfh">All 10 worlds cleared</h2>
-  <div class="sfstats"><div><small>Total score</small><b id="sfWinScore">0</b></div><div><small>Best</small><b id="sfWinBest">0</b></div></div>
-  <p class="sfinfo">Endless mode is open. The cascade never stops.</p>
-  <div class="sfbtns"><button id="sfWinKeep" class="vsb pri" data-focus>Keep playing</button><div class="pair"><button id="sfWinCredits" class="vsb">Credits</button><button id="sfWinMenu" class="vsb">Menu</button></div></div></div>
-</section>
-
 <div id="toast" role="status"></div>
 
 <script>window.STACK_LASER = true; window.STACK_GAME_ONLY = true;</script>
