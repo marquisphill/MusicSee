@@ -1758,7 +1758,9 @@
   // still bends light into its mouth (that runs on its own, not on pullOn). solidLook keeps the beam's look the same as before.
   const SHAPE_PULL = false;
   const solidLook = () => (aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo' || WF_SET.has(aimMode)) && foldMode();
-  const pullOn = () => SHAPE_PULL && solidLook() && aimAssist;
+  // Phill (Dec 20, card "Off, keep assist as option"): the pull is off by default, but the Aim assist checkbox (off by default) brings back the
+  // opening pull, corner repel, barrel magnet, pull pad and specks for every pull joystick, Glide included.
+  const pullOn = () => solidLook() && aimAssist;   // SHAPE_PULL (false) is now just the default: aimAssist starts off
   function pullPadStep(lv, t) {
     if (!ctx || T.muted || G.paused || !G.on) lv = 0;
     if (!lv) { if (pullPad) { const p = pullPad; if (!p.off) { p.off = true; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, .5); p.stopAt = t + 3; } if (t > p.stopAt) { for (const o of p.oscs) o.o.stop(); pullPad = null; } } return; }
@@ -2640,10 +2642,10 @@
     // Dec 20 (Phill picked Glide): the page remembered his last test joystick (Laser pointer), so anyone left on B or C moves to Glide once
     if (localStorage.getItem('bhd.sf.wfV') !== '1') { localStorage.setItem('bhd.sf.wfV', '1'); if (aimMode === 'wfStick' || aimMode === 'wfPoint') { aimMode = 'wfGlide'; localStorage.setItem('bhd.sf.aimMode', aimMode); } } } catch (e) {}
   { const se = $('gAimMode'); if (se) { se.value = aimMode; se.onchange = () => { aimMode = se.value; try { localStorage.setItem('bhd.sf.aimMode', aimMode); } catch (e) {} }; } }
-  // AIM ASSIST (Phill, Dec 20; the checkbox is gone since SHAPE_PULL went off later that night): on = the opening pull (light bends into openings), corner repel and the barrel magnet; off = pure
+  // AIM ASSIST (Phill, Dec 20; OFF by default since his "Off, keep assist as option" pick, new key bhd.sf.assist2 so old saved 'on' values reset): on = the opening pull (light bends into openings), corner repel and the barrel magnet; off = pure
   // aim, the light goes exactly where you point it. Black holes still bend light either way (that's the hole, not an assist).
-  let aimAssist = true; try { aimAssist = localStorage.getItem('bhd.sf.assist') !== '0'; } catch (e) {}
-  { const cb = $('gAssist'); if (cb) { cb.checked = aimAssist; cb.onchange = () => { aimAssist = cb.checked; G.sightCache = null; try { localStorage.setItem('bhd.sf.assist', aimAssist ? '1' : '0'); } catch (e) {} }; } }
+  let aimAssist = false; try { aimAssist = localStorage.getItem('bhd.sf.assist2') === '1'; } catch (e) {}
+  { const cb = $('gAssist'); if (cb) { cb.checked = aimAssist; cb.onchange = () => { aimAssist = cb.checked; G.sightCache = null; try { localStorage.setItem('bhd.sf.assist2', aimAssist ? '1' : '0'); } catch (e) {} }; } }
   const JOY_LO = .2, JOY_HI = 1.5;   // gain vs. the plain slider at the slow and fast ends
   const joyOn = () => aimMode === 'joyFast' || aimMode === 'joyFine' || aimMode === 'joyCal';
   // CALIBRATED (Dec 11, from Phill's recording: 6 min, worlds 1-3): his aim thumb rests right on the pad centre and stays within ~0.4 of the
