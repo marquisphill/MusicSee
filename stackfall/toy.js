@@ -937,29 +937,35 @@
   // the rainbow's ray slots above a diamond: [angle in degrees (-90 = straight up), distance px]; inner ring first, then the outer one
   // between them. 7 rays span ~109 degrees, 18 apart, so every other ray gets a shape on the inner ring.
   const SURGE_SLOTS = [[-90, 195], [-126, 195], [-54, 195], [-108, 350], [-72, 350]];
-  // World 1 script (level 1-10): build piece, squeeze (0 none, 1 gate, 2 gate + flanker, 3 gate + both flankers), surge shapes, a second wave
+  // BIG SURGE (Phill, Dec 20: "surges don't feel big enough"): a clear diamond with a BLUE one in its middle slot. The clear one's side
+  // rays light the inner pair; its middle ray feeds the blue one, whose 11 rays (15 deg apart) light a ring of three above it and, through
+  // the gaps in that ring, two more further up: 7 shapes from one steady aim. [dx, dy] in px from the clear diamond; kept within
+  // +-120 px sideways so it fits a narrow phone.
+  const BIG_BLUE = [0, -195];
+  const BIG_SLOTS = [[-115, -158], [115, -158], [0, -410], [-107, -381], [107, -381], [-104, -500], [104, -500]];
+  // World 1 script (level 1-10): build piece, squeeze (0 none, 1 gate, 2 gate + flanker, 3 gate + both flankers), then its surges in
+  // order ('S' = a 5-shape rainbow, 'D' = the 7-shape big surge). Phill: payoffs clear more shapes, more often, so every level has
+  // at least one 5-shape surge and most have a big one.
   const WAVE_W1 = [
-    { b: 'sweep3', sq: 0, su: 3 }, { b: 'stairs', sq: 1, su: 3 }, { b: 'mirror', sq: 1, su: 4 }, { b: 'sweepV', sq: 2, su: 4 }, { b: 'cups', sq: 2, su: 5 },
-    { b: 'sweep3', sq: 0, su: 5 }, { b: 'zigzag', sq: 2, su: 5 }, { b: 'sweepV', sq: 3, su: 5 }, { b: 'sweep3', sq: 3, su: 5, two: true }, { b: null, sq: 0, su: 3 },
+    { b: 'sweep3', sq: 0, su: ['S'] }, { b: 'stairs', sq: 1, su: ['S', 'D'] }, { b: 'mirror', sq: 1, su: ['D'] }, { b: 'sweep3', sq: 2, su: ['S', 'D'] },
+    { b: 'cups', sq: 2, su: ['D', 'S'] }, { b: 'sweep3', sq: 0, su: ['D'] }, { b: 'zigzag', sq: 2, su: ['S', 'D'] }, { b: 'sweepV', sq: 3, su: ['D', 'D'] },
+    { b: 'sweep3', sq: 3, su: ['S', 'D', 'D'] }, { b: null, sq: 0, su: ['D'] },
   ];
   function wavePieces(w, l) {
     const sc = WAVE_W1[l - 1], kinds = W_KINDS[0], out = [], stage = campStage(l), easyNeed = stage === 'breather' || stage === 'boss' ? 2 + Math.round(w * .3) : undefined;
     const kind = () => RND(kinds), top = () => out.length ? Math.min(...out.map((q) => q.y)) : 0;
     if (sc.b) for (const [x, y] of WAVE_BUILD[sc.b]) out.push({ x, y, k: kind(), f: 'down', need: easyNeed, wv: 'build' });
-    const surge = (sq, su, blue) => {   // one squeeze + surge clump above what's there
+    const surge = (sq, big, first) => {   // one squeeze + surge clump above what's there (the gate only on a level's first clump)
       const gap = out.length ? 230 - 30 * sq : 0, dy = out.length ? top() - gap - 110 : 0, Rf = Math.min(46, W * .115), edge = (Rf + EDGE_GAP + 116) / W, cx = edge >= .5 ? .5 : clamp(RND([.42, .5, .58]), edge, 1 - edge);   // a harder squeeze crowds in sooner; narrow screens keep the rainbow centred so its side shapes aren't squashed against the edge
-      const fx = (dx) => cx + dx / W;
-      if (sq >= 1) out.push({ x: cx, y: dy + 110, k: kind(), f: 'down', wv: 'squeeze' });   // the gate, right under the diamond
+      const fx = (dx) => cx + dx / W, shape = (dx, ddy) => out.push({ x: fx(dx), y: dy + ddy, k: kind(), f: 'down', need: easyNeed, wv: 'surge' });
+      if (sq >= 1 && first) out.push({ x: cx, y: dy + 110, k: kind(), f: 'down', wv: 'squeeze' });   // the gate, right under the diamond
       out.push({ x: cx, y: dy, k: 'prism', wv: 'surge' });
-      // the spike's double diamond: the blue one takes the middle slot, catches the clear one's middle ray and fans 11 rays into the rest
-      const slots = blue ? [...SURGE_SLOTS.slice(1, su), [-90, 380]] : SURGE_SLOTS.slice(0, su);
-      if (blue) out.push({ x: cx, y: dy - SURGE_SLOTS[0][1], k: 'blue', wv: 'surge' });
-      slots.forEach(([a, r]) => { const ra = a * Math.PI / 180; out.push({ x: fx(Math.cos(ra) * r), y: dy + Math.sin(ra) * r, k: kind(), f: 'down', need: easyNeed, wv: 'surge' }); });
+      if (big) { out.push({ x: fx(BIG_BLUE[0]), y: dy + BIG_BLUE[1], k: 'blue', wv: 'surge' }); for (const [dx, ddy] of BIG_SLOTS) shape(dx, ddy); }
+      else for (const [a, r] of SURGE_SLOTS) { const ra = a * Math.PI / 180; shape(Math.cos(ra) * r, Math.sin(ra) * r); }
       const flank = sq >= 3 ? [.12, .88] : sq === 2 ? [RND([.12, .88])] : [];
       for (const x of flank) out.push({ x, y: dy + 40, k: kind(), f: 'down', wv: 'squeeze' });   // outside the rainbow: clear these by hand
     };
-    surge(sc.sq, sc.su, false);
-    if (sc.two) surge(sc.sq, sc.su, true);
+    sc.su.forEach((k, i) => surge(sc.sq, k === 'D', i === 0));
     return out;
   }
   const waveOn = () => WAVES && G.camp && G.world === 1;
