@@ -1424,14 +1424,24 @@
     burnS.out.gain.setTargetAtTime(lvl / .1 * .9, ct, .08);
     burnS.crack.gain.setTargetAtTime(Math.random() < .25 ? hiss * (1.5 + Math.random()) : hiss * (.3 + Math.random() * .7), ct, .008);   // arc crackle
   }
-  function innerBeams(s, rot = 0, n = 12) {   // light bouncing around inside a shape, from where it got in (rot: turn the entry direction)
-    const walls = s.segs.concat([s.doorSeg]).map(([P, Q]) => [s.x + P[0], s.y + P[1], s.x + Q[0], s.y + Q[1]]), out = [], c0 = Math.cos(rot), s0 = Math.sin(rot);
-    let px = s.x + s.entry.x, py = s.y + s.entry.y, dx = s.entry.dx * c0 - s.entry.dy * s0, dy = s.entry.dx * s0 + s.entry.dy * c0; out.push([px, py]);
-    for (let k = 0; k < n; k++) { let best = null; for (const w of walls) { const r = raySeg(px, py, dx, dy, w); if (r && r.t > 1 && (!best || r.t < best.t)) best = r; }
+  // REFRACTION INSIDE SHAPES (Phill, Dec 20): "make it so the beam refracts inside the shape at least 5 times and changes depending on the
+  // angle of the laser". The shapes act like crystal (IN_N): the beam bends at the wall it came in through (Snell's law, using the laser's
+  // real direction and the wall it crossed), then bounces round the inner walls IN_BOUNCES times (at least IN_MIN). A nudge of the laser
+  // changes the entry angle, and every bounce after that magnifies it, so the pattern inside swings with your aim. Two faint companion rays
+  // bend a little less and a little more (warm and cool), so the split shows the refraction and widens with steeper angles.
+  const IN_N = 1.5, IN_DISP = .045, IN_BOUNCES = 8, IN_MIN = 5;
+  function innerBeams(s, n = IN_BOUNCES, eta = IN_N) {   // the refracted beam's path inside a shape, from where the light got in
+    const walls = s.segs.concat(s.doorSeg ? [s.doorSeg] : []).map(([P, Q]) => [s.x + P[0], s.y + P[1], s.x + Q[0], s.y + Q[1]]), out = [];
+    let px = s.x + s.entry.x, py = s.y + s.entry.y, dx = s.entry.dx, dy = s.entry.dy; out.push([px, py]);
+    // the wall it came in through: the one nearest the entry point; N = its normal facing the incoming light
+    let bw = null, bd = Infinity; for (const w of walls) { const d = segDist(px, py, w[0], w[1], w[2], w[3]); if (d < bd) { bd = d; bw = w; } }
+    if (bw) { const ex = bw[2] - bw[0], ey = bw[3] - bw[1], L = Math.hypot(ex, ey) || 1; let nx = -ey / L, ny = ex / L; if (dx * nx + dy * ny > 0) { nx = -nx; ny = -ny; }
+      const ci = -(dx * nx + dy * ny), r = 1 / eta, k = 1 - r * r * (1 - ci * ci);   // light goes from air into a denser shape, so k >= 0
+      if (k >= 0) { const ct = Math.sqrt(k); dx = r * dx + (r * ci - ct) * nx; dy = r * dy + (r * ci - ct) * ny; const m = Math.hypot(dx, dy) || 1; dx /= m; dy /= m; } }
+    for (let k = 0; k < n; k++) { let best = null; for (const w of walls) { const h = raySeg(px, py, dx, dy, w); if (h && h.t > 1 && (!best || h.t < best.t)) best = h; }
       if (!best) break; px += dx * best.t; py += dy * best.t; out.push([px, py]); const L = Math.hypot(best.ex, best.ey), nx = -best.ey / L, ny = best.ex / L, dn = dx * nx + dy * ny; dx -= 2 * dn * nx; dy -= 2 * dn * ny; }
     return out;
   }
-  const INNER_AIM_K = 9;   // inner fan turns 9x the aim change (a 2 deg nudge swings it ~18 deg)
   function drawLaserFx(t) {
     for (const q of G.suckP || []) glowDot(q.x, q.y, q.soft ? 1.2 : 1.6, q.c, q.soft ? .5 : .95);
     for (const s of G.stacks) { if (!clearable(s)) continue;
@@ -1442,18 +1452,14 @@
         g.save(); g.beginPath(); v.forEach(([vx, vy], i) => i ? g.lineTo(s.x + vx, s.y + vy) : g.moveTo(s.x + vx, s.y + vy)); g.closePath(); g.clip();
         g.fillStyle = rgba(s.col, .1 + .05 * Math.sin(t * 20)); g.fillRect(s.x - s.R - 4, s.y - s.R - 4, 2 * s.R + 8, 2 * s.R + 8);
         g.globalCompositeOperation = 'lighter'; g.lineCap = 'round'; g.lineJoin = 'round';
-        // a fan of light bouncing round inside from the entry point
-        // Phill (Dec 11): the beams inside follow YOUR aim, not a stock animation: the fan swings with how far the aim has moved since the
-        // light got in (x INNER_AIM_K), eased, so every shape looks different depending on how you came in and how you're steering.
-        if (!s.inSeen || t - s.inSeen > .3) { s.aimRef = aimAng; s.fanRot = (((s.seed || s.id || 0) * 1.37) % 1 - .5) * .3; } s.inSeen = t;
-        const want = clamp((aimAng - s.aimRef) * INNER_AIM_K, -.9, .9); s.fanRot += (want - s.fanRot) * .25;
-        const spread = .16 + .1 * Math.min(1, Math.abs(aimAng - s.aimRef) * 6);   // steering opens the fan a little
-        for (let f = -2; f <= 2; f++) { const pts = innerBeams(s, s.fanRot + (f + .5) * spread, 8), main = f === 0 || f === -1;   // never dead straight (a perpendicular beam just retraces itself)
-          for (let i = 0; i < pts.length - 1; i++) { const a = (main ? .7 : .5) * Math.pow(.8, i);
-            // Dot (P1): the same criss-cross geometry, drawn as fine ice lines (1 px, .42 fading on), with a faint shape-colour underlay
-            g.strokeStyle = rgba(s.col, a * .22); g.lineWidth = main ? 2.5 : 1.8; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke();
-            g.strokeStyle = rgba('#BFF3FF', (main ? .42 : .32) * Math.pow(.86, i)); g.lineWidth = main ? 1.25 : 1; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke();
-            if (i > 0 && main) glowDot(pts[i][0], pts[i][1], 1.6, '#BFF3FF', a * .8); } }   // small ice flares where the light strikes the inner walls
+        // the refracted beam: bends where it came in, then bounces off the inner walls (IN_MIN+ times), following the laser's real angle
+        const line = (pts, col, al, w, fade) => { for (let i = 0; i < pts.length - 1; i++) { g.strokeStyle = rgba(col, al * Math.pow(fade, i)); g.lineWidth = w; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke(); } };
+        const main = innerBeams(s), warm = innerBeams(s, Math.max(IN_MIN, IN_BOUNCES - 2), IN_N - IN_DISP), cool = innerBeams(s, Math.max(IN_MIN, IN_BOUNCES - 2), IN_N + IN_DISP);
+        line(warm, '#FD80C3', .3 * on, 1, .84); line(cool, '#7FE3FF', .3 * on, 1, .84);   // the split: a little less bent, a little more bent
+        // Dot (P1): fine ice lines with a faint shape-colour underlay; fades slowly so all the bounces stay visible
+        line(main, s.col, .24, 2.6, .9); line(main, '#BFF3FF', .5 * on, 1.25, .9);
+        for (let i = 1; i < main.length - 1; i++) glowDot(main[i][0], main[i][1], 1.7, '#BFF3FF', .6 * Math.pow(.9, i));   // small ice flares where the light strikes the inner walls
+        glowDot(main[0][0], main[0][1], 2.4 + k, '#FFF4EA', .8);   // where it got in
         g.restore(); }
       // burning a hole: 3 phases of sparks (embers, hot sparks, white-hot shower)
       if (s.burn) { const b = s.burn, x = s.x + b.x, y = s.y + b.y, ph = b.p < 1 / 3 ? 1 : b.p < 2 / 3 ? 2 : 3, fl = .75 + .25 * Math.sin(t * (ph === 3 ? 60 : 30));
@@ -1719,7 +1725,12 @@
   // away (about half the sideways shift the pull gives). Light only: the repel never moves the barrel (only the pull does). While the main beam is pulled, a warm pad in the
   // current chord swells: the closer the straight line would have passed to the opening's centre, the louder and brighter (still subtle).
   const PULL_AIM_RATE = 5.6, PULL_EXTRA = 30, REP_W = PULL_EXTRA / 2, REP_A = .16, PULL_GAIN = .055; let pullPad = null;
-  const pullOn = () => (aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo' || WF_SET.has(aimMode)) && foldMode() && aimAssist;
+  // Phill (Dec 20): "remove the magnetic pull/blackhole suck effect to the falling shapes. Only the black hole boss has that." SHAPE_PULL off
+  // turns off the opening pull, the corner repel, the barrel magnet, the pull pad and the specks streaming into openings. The black hole
+  // still bends light into its mouth (that runs on its own, not on pullOn). solidLook keeps the beam's look the same as before.
+  const SHAPE_PULL = false;
+  const solidLook = () => (aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo' || WF_SET.has(aimMode)) && foldMode();
+  const pullOn = () => SHAPE_PULL && solidLook() && aimAssist;
   function pullPadStep(lv, t) {
     if (!ctx || T.muted || G.paused || !G.on) lv = 0;
     if (!lv) { if (pullPad) { const p = pullPad; if (!p.off) { p.off = true; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, .5); p.stopAt = t + 3; } if (t > p.stopAt) { for (const o of p.oscs) o.o.stop(); pullPad = null; } } return; }
@@ -2550,7 +2561,7 @@
   }
   function drawSight(t) {
     if (G.over) return; const { pts, goal } = sightPath(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
-    const sp0 = G.on ? sightPath() : null, solid = !!sp0 && pullOn() && !(goal && goal.s.bh);
+    const sp0 = G.on ? sightPath() : null, solid = !!sp0 && solidLook() && !(goal && goal.s.bh);
     if (solid) { drawSolidSight(t, sp0); drawFan(); g.lineCap = 'butt'; g.globalCompositeOperation = 'source-over'; return; }
     const grp = beamGroups(sp0 || { pts }), gline = (gp) => { g.beginPath(); gp.forEach(([x, y], q) => q ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); }; g.lineJoin = 'round';
     for (let j = grp.length - 1; j >= 0; j--) {   // faint ones first so the main beam sits on top; one polyline per bounce (bend included)
@@ -2587,7 +2598,7 @@
     // Dec 20 (Phill picked Glide): the page remembered his last test joystick (Laser pointer), so anyone left on B or C moves to Glide once
     if (localStorage.getItem('bhd.sf.wfV') !== '1') { localStorage.setItem('bhd.sf.wfV', '1'); if (aimMode === 'wfStick' || aimMode === 'wfPoint') { aimMode = 'wfGlide'; localStorage.setItem('bhd.sf.aimMode', aimMode); } } } catch (e) {}
   { const se = $('gAimMode'); if (se) { se.value = aimMode; se.onchange = () => { aimMode = se.value; try { localStorage.setItem('bhd.sf.aimMode', aimMode); } catch (e) {} }; } }
-  // AIM ASSIST toggle (Phill, Dec 20): on = the opening pull (light bends into openings), corner repel and the barrel magnet; off = pure
+  // AIM ASSIST (Phill, Dec 20; the checkbox is gone since SHAPE_PULL went off later that night): on = the opening pull (light bends into openings), corner repel and the barrel magnet; off = pure
   // aim, the light goes exactly where you point it. Black holes still bend light either way (that's the hole, not an assist).
   let aimAssist = true; try { aimAssist = localStorage.getItem('bhd.sf.assist') !== '0'; } catch (e) {}
   { const cb = $('gAssist'); if (cb) { cb.checked = aimAssist; cb.onchange = () => { aimAssist = cb.checked; G.sightCache = null; try { localStorage.setItem('bhd.sf.assist', aimAssist ? '1' : '0'); } catch (e) {} }; } }
