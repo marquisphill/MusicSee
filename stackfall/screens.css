@@ -179,3 +179,4 @@ html.sf-reduce #gLvl.lvlpop { animation: none; }
 .vs-intro .skip { bottom: auto; top: max(18px, env(safe-area-inset-top)); }
 .vs-scr { justify-content: safe center; }
 .vs-sub .vs-meta { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.vs-h2, .vs-scr h2 { text-shadow: none; }
