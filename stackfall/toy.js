@@ -455,7 +455,26 @@
     else if (G.paused) { G.paused = false; const pd = (performance.now() - G.pauseAt) / 1000; G.t0 += pd; G.boostUntil += pd; G.sweetNext += pd; G.ct0 += pd; }
     $('gtut').hidden = !on;
   }
-  $('gTutGo').onclick = () => gTut(false);
+  $('gTutGo').onclick = () => { gTut(false); if (window.SFS) SFS.tutDone(); };
+  // APP SCREENS API (storyboard screens, Dec 20): screens.js drives menus, pause and end screens through these. Mechanics unchanged.
+  function sfPause(on) {
+    if (on) { if (G.paused) return; dronesStopAll(); lzPadOff(now()); burnSound(0, null); bhDrone(0, false); G.paused = true; G.pauseAt = performance.now(); }
+    else if (G.paused) { G.paused = false; const pd = (performance.now() - G.pauseAt) / 1000; G.t0 += pd; G.boostUntil += pd; G.sweetNext += pd; G.ct0 += pd; if (G.shieldUntil) G.shieldUntil += pd; if (G.shieldNext) G.shieldNext += pd; }
+  }
+  window.SF = {
+    start(w, tut) { window.SF_START_WORLD = w; G.paused = false; gStart(); if (tut) gTut(true); },
+    pause: sfPause,
+    quit() { G.paused = false; gExit(); $('bar').hidden = true; },
+    restartWorld() { if (!G.on) return; campDeathReset(); sfPause(false); },
+    nextWorld() { G.sfWD = false; sfPause(false); },
+    replayWorld() { G.sfWD = false; G.worldDone = false; G.lvlBreak = 0; setWorld(G.world, now()); G.stacks = []; sfPause(false); },
+    endless() { campEndless(); },
+    tut(on) { gTut(on); },
+    volume(v) { if (master && ctx) master.gain.setTargetAtTime(.9 * v, ctx.currentTime, .02); },
+    get state() { return { on: G.on, over: G.over, paused: G.paused, camp: G.camp, world: G.world, lvl: G.lvlNow, lives: G.lives, score: Math.round(G.score || 0), best: G.best || 0, cleared: G.cleared, secs: Math.round(now() - (G.t0 || now())) }; },
+  };
+  function campDeathReset() { const t = now(); G.stacks = []; T.balls = []; G.sweet = null; G.orb = null; G.fast = false; G.band = null; G.bossOn = false; G.bossWon = false; G.worldDone = false;
+    burnSound(t, null); bhDrone(t, false); dronesStopAll(); lzPadOff(t); setWorld(G.world, t); G.lvlBreak = t + DEATH_BREAK; gHud(); }
   $('gExit').onclick = () => { const c = G.custom; gExit(); if (c) bOpen(true); };
   // full screen (Phill): ⛶ in both bars toggles it; the title card can start straight into it. Hidden where the browser can't do it.
   const fsEl = document.documentElement, fsOK = !!(fsEl.requestFullscreen || fsEl.webkitRequestFullscreen);
@@ -511,8 +530,10 @@
     // a gentle limiter on the way out: a clear's chord flourish could peak past full scale and crackle (clipping heard as a harsh stab)
     const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -8; lim.knee.value = 6; lim.ratio.value = 10; lim.attack.value = .003; lim.release.value = .2; lim.connect(ctx.destination); mixBuild(lim);   // Dec 20: the mix bus (EQ, air, glue) now sits before the limiter
     try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1500))]); } catch (e) {}
-    await Promise.race([Promise.all([loadPluck(), loadSamples()]), new Promise((r) => setTimeout(r, 4000))]);
+    { let done = 0; const step = (p) => Promise.resolve(p).then(() => { done++; if (window.SFS) SFS.loading(done / 2); });   // real progress only (Dot: never simulate)
+      await Promise.race([Promise.all([step(loadPluck()), step(loadSamples())]), new Promise((r) => setTimeout(r, 4000))]); }
     realign(); $('title').hidden = true;
+    if (window.STACK_GAME_ONLY && window.SFS) { $('gExit').hidden = true; $('goToy').hidden = true; SFS.ready(); return; }   // the app screens (boot, intro, menus) take over
     if (window.STACK_GAME_ONLY) { $('gExit').hidden = true; $('goToy').hidden = true; gStart(); gTut(true); return; }   // Stack Fall's own page: straight into the game, no toy
     $('bar').hidden = false; toast('Slide along the bottom to move. Slide a thumb sideways above it to aim, like a trackpad.');
   };
@@ -856,7 +877,10 @@
   function levelStep(t) {
     if (G.lvlBreak && t >= G.lvlBreak) { G.lvlBreak = 0;
       if (!G.camp) setLevel(2, t);
-      else if (G.worldDone) { G.worldDone = false; if (G.world >= 10) { campWin(t); return false; } setWorld(G.world + 1, t); } }
+      else if (G.worldDone) {
+        if (window.SFS && G.world < 10 && !G.sfWD) { G.sfWD = true; G.lvlBreak = t; sfPause(true); SFS.worldDone(SF.state); return false; }   // the World complete screen waits for Next world
+        if (window.SFS && G.sfWD) return false;
+        G.worldDone = false; if (G.world >= 10) { campWin(t); return false; } setWorld(G.world + 1, t); } }
     return !G.lvlBreak;   // false during the break: the director waits
   }
   // ======================================================================
@@ -902,7 +926,7 @@
     G.world = w; G.lives = CAMP_LIVES; G.lvlNext = 1; G.lvlNow = 1; G.bossOn = false; G.bossWon = false; G.worldDone = false; G.band = null; G.fast = false;
     SCALE = WORLDS[w - 1].scale.map((i) => (i + WORLD_HOME(w)) % 12); GPROG = worldProg(w); MEL_Q = worldMelody(GPROG); MEL_LEAD = melLead(MEL_Q);
     G.formNo = 0; G.lastForm = null; G.ct0 = t; G.chord = -1; G.melNext = null; G.arpNext = null; G.melRoles = null; if ($('gChord')) $('gChord').textContent = GPROG[0].name;
-    G.worldT0 = t; G.worldIntro = t; gHud();
+    G.worldT0 = t; G.worldIntro = t; gHud(); if (window.SFS) SFS.onWorld(w);
   }
   function campDirector(t) {   // the next level's formation once the last one has come in; level 10 also brings the black hole boss
     if (G.lvlNext > 10) return;
@@ -930,8 +954,10 @@
     for (const s of G.stacks) if (s.y + s.R > 0) burst(s.x, s.y, s.col || '#BFF3FF', t, 10);
     G.stacks = []; T.balls = []; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.band = null; G.bossOn = false; G.bossWon = false;
     burnSound(t, null); bhDrone(t, false); dronesStopAll(); lzPadOff(t);
-    if (G.lives <= 0) setWorld(G.world, t); else G.lvlNext = G.lvlNow;
+    const out = G.lives <= 0, reached = G.lvlNow, sc = Math.round(G.score);
+    if (out) setWorld(G.world, t); else G.lvlNext = G.lvlNow;
     G.lvlBreak = t + DEATH_BREAK; G.worldDone = false; gHud();
+    if (out && window.SFS) { sfPause(true); SFS.outOfLives({ world: G.world, reached, score: sc, best: Math.max(G.best || 0, sc) }); }
   }
   function campWin(t) {   // all 100 levels: the win screen (with the option to keep playing endless)
     G.camp = false; G.won = true; G.band = null; gOver(t, 'win');
@@ -989,7 +1015,9 @@
       if (tw > W * .9) { fs *= W * .9 / tw; g.font = `900 ${fs}px system-ui, -apple-system, Segoe UI, sans-serif`; }
       const sc = 1 + .06 * (1 - ease(e / .5)); g.save(); g.translate(W / 2, H * .42); g.scale(sc, sc); g.textAlign = 'center'; g.textBaseline = 'middle';
       g.shadowColor = `hsla(${hue},100%,60%,${ta})`; g.shadowBlur = 30; g.fillStyle = `hsla(${hue},100%,${e < .15 ? 95 : 72}%,${.9 * ta})`; g.fillText(txt, 0, 0);
-      g.shadowBlur = 0; g.lineWidth = 1.5; g.strokeStyle = `rgba(255,255,255,${.6 * ta})`; g.strokeText(txt, 0, 0); g.restore(); }
+      g.shadowBlur = 0; g.lineWidth = 1.5; g.strokeStyle = `rgba(255,255,255,${.6 * ta})`; g.strokeText(txt, 0, 0);
+      if (L.n === 10 && window.SFS && SFS.opt('boss')) { g.font = `700 ${Math.round(fs * .22)}px system-ui, sans-serif`; g.fillStyle = `rgba(172,79,251,${.75 * ta})`; g.fillText('B L A C K   H O L E', 0, fs * .62); }   // suggested boss warning (no pop-up)
+      g.restore(); }
     const pa = clamp(e / .25, 0, 1) * (1 - clamp((e - 1.2) / .4, 0, 1)), gap = Math.min(26, W / 14), px0 = W / 2 - gap * 4.5, py = 74;   // the pips
     for (let i = 1; i <= 10; i++) {
       const x = px0 + (i - 1) * gap, done = i < L.n, now_ = i === L.n;
@@ -1060,6 +1088,7 @@
     if (done === 'win') { $('goBody').textContent = `All 100 levels in ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}. Score ${sc}.`; }
     else $('goBody').textContent = `Score ${sc}. You cleared ${G.cleared} stack${G.cleared === 1 ? '' : 's'}${G.sweetsCleared ? ` and ${G.sweetsCleared} sweet spot${G.sweetsCleared === 1 ? '' : 's'}` : ''} in ${secs}s.`;
     $('goSmall').textContent = best ? 'New best!' : `Best: ${G.best}`; $('gameover').hidden = false;
+    if (window.SFS && done === 'win') { $('gameover').hidden = true; SFS.win({ score: sc, best: G.best, secs }); }
     const c = cannon(); burst(c.x, c.y, '#F525C4', t, 30);
   }
   function gHud() {
