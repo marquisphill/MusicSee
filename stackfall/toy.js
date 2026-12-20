@@ -305,7 +305,7 @@
     b.inside = s; b.note = k; b.tin = t; s.held[k] = { exp: t + s.hold, ball: b }; s.flash = t; burst(b.x, b.y, s.col, t, 6); return true;
   }
   function leave(b) { const s = b.inside; if (s && s.held[b.note] && s.held[b.note].ball === b) s.held[b.note] = null; b.inside = null; b.note = -1; }
-  function burst(x, y, c, t, n) { for (let j = 0; j < n; j++) { const a = Math.random() * 7; T.sparks.push({ x, y, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, t0: t, c }); } }
+  function burst(x, y, c, t, n) { if (G.on) n = Math.min(n, 8); for (let j = 0; j < n; j++) { const a = Math.random() * 7; T.sparks.push({ x, y, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, t0: t, c }); } }
   // move a ball one step against one stack's walls; returns true if it went through the door
   function collide(b, s, x0, y0, t) {
     const r = stackRect(s), side = doorSide(s), [d0, d1] = doorSpan(s, r), open = !full(s) || b.inside === s, R = BALL_R;
@@ -1059,6 +1059,19 @@
   }
   // Dot's Violet Signal world accents (tokens.json) and title face
   const VS_ACC = ['#BFF3FF', '#AC4FFB', '#7CFFCB', '#FD80C3', '#3D9BFF', '#FDC626', '#B4A5FF', '#BFF3FF', '#FEAC83', '#AC4FFB'], VS_TITLE = '"Space Grotesk", system-ui, sans-serif';
+  // Dot P3: per-world background tint + faint edge motif (motif-01..10.svg, 64x64 stretched to the screen edges, 1 px at .09), cached once per world/size
+  const VS_BG = ['#100122', '#140622', '#110B23', '#160623', '#0A1027', '#1C0C19', '#0F0926', '#0C1025', '#110724', '#0B0118'];
+  const VS_MOTIF = ['M8 52H56', 'M3 20L20 3M44 61L61 44', 'M6 8l10 15l-10 15M55 24l-10 15l10 15', 'M6 8l8 6l-8 6M58 38l-8 6l8 6', 'M4 9h56M4 14h56M4 53h56',
+    'M5 5h3m4 0h3m4 0h3m20 54h3m4 0h3m4 0h3', 'M2 30A28 28 0 0 1 30 2M34 62A28 28 0 0 0 62 34', 'M5 3v20M12 3v13M3 5h20M3 12h13M59 61V41M52 61V48M61 59H41M61 52H48',
+    'M2 4Q10 16 22 6M42 58q12-10 20 2M47 61q5-5 12 0', 'M0 24Q8 8 24 0M40 64Q56 56 64 40'];
+  let motifCv = null, motifKey = '';
+  function drawMotif() {
+    if (!G.camp) return; const w = G.world || 1, key = w + ':' + W + 'x' + H + ':' + DPR;
+    if (key !== motifKey) { motifKey = key; motifCv = document.createElement('canvas'); motifCv.width = Math.round(W * DPR); motifCv.height = Math.round(H * DPR);
+      const q = motifCv.getContext('2d'), path = new Path2D(VS_MOTIF[w - 1]); q.setTransform(DPR * W / 64, 0, 0, DPR * H / 64, 0, 0);
+      q.strokeStyle = VS_ACC[w - 1]; q.lineWidth = 64 / Math.min(W, H) * 1.25; q.lineCap = 'round'; q.lineJoin = 'round'; q.stroke(path); }
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = .09; g.drawImage(motifCv, 0, 0); g.restore();
+  }
   function drawLvlUp(t) {
     const L = G.lvlUp; if (!L) return; const e = t - L.t0; if (e > LVLUP_SEC) { G.lvlUp = null; return; }
     const hue = (G.world * 36 + 180) % 360, ease = (x) => 1 - Math.pow(1 - clamp(x, 0, 1), 3);
@@ -2434,9 +2447,10 @@
   function rrect(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
   function draw(t) {
     g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'source-over';
-    g.fillStyle = '#100122'; g.fillRect(0, 0, W, H);
+    g.fillStyle = G.on && !B.on ? VS_BG[(G.world || 1) - 1] : '#100122'; g.fillRect(0, 0, W, H);   // Dot P3: per-world background tint
     const vg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, 'rgba(74,14,109,.35)'); vg.addColorStop(1, 'rgba(16,1,34,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
     if (B.on) { bDraw(t); return; }
+    if (G.on) drawMotif();
     if (G.on) { sprawlUnder(() => { if (!G.over) drawZone(t); drawChecker(t); drawBand(t); }); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.barrier ? drawBarrier : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); if (LASER) drawLaserFx(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
     g.globalCompositeOperation = 'lighter';
     for (const b of T.balls) {
@@ -2444,6 +2458,7 @@
         const ma = meltAmt(s), mp = ma > 0 ? meltPt(s, b.x - s.x, b.y - s.y, t, ma) : [b.x, b.y];
         glowDot(mp[0], mp[1], act ? 6.5 : 4.5, act ? '#FFF4EA' : s.col, Math.min(1, left / .6) * (act ? 1 : .85)); }
       else glowDot(b.x, b.y, 4, b.fast ? RAINBOW[Math.floor(t * 8 + b.t0 * 13) % 6] : '#FDE8B9', Math.min(1, (BALL_LIFE - (t - b.t0)) / 1)); }
+    if (G.on && T.sparks.length > 24) T.sparks.splice(0, T.sparks.length - 24);   // Dot P3: at most 24 decorative sparks at once
     for (const p of T.sparks) glowDot(p.x, p.y, 2.5, p.c, 1 - (t - p.t0) / .5);
     g.globalCompositeOperation = 'source-over';
     drawCannon(t);
