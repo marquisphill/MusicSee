@@ -98,7 +98,80 @@
   const samples = {};   // name -> AudioBuffer, for sounds you load yourself
   const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
   function env(gn, when, peak, a, len, rel) { rel *= relMul; gn.gain.setValueAtTime(0, when); gn.gain.linearRampToValueAtTime(peak, when + a); gn.gain.setValueAtTime(peak, when + Math.max(a, len)); gn.gain.linearRampToValueAtTime(0, when + Math.max(a, len) + rel); return when + Math.max(a, len) + rel + .02; }
-  function osc(type, f, when, end, out, detune = 0) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = detune; o.connect(out); o.start(when); o.stop(end); return o; }
+  function osc(type, f, when, end, out, detune = 0) { const o = ctx.createOscillator(); setWave(o, type); o.frequency.value = f; o.detune.value = detune; o.connect(out); o.start(when); o.stop(end); return o; }
+  // ---------- SOUND REPOLISH (Phill, Dec 20): soft, synth, airy; everything melds ----------
+  // Same notes, rhythms and triggers as before; only the tone and the mix changed:
+  //  - soft waves: every saw/square is a rolled-off PeriodicWave (warm, no fizz), so pads, arps and chords sound softer and fuller
+  //  - MIX bus on the way out: clean sub (high-pass 30 Hz), warm low shelf, a mud cut at 300 Hz, a little focus at 2.4 kHz,
+  //    the harsh 4-5 kHz band tamed, an AIR shelf that lifts during runs, a gentle glue compressor, then the old limiter
+  //  - PADS go through a bus that ducks a little under the main arp and clears (so what you do stays in front) and a stereo
+  //    ensemble (wide, airy); reverbs share one bus with a pre-delay and their low end cut (no boom, no mud)
+  //  - ECHO: a soft tempo-synced ping-pong echo for the arps and sparkles
+  //  - SPARKLE: light high chimes on clears that climb and grow as clears chain into a run (diamonds and blasts sparkle most)
+  let WAV = null, padBus = null, wideBus = null, verbBus = null, airShelf = null, echoN = null;
+  function waves() {
+    if (WAV && WAV.ctx === ctx) return WAV;
+    const N = 48, re = new Float32Array(N + 1), sw = new Float32Array(N + 1), sq = new Float32Array(N + 1);
+    for (let n = 1; n <= N; n++) { sw[n] = Math.exp(-n / 11) / n; if (n % 2) sq[n] = Math.exp(-n / 8) / n; }
+    return (WAV = { ctx, saw: ctx.createPeriodicWave(re, sw), sq: ctx.createPeriodicWave(re, sq) });
+  }
+  function setWave(o, type) { if (type === 'sawtooth') o.setPeriodicWave(waves().saw); else if (type === 'square') o.setPeriodicWave(waves().sq); else o.type = type; }
+  const biq = (type, f, q, gain) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; if (q != null) b.Q.value = q; if (gain != null) b.gain.value = gain; return b; };
+  const panner = (v) => { if (!ctx.createStereoPanner) return ctx.createGain(); const p = ctx.createStereoPanner(); p.pan.value = v; return p; };
+  function mixBuild(out) {   // master -> EQ -> glue -> out (the limiter)
+    const chain = [biq('highpass', 30, .7), biq('lowshelf', 110, null, 2.5), biq('peaking', 300, 1, -2.5), biq('peaking', 2400, .8, 1.5), biq('peaking', 4700, 1.2, -2.5), (airShelf = biq('highshelf', 8000, null, 0))];
+    const glue = ctx.createDynamicsCompressor(); glue.threshold.value = -20; glue.knee.value = 12; glue.ratio.value = 2.2; glue.attack.value = .025; glue.release.value = .3;
+    const mk = ctx.createGain(); mk.gain.value = 1.12; chain.push(glue, mk);
+    master.connect(chain[0]); for (let i = 0; i < chain.length - 1; i++) chain[i].connect(chain[i + 1]); chain[chain.length - 1].connect(out);
+    // reverbs: one bus, 18 ms pre-delay, low end cut (keeps the bass clean), top rolled off (soft, airy tails)
+    verbBus = ctx.createGain(); const pd = ctx.createDelay(.1); pd.delayTime.value = .018; const vh = biq('highpass', 240, .6), vs = biq('highshelf', 6000, null, -4);
+    verbBus.connect(pd); pd.connect(vh); vh.connect(vs); vs.connect(master);
+    // wide bus: a two-voice stereo ensemble (slowly moving short delays, panned apart) for pads and melodies
+    wideBus = ctx.createGain(); const dry = ctx.createGain(); dry.gain.value = .8; wideBus.connect(dry); dry.connect(master);
+    for (const [d0, rate, pan] of [[.012, .53, -.75], [.019, .41, .75]]) { const dl = ctx.createDelay(.1), lfo = ctx.createOscillator(), lg = ctx.createGain(), wg = ctx.createGain(), pn = panner(pan);
+      dl.delayTime.value = d0; lfo.frequency.value = rate; lg.gain.value = .0025; lfo.connect(lg); lg.connect(dl.delayTime); lfo.start(); wg.gain.value = .35;
+      wideBus.connect(dl); dl.connect(wg); wg.connect(pn); pn.connect(master); }
+    // pad bus: sustained pads, ducked a little under the player's notes, then widened
+    padBus = ctx.createGain(); padBus.connect(wideBus);
+  }
+  const padOut = () => padBus || master, wideOut = () => wideBus || master, verbOut = () => verbBus || master;
+  function duck(t, depth) {   // the pads step back for a moment so the main arp and clears read clearly in the middle
+    if (!padBus) return; const g0 = padBus.gain; hold(g0, t); g0.setTargetAtTime(1 - depth, t, .008); g0.setTargetAtTime(1, t + .06, .14);
+  }
+  function echo() {   // tempo-synced ping-pong echo (dotted 8th each side), filtered soft
+    if (!echoN || echoN.ctx !== ctx) {
+      const inp = ctx.createGain(), hp = biq('highpass', 500, .5), lp = biq('lowpass', 4200, .4), dL = ctx.createDelay(2), dR = ctx.createDelay(2), fb = ctx.createGain(), pL = panner(-.6), pR = panner(.6), o = ctx.createGain();
+      fb.gain.value = .3; o.gain.value = .8; inp.connect(hp); hp.connect(lp); lp.connect(dL); dL.connect(pL); dL.connect(dR); dR.connect(pR); dR.connect(fb); fb.connect(dL); pL.connect(o); pR.connect(o); o.connect(master);
+      const w = ctx.createGain(); w.gain.value = .3; o.connect(w); w.connect(verbOut());
+      echoN = { ctx, inp, dL, dR, bpm: 0 };
+    }
+    if (echoN.bpm !== T.bpm) { echoN.bpm = T.bpm; const d = 45 / (T.bpm || 120); echoN.dL.delayTime.setTargetAtTime(d, ctx.currentTime, .05); echoN.dR.delayTime.setTargetAtTime(d, ctx.currentTime, .05); }
+    return echoN.inp;
+  }
+  function sendTo(src, dest, amt) { const w = ctx.createGain(); w.gain.value = amt; src.connect(w); w.connect(dest); return w; }
+  // SPARKLE: light highs that sprinkle in as the player chains clears (Level Designer: a run = clears within about 1.5 s of each other;
+  // diamond clears and band blasts are the most satisfying). Each clear in a run plays a few high chord-tone chimes on the 32nd grid,
+  // starting a step higher each time (the run climbs), and the AIR shelf opens up a little; it all settles once the run ends.
+  const RUN_GAP = 1.5;
+  function runSparkle(t, kind) {
+    G.run = t - (G.runAt == null ? -9 : G.runAt) < RUN_GAP ? (G.run || 0) + 1 : 1; G.runAt = t;
+    if (!ctx || T.muted || !G.on) return;
+    const heat = Math.min(1, (G.run - 1) / 8);
+    if (airShelf) { const a = airShelf.gain; hold(a, t); a.setTargetAtTime(3.5 * heat, t, .08); a.setTargetAtTime(0, t + RUN_GAP, 1.2); }
+    if (t - (G.sparkAt || -9) < .08) return;   // a blast clears many at once: one cascade G.sparkAt = t;
+    const ch = GPROG[Math.max(0, G.chord)] || GPROG[0], b = 84 + ch.root - (ch.root > 6 ? 12 : 0);
+    const tones = [0, ch.iv[1], ch.iv[2], ch.iv[3], 12, 12 + ch.iv[1], 12 + ch.iv[2], 12 + ch.iv[3], 24].map((iv) => b + iv);
+    const n = Math.min(7, (G.run < 2 ? 1 : 2 + Math.floor(G.run / 2)) + (kind === 'diamond' ? 2 : 0) + (kind === 'blast' ? 4 : 0));
+    const step = 15 / (T.bpm || 120) / 2, lvl = .016 + .014 * heat + (kind ? .006 : 0), first = Math.min(4, Math.floor((G.run - 1) / 2));
+    for (let i = 0; i < n; i++) chime(tones[Math.min(tones.length - 1, first + i)], t + .01 + i * step, lvl * (1 - i * .06));
+  }
+  function chime(m, at, lvl) {   // a soft glassy bell: sine + a light, fast-fading FM shimmer, panned, into the echo and the reverb
+    const f = hz(m), out = ctx.createGain(), pn = panner((Math.random() * 2 - 1) * .6), car = ctx.createOscillator(), mod = ctx.createOscillator(), mg = ctx.createGain();
+    car.frequency.value = f; mod.frequency.value = f * 3.5; mg.gain.setValueAtTime(f * .6, at); mg.gain.exponentialRampToValueAtTime(f * .01, at + .25); mod.connect(mg); mg.connect(car.frequency);
+    out.gain.setValueAtTime(0, at); out.gain.linearRampToValueAtTime(lvl, at + .003); out.gain.exponentialRampToValueAtTime(.0003, at + .9);
+    car.connect(out); out.connect(pn); pn.connect(master); sendTo(pn, echo(), .35); sendTo(pn, verbOut(), .5);
+    car.start(at); mod.start(at); car.stop(at + 1); mod.stop(at + 1);
+  }
   let relMul = 1, lastVoice = null, voiceDest = null;   // voiceDest: send the next voices somewhere other than master (reverb)   // relMul stretches/shrinks every release (the game's Sustain); lastVoice = the newest voice's gain, for choking
   function voice(sound, m, when, len) {
     const gn = ctx.createGain(); gn.connect(master); if (voiceDest) gn.connect(voiceDest); const f = hz(m); lastVoice = { gn, at: when };
@@ -124,7 +197,7 @@
       const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 6; lp.frequency.setValueAtTime(4200, when); lp.frequency.exponentialRampToValueAtTime(700, when + .18); lp.connect(gn);
       const end = env(gn, when, .2, .004, len, .06); osc('sawtooth', f, when, end, lp); return; }
     if (sound === 'chip') {     // square wave, short and bright
-      const end = env(gn, when, .12, .001, len * .8, .02); osc('square', f, when, end, gn); return; }
+      const end = env(gn, when, .12, .001, len * .8, .02); osc('square', f, when, end, gn).type = 'square'; return; }   // chiptune keeps its raw square
     if (sound === 'bass') {     // an octave down: sine + triangle
       const end = env(gn, when, .5, .004, len, .08); osc('sine', f / 2, when, end, gn); const t2 = ctx.createGain(); t2.gain.value = .35; t2.connect(gn); osc('triangle', f / 2, when, end, t2); return; }
     return voice('pluck', m, when, len);
@@ -136,14 +209,14 @@
     if (softVerbIn && softVerbIn.context === ctx) return softVerbIn;
     const len = Math.floor(ctx.sampleRate * 2.6), buf = ctx.createBuffer(2, len, ctx.sampleRate);
     for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * .3; d[i] = lp * Math.pow(1 - i / len, 2.4) * 1.7; } }
-    const cv = ctx.createConvolver(); cv.buffer = buf; softVerbIn = ctx.createGain(); softVerbIn.connect(cv); cv.connect(master); return softVerbIn;
+    const cv = ctx.createConvolver(); cv.buffer = buf; softVerbIn = ctx.createGain(); softVerbIn.connect(cv); cv.connect(verbOut()); return softVerbIn;
   }
   function noiseBuf() {
     if (softNoise && softNoise.sampleRate === ctx.sampleRate) return softNoise;
     const n = ctx.sampleRate, b = ctx.createBuffer(1, n, n), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; return (softNoise = b);
   }
   function softSynth(sound, gn, f, when, len) {
-    const send = (amt) => { const w = ctx.createGain(); w.gain.value = amt; gn.connect(w); w.connect(softVerb()); };
+    const send = (amt) => { const w = ctx.createGain(); w.gain.value = amt; gn.connect(w); w.connect(softVerb()); sendTo(gn, echo(), .12); };   // Dec 20: + a soft dotted-8th echo
     if (sound === 'milk') {     // milky: round sine + two softly detuned triangles (slow chorus), warm low-pass, no click
       const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.min(2400, f * 5); lp.Q.value = .3; lp.connect(gn);
       const end = env(gn, when, .3, .018, len, .5), tri = ctx.createGain(); tri.gain.value = .35; tri.connect(lp);
@@ -436,7 +509,7 @@
   $('startBtn').onclick = async () => {
     ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9;
     // a gentle limiter on the way out: a clear's chord flourish could peak past full scale and crackle (clipping heard as a harsh stab)
-    const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -8; lim.knee.value = 6; lim.ratio.value = 10; lim.attack.value = .003; lim.release.value = .2; master.connect(lim); lim.connect(ctx.destination);
+    const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -8; lim.knee.value = 6; lim.ratio.value = 10; lim.attack.value = .003; lim.release.value = .2; lim.connect(ctx.destination); mixBuild(lim);   // Dec 20: the mix bus (EQ, air, glue) now sits before the limiter
     try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1500))]); } catch (e) {}
     await Promise.race([Promise.all([loadPluck(), loadSamples()]), new Promise((r) => setTimeout(r, 4000))]);
     realign(); $('title').hidden = true;
@@ -891,7 +964,7 @@
   }
   function bandBlast(t, top) {
     if (!T.muted && ctx) blastSound(t);
-    for (const s of [...G.stacks]) { if (!clearable(s) || s.y + s.R * .4 < top) continue; for (let q = 0; q < 3; q++) burst(s.x, s.y, `hsl(${Math.random() * 360},95%,62%)`, t, 14); gClear(s, t); }
+    for (const s of [...G.stacks]) { if (!clearable(s) || s.y + s.R * .4 < top) continue; for (let q = 0; q < 3; q++) burst(s.x, s.y, `hsl(${Math.random() * 360},95%,62%)`, t, 14); G.clrKind = 'blast'; gClear(s, t); G.clrKind = null; }
     G.band.gone = t; G.band.blastAt = t; G.bandNext = t + BAND_GAP; G.sightCache = null;
   }
   // LEVEL UP (test, Phill Dec 11): a light wave sweeps up from the cannon, a row of 10 level pips shows under the top bar with the new one popping, and the HUD counter pulses. No text.
@@ -1020,19 +1093,20 @@
     s.fx.push({ at: t, i: n.i, o: n.o, len: .12, soft: true });
     if (T.muted || !ctx) return; const when = t + .005, m = n.m - gBend(s), pk = SOFT_GAIN * (.45 + .55 * Math.pow(.6, Math.max(0, k - 1)));
     const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); lp.type = 'lowpass'; lp.frequency.value = 2600; lp.Q.value = .5;   // Dec 11 (Phill): a little more high end
-    lp.connect(out); out.connect(master); wet.gain.value = .45; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
+    lp.connect(out); out.connect(master); wet.gain.value = .45; out.connect(wet); wet.connect(bhVerb());
     out.gain.setValueAtTime(0, when); out.gain.linearRampToValueAtTime(pk, when + SOFT_ATK); out.gain.setValueAtTime(pk, when + SOFT_ATK + SOFT_HOLD); out.gain.exponentialRampToValueAtTime(.0001, when + SOFT_ATK + SOFT_HOLD + SOFT_REL);
     const end = when + SOFT_ATK + SOFT_HOLD + SOFT_REL + .05;
-    for (const [type, det, g0] of [['sine', -6, .6], ['triangle', 6, .45], ['sawtooth', 3, .05]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; o.connect(og); og.connect(lp); o.start(when); o.stop(end); }
+    for (const [type, det, g0] of [['sine', -6, .6], ['triangle', 6, .45], ['sawtooth', 3, .05]]) { const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; o.connect(og); og.connect(lp); o.start(when); o.stop(end); }
   }
   let bankVerbIn = null;
   function bankVerb() {   // the player's own sound, sent into a 2.2 s reverb
     if (bankVerbIn && bankVerbIn.context === ctx) return bankVerbIn;
     const len = Math.floor(ctx.sampleRate * 2.2), buf = ctx.createBuffer(2, len, ctx.sampleRate);
     for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * .4; d[i] = lp * Math.pow(1 - i / len, 2.5) * 1.5; } }
-    const cv = ctx.createConvolver(); cv.buffer = buf; bankVerbIn = ctx.createGain(); bankVerbIn.gain.value = .6; bankVerbIn.connect(cv); cv.connect(master); return bankVerbIn;
+    const cv = ctx.createConvolver(); cv.buffer = buf; bankVerbIn = ctx.createGain(); bankVerbIn.gain.value = .6; bankVerbIn.connect(cv); cv.connect(verbOut()); return bankVerbIn;
   }
   function gPlay(s, m, when) {
+    duck(when, .22);   // Dec 20: pads lean back under the main arp
     relMul = susRel(); voice(s.sound, m, when, susLen()); relMul = 1;
     const prev = s.lastV; s.lastV = lastVoice;
     if (prev) { const gn = prev.gn.gain, cut = Math.max(when, prev.at + susHold());   // choke the shape's previous note once its sustain is used up
@@ -1047,18 +1121,18 @@
     // Phill (9:26 PM): in key and inside the progression, so the melody now walks the current chord's own tones (no tensions)
     const root = 72 + ch.root - (ch.root > 6 ? 12 : 0), ct = [ch.iv[1], ch.iv[2], 12, ch.iv[3]], m = root + (step[0] === 't' ? ct[+step[1] + 1] : ch.iv[+step[1] * 2]);
     if (LASER) return bhStreamNote(m, t, 30 / T.bpm);   // Phill (Dec 7): light streams in, so the melody plays 8th notes with noise and reverb
-    const out = ctx.createGain(), wet = ctx.createGain(); out.connect(master); out.connect(wet); wet.gain.value = .55; wet.connect(bhVerb()); bhVerb().connect(master);
+    const out = ctx.createGain(), wet = ctx.createGain(); out.connect(master); out.connect(wet); wet.gain.value = .55; wet.connect(bhVerb());
     out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.16, t + .006); out.gain.exponentialRampToValueAtTime(.0005, t + 1.4);
-    for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .35], [3.01, 'sine', .12]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(t); o.stop(t + 1.5); }
+    for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .35], [3.01, 'sine', .12]]) { const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(t); o.stop(t + 1.5); }
   }
   // BLACK HOLE STREAM (Phill, Dec 7, laser game): each melody note SUSTAINS (slow swell, held until about the next note), with a
   // breath of white noise tuned around the note and a lot of reverb. Under it, one sustained ROOT note (the current chord's root)
   // whose vibrato gets faster as the hole fills up (bhDrone).
   function bhStreamNote(m, t, len0) {
     const len = len0 || (G.bhPer || HOLE_FEED) * 1.15, out = ctx.createGain(), wet = ctx.createGain();
-    out.connect(master); out.connect(wet); wet.gain.value = 1.1; wet.connect(bhVerb()); bhVerb().connect(master);
+    out.connect(master); out.connect(wet); wet.gain.value = 1.1; wet.connect(bhVerb());
     out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.07, t + Math.min(.18, len * .3)); out.gain.setTargetAtTime(.05, t + len * .35, .2); out.gain.setTargetAtTime(0, t + len, .08);
-    for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .3], [3.01, 'sine', .08]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(t); o.stop(t + len + 1.2); }
+    for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .3], [3.01, 'sine', .08]]) { const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(t); o.stop(t + len + 1.2); }
     const nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     const nz = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), ng = ctx.createGain(); nz.buffer = nb; nz.loop = true; bp.type = 'bandpass'; bp.frequency.value = Math.min(9000, hz(m) * 4); bp.Q.value = 1.6; ng.gain.value = .55;
     nz.connect(bp); bp.connect(ng); ng.connect(out); nz.start(t); nz.stop(t + len + 1.2);
@@ -1077,9 +1151,9 @@
     const hh = G.bhDroneHole, ct = ctx.currentTime, ch = GPROG[Math.max(0, G.chord)] || GPROG[0], m = 48 + ch.root - (ch.root > 6 ? 12 : 0);
     if (!bhD) {
       const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); out.gain.value = 0; lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = .8;
-      lp.connect(out); out.connect(master); out.connect(wet); wet.gain.value = .6; wet.connect(bhVerb()); bhVerb().connect(master);
+      lp.connect(out); out.connect(padOut()); out.connect(wet); wet.gain.value = .6; wet.connect(bhVerb());
       const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 1.5; lg.gain.value = 0; lfo.connect(lg); lfo.start();
-      const oscs = [['sawtooth', -6, .3], ['sawtooth', 6, .3], ['sine', 0, .8]].map(([type, det, g0]) => { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; lg.connect(o.frequency); o.connect(og); og.connect(lp); o.start(); return o; });
+      const oscs = [['sawtooth', -6, .3], ['sawtooth', 6, .3], ['sine', 0, .8]].map(([type, det, g0]) => { const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; lg.connect(o.frequency); o.connect(og); og.connect(lp); o.start(); return o; });
       bhD = { out, oscs, lfo, lg, m, stop: [...oscs, lfo] }; out.gain.setTargetAtTime(.06, ct, .3);
     }
     if (bhD.m !== m) { bhD.m = m; for (const o of bhD.oscs) o.frequency.setTargetAtTime(hz(m), ct, .08); }
@@ -1104,12 +1178,12 @@
     for (let q = 0; q < k; q++) notes.push(notes.shift() + 12);
     const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain();
     lp.type = 'lowpass'; lp.Q.value = 1.2; lp.frequency.setValueAtTime(700, w); lp.frequency.linearRampToValueAtTime(1500 + k * 300, w + .09); lp.frequency.exponentialRampToValueAtTime(600, w + .8);
-    lp.connect(out); out.connect(master); out.connect(wet); wet.gain.value = .5; wet.connect(bhVerb()); bhVerb().connect(master);
+    lp.connect(out); out.connect(wideOut()); out.connect(wet); wet.gain.value = .5; wet.connect(bhVerb());
     out.gain.value = .055;
     notes.forEach((m, i) => { const s0 = w + i * .018, ng = ctx.createGain(); ng.connect(lp);   // the strum
       ng.gain.setValueAtTime(0, s0); ng.gain.linearRampToValueAtTime(1, s0 + .07); ng.gain.exponentialRampToValueAtTime(.001, s0 + .85);   // soft attack, then fades
       for (const [type, det, g0] of [['sawtooth', -7, .35], ['sawtooth', 7, .35], ['triangle', 0, .6]]) {
-        const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; o.connect(og); og.connect(ng); o.start(s0); o.stop(s0 + .9); } });
+        const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; o.connect(og); og.connect(ng); o.start(s0); o.stop(s0 + .9); } });
   }
   function drawRings(s, t) {   // colourful neon rings, each a turning band of hues; a crossing flashes it bright and thick
     if (!s.rings) return; g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
@@ -1124,16 +1198,16 @@
     const ch = GPROG[0], root = 72 + ch.root;
     [[root + ch.iv[1], 0], [root, .16], [root + 12, .32]].forEach(   // Phill (Dec 8): the home chord's own 3rd (minor in level 2), so it's in key
     ([m, d]) => {
-      const out = ctx.createGain(), wet = ctx.createGain(); out.connect(master); out.connect(wet); wet.gain.value = .6; wet.connect(bhVerb()); bhVerb().connect(master);
+      const out = ctx.createGain(), wet = ctx.createGain(); out.connect(master); out.connect(wet); wet.gain.value = .6; wet.connect(bhVerb());
       const w = t + d; out.gain.setValueAtTime(0, w); out.gain.linearRampToValueAtTime(.17, w + .006); out.gain.exponentialRampToValueAtTime(.0005, w + 2.2);
-      for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .35], [3.01, 'sine', .12]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(w); o.stop(w + 2.3); } });
+      for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .35], [3.01, 'sine', .12]]) { const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(w); o.stop(w + 2.3); } });
   }
   let bhVerbNode = null;
   function bhVerb() {   // a longer, softer reverb than the beams': 3.4 s tail
     if (bhVerbNode && bhVerbNode.context === ctx) return bhVerbNode;
     const len = Math.floor(ctx.sampleRate * 3.4), buf = ctx.createBuffer(2, len, ctx.sampleRate);
     for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * .35; d[i] = lp * Math.pow(1 - i / len, 2.2) * 1.6; } }
-    bhVerbNode = ctx.createConvolver(); bhVerbNode.buffer = buf; return bhVerbNode;
+    bhVerbNode = ctx.createConvolver(); bhVerbNode.buffer = buf; bhVerbNode.connect(verbOut()); return bhVerbNode;
   }
   function gEnter(s, b, t) {
     if (s.bh && !LASER) bhMelody(t);   // laser game: the hole's melody runs in 8th notes while light streams in (bhStream8)
@@ -1198,20 +1272,20 @@
   function melVerb() { if (melVerbNode && melVerbNode.context === ctx) return melVerbNode;
     const len = Math.floor(ctx.sampleRate * 2.2), buf = ctx.createBuffer(2, len, ctx.sampleRate);
     for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6) * .9; }
-    melVerbNode = ctx.createConvolver(); melVerbNode.buffer = buf; melVerbNode.connect(master); return melVerbNode; }
+    melVerbNode = ctx.createConvolver(); melVerbNode.buffer = buf; melVerbNode.connect(verbOut()); return melVerbNode; }
   function melNote(kind, m, at, len) {   // lead: bright detuned saws + vibrato; harmony: softer saw/triangle; arp: short plucky square
     if (!ctx || T.muted) return;
     const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), f = hz(m), end = at + len;
     const lvl = kind === 'lead' ? .075 : kind === 'harm' ? .05 : .035, rel = kind === 'arp' ? .012 : .14;
-    lp.type = 'lowpass'; lp.Q.value = kind === 'arp' ? 4 : 1.5;
-    lp.frequency.setValueAtTime(kind === 'arp' ? 3200 : 1400, at); lp.frequency.linearRampToValueAtTime(kind === 'lead' ? 3400 : kind === 'harm' ? 2000 : 900, at + Math.min(.12, len));
+    lp.type = 'lowpass'; lp.Q.value = kind === 'arp' ? 2 : .9;   // Dec 20: less resonant, softer
+    lp.frequency.setValueAtTime(kind === 'arp' ? 3200 : 1400, at); lp.frequency.linearRampToValueAtTime(kind === 'lead' ? 2700 : kind === 'harm' ? 1800 : 900, at + Math.min(.12, len));
     out.gain.setValueAtTime(0, at); out.gain.linearRampToValueAtTime(lvl, at + (kind === 'arp' ? .004 : .02)); if (kind !== 'arp') out.gain.setTargetAtTime(lvl * .7, at + .03, .2);
     out.gain.setTargetAtTime(0, end, rel / 3);
     const oscs = kind === 'lead' ? [['sawtooth', -7], ['sawtooth', 7], ['triangle', 0]] : kind === 'harm' ? [['sawtooth', -4], ['triangle', 4]] : [['square', 0]];
     const vib = ctx.createOscillator(), vg = ctx.createGain(); vib.frequency.value = 5.2; vg.gain.setValueAtTime(0, at); vg.gain.linearRampToValueAtTime(kind === 'arp' ? 0 : f * .006, at + Math.min(.35, len)); vib.connect(vg);
-    for (const [type, det] of oscs) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = det; vg.connect(o.frequency); o.connect(lp); o.start(at); o.stop(end + rel * 2); }
+    for (const [type, det] of oscs) { const o = ctx.createOscillator(); setWave(o, type); o.frequency.value = f; o.detune.value = det; vg.connect(o.frequency); o.connect(lp); o.start(at); o.stop(end + rel * 2); }
     vib.start(at); vib.stop(end + rel * 2);
-    lp.connect(out); out.connect(master); out.connect(wet); wet.gain.value = kind === 'arp' ? .25 : .4; wet.connect(melVerb());
+    lp.connect(out); out.connect(kind === 'arp' ? master : wideOut()); out.connect(wet); wet.gain.value = kind === 'arp' ? .25 : .4; wet.connect(melVerb()); if (kind === 'arp') sendTo(out, echo(), .18);
   }
   function diamondMelody(t, sp) {
     const lit = new Set(sp.fan.map((f) => f.hit).filter((o) => clearable(o) && G.stacks.includes(o))), R = G.melRoles || (G.melRoles = { lead: null, harm: null, arp: null });
@@ -1259,7 +1333,7 @@
       const len = ctx.sampleRate, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       const nz = ctx.createBufferSource(); nz.buffer = buf; nz.loop = true; const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 3800; bp.Q.value = .9;
       const hs = ctx.createBiquadFilter(); hs.type = 'highpass'; hs.frequency.value = 1500; const crack = ctx.createGain(); crack.gain.value = 0;
-      nz.connect(bp); bp.connect(hs); hs.connect(crack); crack.connect(out); nz.start();
+      const soft = biq('lowpass', 6500, .5); nz.connect(bp); bp.connect(hs); hs.connect(soft); soft.connect(crack); crack.connect(out); nz.start();   // Dec 20: harsh top rolled off
       burnS = { out, oscs, sub, crack, root, stop: [...oscs, sub, nz] };
       out.gain.setTargetAtTime(1, ct, .04);
     }
@@ -1311,6 +1385,7 @@
     recPush(['c', r3(t), G.world || 0, s.lvl || 0]);
     G.cleared++; G.score += 5; G.clearLog.push(Math.max(0, G.chord)); G.zone = Math.max(ZONE_MIN, G.zone - ZONE_CLEAR);
     // flourish: the whole chord, quickly, upward
+    runSparkle(t, G.clrKind); duck(t, .3);   // Dec 20: light highs that grow through a run of clears
     if (!T.muted && t - (G.flourishAt || -9) > .25) { G.flourishAt = t; relMul = susRel(); s.notes.forEach((m, i) => voice(s.sound, m + 12 - gBend(s), t + .02 + i * .05, susLen())); relMul = 1; }   // one flourish at a time (several clearing together made a loud stab)
     burst(s.x, s.y, s.col, t, 40); for (const b of T.balls) if (b.inside === s) { b.inside = null; b.note = -1; b.t0 = t - BALL_LIFE + .4; }
     G.stacks = G.stacks.filter((x) => x !== s); s.cleared = true;
@@ -1446,8 +1521,8 @@
     notes.forEach((m, i) => { const at = hit + i * .028, out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), lvl = .045 * (1 - i / notes.length * .5);
       lp.type = 'lowpass'; lp.frequency.setValueAtTime(5200, at); lp.frequency.exponentialRampToValueAtTime(900, at + 2.4);
       out.gain.setValueAtTime(0, at); out.gain.linearRampToValueAtTime(lvl, at + .01); out.gain.exponentialRampToValueAtTime(.0005, at + 2.8);
-      for (const [type, det] of [['sawtooth', -9], ['sawtooth', 9], ['triangle', 0]]) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = hz(m); o.detune.value = det; o.connect(lp); o.start(at); o.stop(at + 3); }
-      lp.connect(out); out.connect(master); out.connect(wet); wet.gain.value = .7; wet.connect(melVerb()); });
+      for (const [type, det] of [['sawtooth', -9], ['sawtooth', 9], ['triangle', 0]]) { const o = ctx.createOscillator(); setWave(o, type); o.frequency.value = hz(m); o.detune.value = det; o.connect(lp); o.start(at); o.stop(at + 3); }
+      lp.connect(out); out.connect(wideOut()); out.connect(wet); wet.gain.value = .7; wet.connect(melVerb()); });
     { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(hz(root), hit); o.frequency.exponentialRampToValueAtTime(hz(root - 12), hit + .9);
       og.gain.setValueAtTime(0, hit); og.gain.linearRampToValueAtTime(.3, hit + .01); og.gain.exponentialRampToValueAtTime(.0005, hit + 1.4); o.connect(og); og.connect(master); o.start(hit); o.stop(hit + 1.5); }
   }
@@ -1497,7 +1572,7 @@
     const sp = G.on && !G.over ? sightPath() : null, lit = new Set(sp ? sp.fan.map((f) => f.hit).filter((o) => o && !o.solid && !o.bh) : []);
     const blueLit = new Set(sp ? sp.fan.filter((f) => f.blue).map((f) => f.hit) : []);   // Phill (Dec 8): blue diamond light clears shapes faster
     for (const s of [...G.stacks]) { if (s.solid || s.bh) continue;
-      s.litOn = lit.has(s); if (s.litOn) { s.lit = (s.lit || 0) + dt * (blueLit.has(s) ? BLUE_CLEAR_X : 1); if (s.lit >= PRISM_SEC) { s.lit = 0; gClear(s, t); } } else s.lit = Math.max(0, (s.lit || 0) - dt * 3); }
+      s.litOn = lit.has(s); if (s.litOn) { s.lit = (s.lit || 0) + dt * (blueLit.has(s) ? BLUE_CLEAR_X : 1); if (s.lit >= PRISM_SEC) { s.lit = 0; G.clrKind = 'diamond'; gClear(s, t); G.clrKind = null; } } else s.lit = Math.max(0, (s.lit || 0) - dt * 3); }
     // diamond timers: count down only while activated; at zero the diamond shatters
     const act = []; if (sp && sp.prism && sp.fan.length) act.push(sp.prism.o); if (sp && sp.blue) act.push(sp.blue);
     for (const o of act) { if (o.life == null) continue; o.life -= dt; if (o.life <= 0) { burst(o.x, o.y, o.blue ? '#3D9BFF' : '#BFF3FF', t, 22); G.stacks = G.stacks.filter((x) => x !== o); o.cleared = true; G.sightCache = null; } }
@@ -1518,12 +1593,13 @@
     if (!on) { if (prPad) { const p = prPad; prPad = null; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, .35); for (const o of p.oscs) o.stop(t + 3); } return; }
     const notes = prismNotes();
     if (!prPad) {
-      const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); lp.type = 'lowpass'; lp.frequency.value = 1900; lp.Q.value = .5; lp.connect(out); out.connect(master);   // Phill: it was a harsh loud stab (24 saws summed); now much quieter and softer
-      wet.gain.value = .75; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
+      const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); lp.type = 'lowpass'; lp.frequency.value = 1900; lp.Q.value = .5; lp.connect(out); out.connect(padOut());   // Phill: it was a harsh loud stab (24 saws summed); now much quieter and softer
+      wet.gain.value = .75; out.connect(wet); wet.connect(bhVerb());
       out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(PR_GAIN, t, .4);
-      const oscs = notes.flatMap((m) => [-14, -5, 5, 14].map((dt) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); return o; }));
-      prPad = { out, oscs, key: notes.join() }; return; }
-    if (prPad.key !== notes.join()) { prPad.key = notes.join(); notes.forEach((m, i) => { for (let k = 0; k < 4; k++) prPad.oscs[i * 4 + k].frequency.setTargetAtTime(hz(m), t, .25); }); }   // slide into the new chord
+      const oscs = notes.flatMap((m) => [-14, -5, 5, 14].map((dt) => { const o = ctx.createOscillator(); setWave(o, 'sawtooth'); o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); return o; }));
+      const sub = ctx.createOscillator(), sg = ctx.createGain(); sub.frequency.value = hz(notes[0] - 12); sg.gain.value = 1.6; sub.connect(sg); sg.connect(lp); sub.start(t); oscs.push(sub);   // Dec 20: a warm sub under the chord
+      prPad = { out, oscs, sub, key: notes.join() }; return; }
+    if (prPad.key !== notes.join()) { prPad.key = notes.join(); notes.forEach((m, i) => { for (let k = 0; k < 4; k++) prPad.oscs[i * 4 + k].frequency.setTargetAtTime(hz(m), t, .25); }); prPad.sub.frequency.setTargetAtTime(hz(notes[0] - 12), t, .25); }   // slide into the new chord
   }
   // the blue diamond's chord: extended voicings that fit the progression, additive harmonics (saw + sine partials) for a more
   // pronounced, singing tone, a brighter filter with a slow shimmer, lots of reverb. Glides when the chord changes.
@@ -1542,12 +1618,13 @@
       const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain(), vib = ctx.createOscillator(), vg = ctx.createGain();
       lp.type = 'lowpass'; lp.frequency.value = 4200; lp.Q.value = .4; lfo.frequency.value = .25; lg.gain.value = 900; lfo.connect(lg); lg.connect(lp.frequency); lfo.start(t);
       vib.frequency.value = 5.2; vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(20, t + .8); vib.connect(vg); vib.start(t);   // vibrato eases in, +-12 cents
-      lp.connect(out); out.connect(master); wet.gain.value = 1.4; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
+      lp.connect(out); out.connect(padOut()); wet.gain.value = 1.4; out.connect(wet); wet.connect(bhVerb());
       out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(BLUE_GAIN, t, .35);   // swells in
       // Phill: tremolo you can hear: the level pulses at the vibrato's rate (about 35% deep)
       const trem = ctx.createGain(), tg = ctx.createGain(); trem.gain.value = .75; tg.gain.value = .25; vib.connect(tg); tg.connect(trem.gain); lp.disconnect(); lp.connect(trem); trem.connect(out);
       const oscs = []; notes.forEach((m, i) => { for (const [mul, type, det, g0] of [[1, 'sawtooth', -10, .45], [1, 'sawtooth', 10, .45], [1, 'triangle', 0, .6], [2, 'sine', 4, .25]]) {
-        const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.detune.value = det; vg.connect(o.detune); o.frequency.value = hz(m) * mul; og.gain.value = g0 / (1 + i * .15); o.connect(og); og.connect(lp); o.start(t); oscs.push({ o, i, mul }); } });
+        const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.detune.value = det; vg.connect(o.detune); o.frequency.value = hz(m) * mul; og.gain.value = g0 / (1 + i * .15); o.connect(og); og.connect(lp); o.start(t); oscs.push({ o, i, mul }); } });
+      { const sub = ctx.createOscillator(), sg = ctx.createGain(); sub.frequency.value = hz(notes[0] - 12); sg.gain.value = .9; sub.connect(sg); sg.connect(lp); sub.start(t); oscs.push({ o: sub, i: 0, mul: .5 }); }   // Dec 20: a warm sub
       lfo.vib = vib;
       bluePad = { out, oscs, lfo, key: notes.join() }; return; }
     if (bluePad.key !== notes.join()) { bluePad.key = notes.join(); for (const p of bluePad.oscs) p.o.frequency.setTargetAtTime(hz(notes[p.i]) * p.mul, t, .25); }
@@ -1566,9 +1643,9 @@
     const ch = GPROG[Math.max(0, G.chord)], r = 48 + ch.root - (ch.root > 6 ? 12 : 0), notes = [r, r + 12, r + 12 + ch.iv[1], r + 12 + ch.iv[2], r + 24 + ch.iv[3]];
     if (pullPad && pullPad.off) { for (const o of pullPad.oscs) o.o.stop(t + .1); pullPad = null; }
     if (!pullPad) { const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), vib = ctx.createOscillator(), vg = ctx.createGain();
-      lp.type = 'lowpass'; lp.frequency.value = 500; lp.Q.value = .3; lp.connect(out); out.connect(master); wet.gain.value = 1.1; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
+      lp.type = 'lowpass'; lp.frequency.value = 500; lp.Q.value = .3; lp.connect(out); out.connect(padOut()); wet.gain.value = 1.1; out.connect(wet); wet.connect(bhVerb());
       vib.frequency.value = .3; vg.gain.value = 6; vib.connect(vg); vib.start(t); out.gain.setValueAtTime(0, t);
-      const oscs = []; notes.forEach((m, i) => { for (const [type, det, g0] of [['sine', -5, .5], ['triangle', 5, .35]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.detune.value = det; vg.connect(o.detune);
+      const oscs = []; notes.forEach((m, i) => { for (const [type, det, g0] of [['sine', -5, .5], ['triangle', 5, .35]]) { const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.detune.value = det; vg.connect(o.detune);
         o.frequency.value = hz(m); og.gain.value = g0 / (1 + i * .3); o.connect(og); og.connect(lp); o.start(t); oscs.push({ o, i }); } });
       oscs.push({ o: vib, i: -1 }); pullPad = { out, lp, oscs, key: '' }; }
     if (pullPad.key !== notes.join()) { pullPad.key = notes.join(); for (const p of pullPad.oscs) if (p.i >= 0) p.o.frequency.setTargetAtTime(hz(notes[p.i]), t, .3); }
@@ -1592,11 +1669,11 @@
     const lo = [r, r + 7], hi = [r + 12 + ch.iv[1], r + 12 + ch.iv[2], r + 24 + ch.iv[3]];
     if (rubPad && rubPad.off) { for (const o of rubPad.oscs) o.stop(t + .1); rubPad = null; }
     if (!rubPad) { const out = ctx.createGain(), wet = ctx.createGain(), trem = ctx.createGain(), purr = ctx.createOscillator(), pd = ctx.createGain(), oscs = [], side = {};
-      out.gain.setValueAtTime(0, t); trem.gain.value = 1; trem.connect(out); out.connect(master); wet.gain.value = 1.2; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
+      out.gain.setValueAtTime(0, t); trem.gain.value = 1; trem.connect(out); out.connect(padOut()); wet.gain.value = 1.2; out.connect(wet); wet.connect(bhVerb());
       purr.type = 'sine'; purr.frequency.value = 1.5; pd.gain.value = 0; purr.connect(pd); pd.connect(trem.gain); purr.start(t); oscs.push(purr);
       for (const [k, notes, pan] of [['L', lo, -.35], ['R', hi, .35]]) { const g0 = ctx.createGain(), lp = ctx.createBiquadFilter(), pn = ctx.createStereoPanner ? ctx.createStereoPanner() : null, vs = [];
         lp.type = 'lowpass'; lp.frequency.value = 500; lp.Q.value = .6; g0.gain.value = .4; g0.connect(lp); if (pn) { pn.pan.value = pan; lp.connect(pn); pn.connect(trem); } else lp.connect(trem);
-        notes.forEach((m, i) => { for (const [type, det, gg] of [['sine', -4, .5], ['triangle', 4, .3], ['sawtooth', 9, .13]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.detune.value = det; o.frequency.value = hz(m);
+        notes.forEach((m, i) => { for (const [type, det, gg] of [['sine', -4, .5], ['triangle', 4, .3], ['sawtooth', 9, .13]]) { const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.detune.value = det; o.frequency.value = hz(m);
           og.gain.value = gg / (1 + i * .35); o.connect(og); og.connect(g0); o.start(t); oscs.push(o); vs.push({ o, i }); } });
         side[k] = { g0, lp, vs }; }
       rubPad = { out, pd, purr, oscs, side, key: '' }; }
@@ -1849,10 +1926,10 @@
   }
   // the black hole's pad: detuned saws through a soft low-pass, slow swell, long release. Same voice for the sucked-in blips.
   function padChord(notes, when, dur, peak) {
-    const out = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(700, when); lp.frequency.linearRampToValueAtTime(1600, when + Math.min(dur, 1)); lp.Q.value = .6; lp.connect(out); out.connect(master);
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(700, when); lp.frequency.linearRampToValueAtTime(1600, when + Math.min(dur, 1)); lp.Q.value = .6; lp.connect(out); out.connect(padOut());
     const att = Math.min(.35, dur * .4), rel = Math.min(1.2, .25 + dur * .5), pk = peak / Math.sqrt(notes.length);
     out.gain.setValueAtTime(0, when); out.gain.linearRampToValueAtTime(pk, when + att); out.gain.setValueAtTime(pk, when + dur); out.gain.linearRampToValueAtTime(0, when + dur + rel);
-    for (const m of notes) for (const dt of [-9, 0, 9]) { const o = ctx.createOscillator(); o.type = dt ? 'sawtooth' : 'triangle'; o.frequency.value = hz(m); o.detune.value = dt; o.connect(lp); o.start(when); o.stop(when + dur + rel + .05); }
+    for (const m of notes) for (const dt of [-9, 0, 9]) { const o = ctx.createOscillator(); setWave(o, dt ? 'sawtooth' : 'triangle'); o.frequency.value = hz(m); o.detune.value = dt; o.connect(lp); o.start(when); o.stop(when + dur + rel + .05); }
   }
   function sweetControls() {
     const sw = G.on && !G.over && G.sweet ? G.sweet : null; if (!sw) return;
@@ -1938,9 +2015,9 @@
   function gDepth(s) { const zt = zoneTop(), bot = s.y + s.R * .8; return clamp((bot - zt) / Math.max(40, H - zt), 0, 1); }
   const gBend = (s) => FALL_ST * (s.d || 0);
   function droneStart(s, t) {
-    const out = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1200; lp.Q.value = .7; lp.connect(out); out.connect(master);
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1200; lp.Q.value = .7; lp.connect(out); out.connect(padOut());
     out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.1 / Math.sqrt(s.notes.length), t + .6);
-    s.drone = { out, lp, oscs: s.notes.map((m) => [-8, 8].map((dt) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m - gBend(s)); o.connect(lp); o.start(t); return o; })) };
+    s.drone = { out, lp, oscs: s.notes.map((m) => [-8, 8].map((dt) => { const o = ctx.createOscillator(); setWave(o, 'sawtooth'); o.detune.value = dt; o.frequency.value = hz(m - gBend(s)); o.connect(lp); o.start(t); return o; })) };
   }
   function droneStop(s, t) {
     const d = s.drone; if (!d) return; s.drone = null; t = t || now();
@@ -1970,12 +2047,12 @@
     const dry = ctx.createGain(), bp = ctx.createBiquadFilter(), bpG = ctx.createGain();
     lp.type = 'lowpass'; lp.frequency.value = 3200; lp.Q.value = .8; trem.gain.value = .5;
     bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 5; dry.gain.value = .55; bpG.gain.value = .9;
-    lp.connect(dry); lp.connect(bp); bp.connect(bpG); dry.connect(trem); bpG.connect(trem); trem.connect(out); out.connect(master);
-    const verb = lzVerb(), wet = ctx.createGain(); wet.gain.value = .22; out.connect(wet); wet.connect(verb); verb.connect(master);   // Phill: saw synth with a little reverb
+    lp.connect(dry); lp.connect(bp); bp.connect(bpG); dry.connect(trem); bpG.connect(trem); trem.connect(out); out.connect(padOut());
+    const verb = lzVerb(), wet = ctx.createGain(); wet.gain.value = .22; out.connect(wet); wet.connect(verb);   // Phill: saw synth with a little reverb
     lfo.type = 'triangle'; lfo.frequency.value = T.bpm / 30; lfoG.gain.value = .5; lfoF.gain.value = 1800;
     lfo.connect(lfoG); lfoG.connect(trem.gain); lfo.connect(lfoF); lfoF.connect(lp.frequency); lfo.start(t);
     out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(lv, t, .12);   // smooth swell in, no attack click
-    const oscs = notes.flatMap((m) => [-12, 0, 12].map((dt) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); return o; }));
+    const oscs = notes.flatMap((m) => [-12, 0, 12].map((dt) => { const o = ctx.createOscillator(); setWave(o, 'sawtooth'); o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); return o; }));
     lzPad = { key: notes.join(), n: notes.length, out, oscs: [...oscs, lfo], bp, bpG, dry, trem, lfoG };
   }
   function lzPadMod(bow, freq, t) {   // bow 0..1 = how fast the beams are sliding over each other; freq = where they cross
@@ -1989,7 +2066,7 @@
     if (lzVerbNode && lzVerbNode.context === ctx) return lzVerbNode;
     const len = Math.floor(ctx.sampleRate * 1.6), buf = ctx.createBuffer(2, len, ctx.sampleRate);
     for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
-    lzVerbNode = ctx.createConvolver(); lzVerbNode.buffer = buf; return lzVerbNode;
+    lzVerbNode = ctx.createConvolver(); lzVerbNode.buffer = buf; lzVerbNode.connect(verbOut()); return lzVerbNode;
   }
   const inView = (a, b) => !((a[0] < 0 && b[0] < 0) || (a[0] > W && b[0] > W) || (a[1] < 0 && b[1] < 0) || (a[1] > H && b[1] > H));
   // Phill (Dec 7): the crossing sound is no longer a stab: a subtle synth chord that swells in smoothly (slow attack),
@@ -1997,10 +2074,10 @@
   function lzBlip(notes, t) {
     const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); lp.type = 'lowpass'; lp.Q.value = .5;
     lp.frequency.setValueAtTime(900, t); lp.frequency.linearRampToValueAtTime(1700, t + .18); lp.frequency.exponentialRampToValueAtTime(800, t + 1.1);
-    lp.connect(out); out.connect(master); wet.gain.value = .3; out.connect(wet); wet.connect(lzVerb()); lzVerb().connect(master);
+    lp.connect(out); out.connect(wideOut()); wet.gain.value = .3; out.connect(wet); wet.connect(lzVerb());
     const pk = .075 / Math.sqrt(notes.length); out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(pk, t + .16); out.gain.setTargetAtTime(0, t + .3, .3);
     for (const m of notes) for (const [type, dt, g0] of [['sawtooth', -7, .5], ['sawtooth', 7, .5], ['triangle', 0, .8]]) {
-      const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.detune.value = dt; o.frequency.value = hz(m); og.gain.value = g0; o.connect(og); og.connect(lp); o.start(t); o.stop(t + 1.6); }
+      const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.detune.value = dt; o.frequency.value = hz(m); og.gain.value = g0; o.connect(og); og.connect(lp); o.start(t); o.stop(t + 1.6); }
   }
   function lzPadOff(t, tc) { const p = lzPad; if (!p) return; lzPad = null; tc = tc || .03; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, tc); for (const o of p.oscs) o.stop(t + tc * 8 + .05); }
   const LZ_BEAMS = 6;   // the beam sounds listen to the first 6 beams (the bright ones and a few faint)
