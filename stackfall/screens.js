@@ -13,14 +13,14 @@
   const fmt = (n) => Math.round(n || 0).toLocaleString('en-US');
 
   // ---------- options and progress ----------
-  const DEF = { sound: true, volume: 1, angles: true, vibrate: false, reduce: 'auto', shortIntro: true, pauseForFs: true, bossWarn: true, unlockAll: false };
+  const DEF = { sound: true, volume: 1, angles: true, vibrate: false, reduce: 'auto', shortIntro: true, pauseForFs: true, bossWarn: true, calm: true, unlockAll: false };
   const O = load('sf.opts', DEF);
   const P = load('sf.progress', { reached: 1, worlds: {}, opens: 0, tutSeen: false });
   const saveO = () => save('sf.opts', O), saveP = () => save('sf.progress', P);
   const mq = matchMedia('(prefers-reduced-motion: reduce)');
   function applyOpts() {
     const reduce = O.reduce === 'on' || (O.reduce === 'auto' && mq.matches);
-    Object.assign(window.SF_OPTS, { noAngles: !O.angles, vibrate: O.vibrate, reduce, volume: O.volume });
+    Object.assign(window.SF_OPTS, { calm: O.calm, noAngles: !O.angles, vibrate: O.vibrate, reduce, volume: O.volume });
     document.documentElement.classList.toggle('sf-reduce', reduce);
     document.body.classList.toggle('sf-pause-fs', O.pauseForFs);
     SF.setVolume(O.volume); SF.setMuted(!O.sound);
@@ -116,6 +116,7 @@
       <div class="row"><span class="lab">Short intro on later opens<small>Full intro the first time, then just the name</small></span><button class="vs-switch" role="switch" data-opt="shortIntro" aria-label="Short intro on later opens"></button></div>
       <div class="row"><span class="lab">Pause button in place of full screen<small>Off shows both buttons</small></span><button class="vs-switch" role="switch" data-opt="pauseForFs" aria-label="Pause button in place of full screen"></button></div>
       <div class="row"><span class="lab">Boss warning<small>Faint "Black hole" text as level 10 starts</small></span><button class="vs-switch" role="switch" data-opt="bossWarn" aria-label="Boss warning"></button></div>
+      <div class="row"><span class="lab">Calm game look<small>Flat, quiet shapes and controls like these screens. Off shows the neon look</small></span><button class="vs-switch" role="switch" data-opt="calm" aria-label="Calm game look"></button></div>
     </div>
     <p class="vs-sub">Testing</p>
     <div class="vs-set">

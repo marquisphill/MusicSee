@@ -9,7 +9,12 @@
   const $ = (id) => document.getElementById(id);
   // ---------- RELEASE SCREENS HOOKS (Dec 20): screens.js listens for game events; options it sets are read here ----------
   const SFH = {}, sfEmit = (e, d) => { for (const f of SFH[e] || []) try { f(d); } catch (err) { console.error(err); } };
-  const OPT = window.SF_OPTS = window.SF_OPTS || {};   // noAngles, vibrate, reduce (reduced motion), volume 0-1
+  const OPT = window.SF_OPTS = window.SF_OPTS || {};
+  // CALM LOOK (Phill, Dec 20): "drastically change the joysticks and the overall graphics ... I want the game itself to look like [Dot's
+  // opening screens]. Sleek and simple. Subtle. Calm and gentle." On by default; Settings > Suggested > Calm game look turns it off to compare.
+  // Calm = Dot's Violet Signal screens carried into play: flat matte violet surfaces, 1 px quiet edges, cream and ice ink, no neon halos,
+  // no textures or wobble, small slow effects. Drawing only: every rule of play, aim and timing is the same either way.
+  const CALM = () => OPT.calm !== false;   // noAngles, vibrate, reduce (reduced motion), volume 0-1
   const RM = () => !!OPT.reduce;
   const cv = $('cv'); let g = cv.getContext('2d');
   let W = 0, H = 0, DPR = 1;
@@ -1450,18 +1455,18 @@
       // burned holes: drawn by drawShape as a normal opening (Phill, Dec 11: no circle)
       // light inside: beams bouncing off the inner walls, and a soft glow
       if (s.entry && t - (s.lightAt || -9) < .12) {   // Phill (Dec 11): light inside should look beautiful, geometric, neon (it was one straight line)
-        const v = s.verts, k = clamp(1 - s.lightLeft / s.lightT, 0, 1), on = .75 + .25 * Math.sin(t * 14);
+        const v = s.verts, k = clamp(1 - s.lightLeft / s.lightT, 0, 1), on = CALM() ? .8 : .75 + .25 * Math.sin(t * 14), cq = CALM() ? .6 : 1;   // calm: steady, softer
         g.save(); g.beginPath(); v.forEach(([vx, vy], i) => i ? g.lineTo(s.x + vx, s.y + vy) : g.moveTo(s.x + vx, s.y + vy)); g.closePath(); g.clip();
-        g.fillStyle = rgba(s.col, .1 + .05 * Math.sin(t * 20)); g.fillRect(s.x - s.R - 4, s.y - s.R - 4, 2 * s.R + 8, 2 * s.R + 8);
+        g.fillStyle = rgba(s.col, CALM() ? .07 : .1 + .05 * Math.sin(t * 20)); g.fillRect(s.x - s.R - 4, s.y - s.R - 4, 2 * s.R + 8, 2 * s.R + 8);
         g.globalCompositeOperation = 'lighter'; g.lineCap = 'round'; g.lineJoin = 'round';
         // the refracted beam: bends where it came in, then bounces off the inner walls (IN_MIN+ times), following the laser's real angle
         const line = (pts, col, al, w, fade) => { for (let i = 0; i < pts.length - 1; i++) { g.strokeStyle = rgba(col, al * Math.pow(fade, i)); g.lineWidth = w; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke(); } };
         const main = innerBeams(s), warm = innerBeams(s, Math.max(IN_MIN, IN_BOUNCES - 2), IN_N - IN_DISP), cool = innerBeams(s, Math.max(IN_MIN, IN_BOUNCES - 2), IN_N + IN_DISP);
-        line(warm, '#FD80C3', .3 * on, 1, .84); line(cool, '#7FE3FF', .3 * on, 1, .84);   // the split: a little less bent, a little more bent
+        line(warm, '#FD80C3', .3 * on * cq, 1, .84); line(cool, '#7FE3FF', .3 * on * cq, 1, .84);   // the split: a little less bent, a little more bent
         // Dot (P1): fine ice lines with a faint shape-colour underlay; fades slowly so all the bounces stay visible
-        line(main, s.col, .24, 2.6, .9); line(main, '#BFF3FF', .5 * on, 1.25, .9);
-        for (let i = 1; i < main.length - 1; i++) glowDot(main[i][0], main[i][1], 1.7, '#BFF3FF', .6 * Math.pow(.9, i));   // small ice flares where the light strikes the inner walls
-        glowDot(main[0][0], main[0][1], 2.4 + k, '#FFF4EA', .8);   // where it got in
+        line(main, s.col, .24 * cq, 2.6, .9); line(main, '#BFF3FF', .5 * on, CALM() ? 1 : 1.25, .9);
+        for (let i = 1; i < main.length - 1; i++) glowDot(main[i][0], main[i][1], CALM() ? 1.1 : 1.7, '#BFF3FF', .6 * cq * Math.pow(.9, i));   // small ice flares where the light strikes the inner walls
+        glowDot(main[0][0], main[0][1], (CALM() ? 1.6 : 2.4) + k, '#FFF4EA', .8 * cq);   // where it got in
         g.restore(); }
       // burning a hole: 3 phases of sparks (embers, hot sparks, white-hot shower)
       if (s.burn) { const b = s.burn, x = s.x + b.x, y = s.y + b.y, ph = b.p < 1 / 3 ? 1 : b.p < 2 / 3 ? 2 : 3, fl = .75 + .25 * Math.sin(t * (ph === 3 ? 60 : 30));
@@ -2048,7 +2053,7 @@
       g.lineWidth = 1.5; g.beginPath(); g.arc(s.S[0], sy, r + 7, 0, 7); g.stroke(); g.shadowBlur = 0; });
   }
   function drawHole(s, t) {
-    drawRings(s, t);
+    if (CALM()) { g.save(); g.globalAlpha = .55; drawRings(s, t); g.restore(); } else drawRings(s, t);   // calm: the boss's rings at half strength
     const fl = Math.max(0, 1 - (t - s.flash) / .25), left = s.need - s.got;
     g.fillStyle = '#05000c'; g.beginPath(); g.arc(s.x, s.y, s.R, 0, 7); g.fill();   // Dot (P2): a deep disc
     g.strokeStyle = rgba('#AC4FFB', .15 + .2 * fl); g.lineWidth = 5; g.beginPath(); g.arc(s.x, s.y, s.R + 2.5, 0, 7); g.stroke();   // 5 px halo
@@ -2227,7 +2232,8 @@
   }
   function drawZone(t) {
     const zt = H * (1 - G.zoneShow), gr = g.createLinearGradient(0, zt, 0, H);
-    gr.addColorStop(0, 'rgba(109,59,248,0)'); gr.addColorStop(1, 'rgba(109,59,248,.22)'); g.fillStyle = gr; g.fillRect(0, zt, W, H - zt);
+    gr.addColorStop(0, 'rgba(109,59,248,0)'); gr.addColorStop(1, CALM() ? 'rgba(109,59,248,.08)' : 'rgba(109,59,248,.22)'); g.fillStyle = gr; g.fillRect(0, zt, W, H - zt);
+    if (CALM()) { g.lineWidth = 1; g.strokeStyle = 'rgba(172,79,251,.32)'; g.beginPath(); g.moveTo(0, zt); g.lineTo(W, zt); g.stroke(); return; }   // calm: one steady hairline
     g.setLineDash([6, 8]); g.lineWidth = 1.5; g.strokeStyle = rgba('#AC4FFB', .55 + .2 * Math.sin(t * 3)); g.beginPath(); g.moveTo(0, zt); g.lineTo(W, zt); g.stroke(); g.setLineDash([]);
   }
   function gUpdate(dt, t) {
@@ -2363,20 +2369,20 @@
     const outline = () => { g.beginPath(); const v = s.verts; for (let i = 0; i < v.length; i++) meltLine(s, v[i], v[(i + 1) % v.length], t, a, i === 0); g.closePath(); };
     outline(); g.fillStyle = rgba('#12022A', .82 - .25 * a); g.fill();
     // fill level rises from the bottom as balls land
-    g.save(); outline(); g.clip(); g.fillStyle = rgba(s.col, .18 + .1 * fl + .25 * a); g.fillRect(s.x - s.R - 20, s.y + s.R - 2 * s.R * k, 2 * s.R + 40, 2 * s.R * k + s.R); g.restore();
+    g.save(); outline(); g.clip(); g.fillStyle = rgba(s.col, (CALM() ? .1 : .18) + .1 * fl + .25 * a); g.fillRect(s.x - s.R - 20, s.y + s.R - 2 * s.R * k, 2 * s.R + 40, 2 * s.R * k + s.R); g.restore();
     // walls: glow harder and run hot (toward white) as they melt
     // VIOLET SIGNAL (Dot's report, P1): a 6 px soft halo + a 2 px crisp outline, butt ends exactly at the real gap so the glow never
     // bridges the opening; no shadowBlur. A filled flash (fl) crests the outline toward warm white for up to ~80 ms; melting runs hotter.
     const hc = holeCut(s), wall = () => { g.beginPath(); for (const [P, Q] of hc.segs) meltLine(s, P, Q, t, a, true); };
     g.lineCap = 'butt'; g.lineJoin = 'round';
-    wall(); g.lineWidth = 6 + 4 * a; g.strokeStyle = rgba(s.col, .12 + .2 * fl + .35 * a); g.stroke();
-    g.lineWidth = 2 + 1.5 * a; g.strokeStyle = fl > .68 ? rgba('#FFF4EA', .95) : rgba(s.col, .95); g.stroke();
+    wall(); if (!CALM() || a > .05) { g.lineWidth = 6 + 4 * a; g.strokeStyle = rgba(s.col, (CALM() ? .06 : .12) + .2 * fl + .35 * a); g.stroke(); }   // calm: no halo, just the line
+    g.lineWidth = (CALM() ? 1.5 : 2) + 1.5 * a; g.strokeStyle = fl > .68 ? rgba('#FFF4EA', .95) : rgba(s.col, CALM() ? .85 : .95); g.stroke();
     if (a > .05) { g.lineWidth = 1.5; g.strokeStyle = rgba('#FFF4EA', .55 * a); g.shadowColor = '#FFF4EA'; g.shadowBlur = 10 * a; g.beginPath(); for (const [P, Q] of hc.segs) meltLine(s, P, Q, t, a, true); g.stroke(); }
     g.shadowBlur = 0; g.lineCap = 'butt'; g.lineJoin = 'miter';
     if (s.solid) return;   // cluster pieces / bumpers: no count, no opening, no label
     drawLit(s, t);
     // drips run off the lower corners, longer as the melt deepens
-    if (a > .08) { const bots = s.verts.filter((p) => p[1] > s.R * .2);
+    if (a > .08 && !CALM()) { const bots = s.verts.filter((p) => p[1] > s.R * .2);   // calm: no drips
       g.lineCap = 'round'; g.shadowColor = s.col; g.shadowBlur = 12;
       bots.forEach((p, i) => { const base = meltPt(s, p[0], p[1], t, a), cyc = ((t * .35 + i * .37 + s.id * .13) % 1), len = a * s.R * (.25 + .9 * cyc);
         g.strokeStyle = rgba(s.col, .85 * a * (1 - cyc * .6)); g.lineWidth = 3 + 3 * a * (1 - cyc); g.beginPath(); g.moveTo(base[0], base[1]); g.lineTo(base[0], base[1] + len); g.stroke();
@@ -2393,9 +2399,9 @@
     // text sags and stretches with the shape
     const tc = s.lp ? meltPt(s, s.lp[0], s.lp[1], t, a) : meltPt(s, 0, s.n === 3 ? s.R * .18 : 0, t, a);
     g.save(); g.translate(tc[0], tc[1]); g.scale(1 + .08 * a * Math.sin(t * 2 + s.id), 1 + .35 * a); g.rotate(.08 * a * Math.sin(t * 1.3 + s.id));
-    g.font = `800 ${Math.max(13, Math.round(s.R * .46))}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; vsText(left, 0, 0, '#FFF4EA'); g.restore();
+    g.font = CALM() ? `600 ${Math.max(13, Math.round(s.R * .42))}px system-ui, sans-serif` : `800 ${Math.max(13, Math.round(s.R * .46))}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; vsText(left, 0, 0, '#FFF4EA'); g.restore();
     const lc = s.lp ? meltPt(s, s.lp[0], s.lp[1] - s.R * .32, t, a) : meltPt(s, 0, -s.R * (s.n === 3 ? .1 : .5), t, a);
-    g.font = '600 11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; vsText((s.group ? '✦ ' : '') + s.chordName + ' · ' + GROLES[s.role].name + ' ' + DIR_ICON[s.dir] + (s.d > 0 ? '  ↓' + Math.round(gBend(s)) : ''), lc[0], lc[1], '#FDE8B9'); g.textAlign = 'left';
+    g.font = CALM() ? '500 10px system-ui, sans-serif' : '600 11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; vsText((s.group ? '✦ ' : '') + s.chordName + ' · ' + GROLES[s.role].name + ' ' + DIR_ICON[s.dir] + (s.d > 0 ? '  ↓' + Math.round(gBend(s)) : ''), lc[0], lc[1], CALM() ? 'rgba(186,170,199,.85)' : '#FDE8B9'); g.textAlign = 'left';
   }
 
   // ---------- update ----------
@@ -2449,7 +2455,7 @@
         const ma = meltAmt(s), mp = ma > 0 ? meltPt(s, b.x - s.x, b.y - s.y, t, ma) : [b.x, b.y];
         glowDot(mp[0], mp[1], act ? 6.5 : 4.5, act ? '#FFF4EA' : s.col, Math.min(1, left / .6) * (act ? 1 : .85)); }
       else glowDot(b.x, b.y, 4, b.fast ? RAINBOW[Math.floor(t * 8 + b.t0 * 13) % 6] : '#FDE8B9', Math.min(1, (BALL_LIFE - (t - b.t0)) / 1)); }
-    for (const p of T.sparks) glowDot(p.x, p.y, 2.5, p.c, 1 - (t - p.t0) / .5);
+    for (const p of T.sparks) glowDot(p.x, p.y, CALM() ? 1.4 : 2.5, p.c, (CALM() ? .6 : 1) * (1 - (t - p.t0) / .5));
     g.globalCompositeOperation = 'source-over';
     drawCannon(t);
   }
@@ -2538,11 +2544,19 @@
     return out;
   }
   const SOLID_COL = '#F525C4';
+  // calm beam (Dec 20): a soft 4 px wash, a 1.5 px colour line and a 1 px cream core for the beam and its first bank; later bounces one
+  // quiet violet-grey hairline; bounce points a single small dot. No wide halo.
+  function calmBeam(gp, col, k, a, path) {
+    if (k < 2) { g.strokeStyle = rgba(col, .07 * a); g.lineWidth = 4; path(gp); g.strokeStyle = rgba(col, .5 * a); g.lineWidth = 1.5; path(gp); g.strokeStyle = rgba('#FFF4EA', .8 * a); g.lineWidth = .9; path(gp);
+      if (k === 1) { g.fillStyle = rgba('#FFF4EA', .7 * a); g.beginPath(); g.arc(gp[0][0], gp[0][1], 1.4, 0, 7); g.fill(); } }
+    else { g.strokeStyle = rgba('#BAAAC7', Math.min(.2, a * 1.1)); g.lineWidth = .8; path(gp); }
+  }
   function drawSolidSight(t, sp) {
     const pts = sp.pts, bend = sp.bend, pull = sp.pull || 0, pulled = !!bend && !!sp.goal && !sp.goal.s.bh;
     const path = (arr) => { g.beginPath(); arr.forEach(([x, y], q) => q ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
     g.lineJoin = 'round'; const grp = beamGroups(sp);
     for (let j = grp.length - 1; j >= 0; j--) { const { k, pts: gp } = grp[j], a = beamAlpha(k), main = k === 0;
+      if (CALM()) { calmBeam(gp, SOLID_COL, k, a, path); continue; }
       if (k < 2) { g.strokeStyle = rgba(SOLID_COL, .13 * a); g.lineWidth = 7; path(gp); g.strokeStyle = rgba(SOLID_COL, .72 * a); g.lineWidth = 3; path(gp); g.strokeStyle = rgba('#FFF4EA', .95 * a); g.lineWidth = 1.25; path(gp); }   // Dot (P1) beam layers
       else { g.strokeStyle = rgba('#FD80C3', Math.min(.3, a * 1.5)); g.lineWidth = 1; path(gp); } }
     g.lineJoin = 'miter';
@@ -2570,6 +2584,7 @@
       const { k, pts: gp } = grp[j], a = beamAlpha(k), main = k === 0;
       // Dot (P1): primary (the beam and its first bank) = 7 px magenta .13 + 3 px magenta .72 + 1.25 px near-white .95 core; faint later bounces = one 1 px pink line up to .30, no halo
       const bc = goal && goal.s.bh ? '#FDC626' : '#F525C4';
+      if (CALM()) { calmBeam(gp, bc, k, a, gline); continue; }
       if (k < 2) { g.strokeStyle = rgba(bc, .13 * a); g.lineWidth = 7; gline(gp); g.strokeStyle = rgba(bc, .72 * a); g.lineWidth = 3; gline(gp); g.strokeStyle = rgba('#FFF4EA', .95 * a); g.lineWidth = 1.25; gline(gp); }
       else { g.strokeStyle = rgba('#FD80C3', Math.min(.3, a * 1.5)); g.lineWidth = 1; gline(gp); }
       if (k > 0 && k < 3) { glowDot(gp[0][0], gp[0][1], 2.3, bc, .7 * a); g.fillStyle = rgba('#FFF4EA', .9 * a); g.beginPath(); g.arc(gp[0][0], gp[0][1], 1, 0, 7); g.fill(); }   // bounce point: 2 px core + cached halo
@@ -2731,9 +2746,9 @@
   const SILK_L = 105, SILK_TICK = 18;
   function silkRail(p, r, k) {
     if (k <= 0) return; const ca = Math.cos(r), sa = Math.sin(r), val = p.id === 'aim' ? (aimAng - AIM_MIN) / wfRange : railX, ph = ((val * wfAimLen()) % SILK_TICK + SILK_TICK) % SILK_TICK;
-    g.save(); g.lineCap = 'round'; g.lineWidth = 1; g.strokeStyle = rgba('#FDE8B9', .4 * k);
+    const cq = CALM() ? .7 : 1; g.save(); g.lineCap = 'round'; g.lineWidth = 1; g.strokeStyle = rgba('#FDE8B9', .4 * k * cq);
     g.beginPath(); g.moveTo(p.ax - ca * SILK_L, p.ay - sa * SILK_L); g.lineTo(p.ax + ca * SILK_L, p.ay + sa * SILK_L); g.stroke();
-    g.strokeStyle = rgba('#FDE8B9', .52 * k); g.beginPath();
+    g.strokeStyle = rgba('#FDE8B9', .52 * k * cq); g.beginPath();
     for (let d = -SILK_L + ph; d <= SILK_L; d += SILK_TICK) { const cx = p.ax + ca * d, cy = p.ay + sa * d; g.moveTo(cx + sa * 3, cy - ca * 3); g.lineTo(cx - sa * 3, cy + ca * 3); }
     g.stroke(); const moving = performance.now() - (p.mv || -1e9) < 120;
     g.lineWidth = 1.3; g.strokeStyle = rgba(moving ? '#BFF3FF' : '#FDE8B9', .8 * k); g.beginPath(); g.arc(p.x, p.y, 16, 0, 7); g.stroke(); g.restore();
@@ -2745,7 +2760,7 @@
     const ring = (x, y, R, a, dash) => { g.strokeStyle = C(a); g.setLineDash(dash || []); g.beginPath(); g.arc(x, y, R, 0, 7); g.stroke(); g.setLineDash([]); };
     for (const id of ['aim', 'move']) { if (held.some((p) => p.id === id)) continue;   // resting ghost: an oval on his natural line at his rest spot
       const x = id === 'aim' ? W - td.aim.fr : td.move.fl, y = H - (id === 'aim' ? td.aim.up : td.move.up), r = wfAxis(id);
-      if (aimMode === 'wfGlide') { g.lineWidth = 1; g.strokeStyle = C(.26); g.setLineDash([5, 6]); g.beginPath(); g.ellipse(x, y, 45, 12, r, 0, 7); g.stroke(); g.setLineDash([]); g.lineWidth = 1.2; continue; }   // Silk Rail rest oval
+      if (aimMode === 'wfGlide') { g.lineWidth = 1; g.strokeStyle = C(CALM() ? .17 : .26); g.setLineDash([5, 6]); g.beginPath(); g.ellipse(x, y, 45, 12, r, 0, 7); g.stroke(); g.setLineDash([]); g.lineWidth = 1.2; continue; }   // Silk Rail rest oval
       g.strokeStyle = C(.16); g.setLineDash([4, 6]); g.beginPath(); g.ellipse(x, y, TD.REACH90 * (id === 'aim' ? 1 : .85), 26, r, 0, 7); g.stroke(); g.setLineDash([]); line(x, y, r, 18, .22); }
     for (const p of held) { const r = wfAxis(p.id);
       if (aimMode === 'wfGlide') { silkRail(p, r, Math.min(1, (performance.now() - p.t0) / 90)); }
@@ -3006,6 +3021,7 @@
   const bankK = () => { const b = bankInfo(); return b ? clamp(420 / (b.l1 + b.l2), .45, 1) : 1; };
   const blk = { t: 0, pa: null, px: null, w: 0, v: 0, rot: 0, slide: 0, bulge: [0, 0] };
   function drawBlocks() {
+    if (CALM()) return drawBlocksCalm();
     const held = [...foldHeld.entries()], onA = held.some(([, q]) => q.id === 'aim'), onM = held.some(([, q]) => q.id === 'move'), sliderT = aimMode === 'blocksSlider', bankV = aimMode === 'bankDuo', bi = bankV ? bankInfo() : null;
     const c = cannon(), d = { x: Math.cos(aimAng), y: Math.sin(aimAng) }, T = blockTop(), Bt = H - 8, yK = c.y - BLOCK_POCKET, m = 8, r = 18;
     const t0 = performance.now() / 1000, dt = Math.min(.05, blk.t ? t0 - blk.t : 0); blk.t = t0;
@@ -3073,6 +3089,32 @@
       g.setLineDash([5, 6]); g.lineDashOffset = -t0 * 30; g.strokeStyle = 'hsla(185,100%,85%,.5)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(bi.x, bi.y); g.lineTo(bi.x + bi.ox / L * 60, bi.y + bi.oy / L * 60); g.stroke(); g.setLineDash([]);   // ghost of the leaving angle
       g.restore(); }
   }
+  // CALM JOYSTICKS (Phill, Dec 20): the two thumb blocks as Dot's matte panels: flat surface violet, a 1 px quiet edge, straight slot walls
+  // along the laser (no bulge, grain, arcs, bevel or glow). A held block lifts to the elevated violet with a faint ice edge, and a small ring
+  // marks where the thumb landed. A tiny MOVE / AIM caption sits low in each block like the screens' eyebrow text.
+  function drawBlocksCalm() {
+    const held = [...foldHeld.entries()], onA = held.some(([, q]) => q.id === 'aim'), onM = held.some(([, q]) => q.id === 'move');
+    const c = cannon(), d = { x: Math.cos(aimAng), y: Math.sin(aimAng) }, T = blockTop(), Bt = H - 8, yK = c.y - BLOCK_POCKET, m = 8, r = 16;
+    const at = (side, Y) => { const nx = -d.y * side, ny = d.x * side, px = c.x + nx * BLOCK_SLOT, py = c.y + ny * BLOCK_SLOT, tt = (Y - py) / (d.y || -1e-6); return px + tt * d.x; };
+    const frame = () => { g.beginPath(); g.roundRect ? g.roundRect(m, T, W - 2 * m, Bt - T, r) : g.rect(m, T, W - 2 * m, Bt - T); };
+    for (const side of [-1, 1]) { const i = side < 0 ? 0 : 1, on = side < 0 ? onM : onA;
+      const xT = at(side, T), xK = at(side, yK), far = side < 0 ? -60 : W + 60, xP = side < 0 ? Math.min(xK, c.x - BLOCK_POCKET) : Math.max(xK, c.x + BLOCK_POCKET), edge = [];
+      for (let k = 0; k <= 14; k++) { const f = k / 14; edge.push([xT + (xK - xT) * f, T + (yK - T) * f]); }
+      edge.push([xP, yK + 10], [xP, H + 60]);
+      (blk.edges || (blk.edges = []))[i] = edge.slice();
+      g.save(); frame(); g.clip();
+      g.beginPath(); g.moveTo(far, T - 1); for (const [x, y] of edge) g.lineTo(x, y); g.lineTo(far, H + 60); g.closePath();
+      g.fillStyle = on ? 'rgba(42,15,72,.74)' : 'rgba(33,13,50,.6)'; g.fill();
+      g.beginPath(); edge.slice(0, 16).forEach(([x, y], k) => k ? g.lineTo(x, y) : g.moveTo(x, y)); g.lineTo(xP, H);
+      g.lineWidth = 1; g.strokeStyle = on ? 'rgba(191,243,255,.42)' : 'rgba(86,64,105,.95)'; g.stroke();   // the slot wall: one quiet line
+      g.font = '700 10px system-ui, sans-serif'; g.textBaseline = 'bottom'; g.textAlign = side < 0 ? 'left' : 'right';
+      g.fillStyle = on ? 'rgba(253,232,185,.55)' : 'rgba(186,170,199,.38)'; g.fillText(side < 0 ? 'M O V E' : 'A I M', side < 0 ? m + 14 : W - m - 14, Bt - 12);
+      g.restore(); }
+    g.save(); if (blk.edges && blk.edges[0] && blk.edges[1]) { const L = blk.edges[0], R = blk.edges[1]; g.beginPath(); g.rect(-99, -99, W + 198, H + 198);
+      g.moveTo(L[0][0], L[0][1] - 40); L.forEach(([x, y]) => g.lineTo(x, y)); for (let k = R.length - 1; k >= 0; k--) g.lineTo(R[k][0], R[k][1]); g.lineTo(R[0][0], R[0][1] - 40); g.closePath(); g.clip('evenodd'); }
+    g.lineWidth = 1; g.strokeStyle = 'rgba(86,64,105,.95)'; frame(); g.stroke(); g.restore();
+    for (const [pid] of held) { const fc = floatC.get(pid); if (!fc) continue; g.lineWidth = 1; g.strokeStyle = 'rgba(191,243,255,.5)'; g.beginPath(); g.arc(fc.x, fc.y, 18, 0, 7); g.stroke(); }
+  }
   // SPRAWL joystick (Phill, Dec 11): duo 4 controls and look, but falling shapes push the blocks out of the way too, the way the laser's slot
   // does. A shape sinking into the blocks gets engulfed in a bubble of empty space, and little thruster lasers on the bubble's rim spray
   // well-aimed sparks at its walls: support welders working on holes that never open, but every spark adds to the clear (SPRAWL_RATE of
@@ -3111,10 +3153,10 @@
     q.save(); q.globalCompositeOperation = 'destination-out'; q.fillStyle = '#000'; sprawlHoles(q, 0); q.fill('nonzero'); q.restore();
     if (!swCv.lip) swCv.lip = document.createElement('canvas'); const lc = swCv.lip; if (lc.width !== cv.width || lc.height !== cv.height) { lc.width = cv.width; lc.height = cv.height; }
     const l = lc.getContext('2d'); l.setTransform(1, 0, 0, 1, 0, 0); l.clearRect(0, 0, lc.width, lc.height); l.setTransform(DPR, 0, 0, DPR, 0, 0);   // lit lip = (space + 3 px) minus space, kept inside the block frame
-    l.fillStyle = 'rgba(255,190,245,.8)'; sprawlHoles(l, 3); l.fill('nonzero'); l.globalCompositeOperation = 'destination-out'; l.fillStyle = '#000'; sprawlHoles(l, 0); l.fill('nonzero'); l.globalCompositeOperation = 'source-over';
+    l.fillStyle = CALM() ? 'rgba(253,232,185,.32)' : 'rgba(255,190,245,.8)'; sprawlHoles(l, CALM() ? 1.5 : 3); l.fill('nonzero'); l.globalCompositeOperation = 'destination-out'; l.fillStyle = '#000'; sprawlHoles(l, 0); l.fill('nonzero'); l.globalCompositeOperation = 'source-over';
     q.save(); q.beginPath(); q.rect(9, blockTop() + 1, W - 18, H - blockTop() - 10); q.clip();
     if (blk.edges && blk.edges[0] && blk.edges[1]) { const L = blk.edges[0], R = blk.edges[1]; q.beginPath(); q.rect(-99, -99, W + 198, H + 198);   // and only on block material: not inside the laser slot
-      q.moveTo(L[0][0], L[0][1] - 40); L.forEach(([x, y]) => q.lineTo(x, y)); for (let k = R.length - 1; k >= 0; k--) q.lineTo(R[k][0], R[k][1]); q.lineTo(R[0][0], R[0][1] - 40); q.closePath(); q.clip('evenodd'); } q.shadowColor = '#ff7ae8'; q.shadowBlur = 8; q.setTransform(1, 0, 0, 1, 0, 0); q.drawImage(lc, 0, 0); q.restore();
+      q.moveTo(L[0][0], L[0][1] - 40); L.forEach(([x, y]) => q.lineTo(x, y)); for (let k = R.length - 1; k >= 0; k--) q.lineTo(R[k][0], R[k][1]); q.lineTo(R[0][0], R[0][1] - 40); q.closePath(); q.clip('evenodd'); } q.shadowColor = '#ff7ae8'; q.shadowBlur = CALM() ? 0 : 8; q.setTransform(1, 0, 0, 1, 0, 0); q.drawImage(lc, 0, 0); q.restore();
     g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(swCv, 0, 0); g.restore();
   }
   function wallHit(s, x0, y0, x1, y1) {   // first point on the shape's outline along x0,y0 -> x1,y1 (falls back to its edge circle)
@@ -3131,6 +3173,11 @@
   }
   const swP = [], swRing = [];   // welder sparks, ploop ripples
   function drawSprawl(t0, dt) {   // rims, nozzles and spark streams around engulfed shapes (drawn after the blocks)
+    if (CALM()) {   // calm: no welders or spark streams; an engulfed hole closes with one soft ring
+      if (G.swGhost) G.swGhost = G.swGhost.filter((gh) => { if (t0 - gh.t0 < PLOOP_T) return true; swRing.push({ x: gh.x, y: gh.y, t0, hue: 0 }); return false; });
+      for (let i = swRing.length - 1; i >= 0; i--) { const r = swRing[i], f = (t0 - r.t0) / .5; if (f > 1) { swRing.splice(i, 1); continue; }
+        g.strokeStyle = rgba('#FDE8B9', .35 * (1 - f)); g.lineWidth = 1; g.beginPath(); g.arc(r.x, r.y, 6 + 26 * f, 0, 7); g.stroke(); }
+      swP.length = 0; return; }
     if (G.swGhost) G.swGhost = G.swGhost.filter((gh) => { if (t0 - gh.t0 < PLOOP_T) return true;   // the ploop: a puff of pixel sparkles where the hole snapped shut
       for (let k = 0; k < 26; k++) { const a = Math.random() * 7, v = 30 + Math.random() * 110, r0 = Math.random() * 6; swP.push({ x: gh.x + Math.cos(a) * r0, y: gh.y + Math.sin(a) * r0, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 30, life: 0, age: 0, spark: .25 + Math.random() * .35, h: gh.hue + (Math.random() - .5) * 40 }); }
       swRing.push({ x: gh.x, y: gh.y, t0, hue: gh.hue }); return false; });
@@ -3188,7 +3235,7 @@
     const y = H - stripH(), moving = [...pads.values()].some((p) => p.y >= y);
     const gr = g.createLinearGradient(0, y, 0, H); gr.addColorStop(0, rgba('#AC4FFB', moving ? .16 : .07)); gr.addColorStop(1, rgba('#AC4FFB', 0)); g.fillStyle = gr; g.fillRect(0, y, W, H - y);
     g.strokeStyle = rgba('#AC4FFB', moving ? .55 : .25); g.lineWidth = 1; g.setLineDash([2, 8]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
-    g.fillStyle = rgba('#FDE8B9', moving ? .5 : .28); g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('◀ slide to move ▶', 12, y + 8);
+    if (!(CALM() && (blocksOn() || WF_SET.has(aimMode)))) { g.fillStyle = rgba('#FDE8B9', moving ? .5 : .28); g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('◀ slide to move ▶', 12, y + 8); }   // calm: the blocks carry their own caption
     if (firing && !firing.key) { g.strokeStyle = rgba('#FDE8B9', .45); g.lineWidth = 1.5; g.beginPath(); g.arc(firing.x, firing.y, 18, 0, 7); g.stroke(); }
     drawShield(t); drawSight(t); drawHitAngle(); drawBandAngle(); if (G.camp) { drawLvlUp(t); drawWorldIntro(t); } drawFoldSliders();
   }
@@ -3371,12 +3418,12 @@
   const lookWorld = () => clamp((G.on && G.camp ? G.world : G.menuWorld) || 1, 1, 10);
   let bgCache = null;
   function drawWorldBg() {
-    const w = lookWorld(), key = `${w}|${W}|${H}|${DPR}`;
+    const w = lookWorld(), key = `${w}|${W}|${H}|${DPR}|${CALM()}`;
     if (!bgCache || bgCache.key !== key) {
       const L = WORLD_LOOK[w - 1], c = bgCache && bgCache.c || document.createElement('canvas'); c.width = Math.round(W * DPR); c.height = Math.round(H * DPR);
       const q = c.getContext('2d'); q.setTransform(DPR, 0, 0, DPR, 0, 0); q.fillStyle = L.bg; q.fillRect(0, 0, W, H);
       const vg = q.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, rgba(L.accent, .07)); vg.addColorStop(.55, 'rgba(74,14,109,.16)'); vg.addColorStop(1, rgba(L.bg, 0));
-      q.fillStyle = vg; q.fillRect(0, 0, W, H);
+      if (!CALM()) { q.fillStyle = vg; q.fillRect(0, 0, W, H); }   // calm: flat, like the screens
       const S = Math.min(W, H) * .62, path = new Path2D(L.motif);   // the 64x64 motif: its top-left half in the top-left corner, its bottom-right half in the bottom-right corner
       q.strokeStyle = rgba(L.accent, .1); q.lineCap = 'round'; q.lineJoin = 'round';
       for (const [ox, oy, tl] of [[0, 0, true], [W - S, H - S, false]]) {
