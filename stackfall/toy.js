@@ -135,8 +135,19 @@
     padBus = ctx.createGain(); padBus.connect(wideBus);
   }
   const padOut = () => padBus || master, wideOut = () => wideBus || master, verbOut = () => verbBus || master;
+  // SHARED REVERBS (Dec 20, crackle fix): the game had five long stereo convolution reverbs running at once (soft, bank, black hole, melody,
+  // laser), the heaviest thing in the sound on a phone. Now there are two: a SHORT room (1.8 s) and a LONG hall (3.2 s). Each old reverb
+  // keeps its own name and send level, it just feeds one of these two.
+  const sharedVerbs = {};
+  function sharedVerb(kind) {
+    const v = sharedVerbs[kind]; if (v && v.context === ctx) return v;
+    const sec = kind === 'long' ? 3.2 : 1.8, pw = kind === 'long' ? 2.3 : 2.6, len = Math.floor(ctx.sampleRate * sec), buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * .35; d[i] = lp * Math.pow(1 - i / len, pw) * 1.6; } }
+    const cv = ctx.createConvolver(); cv.buffer = buf; cv.connect(verbOut()); return (sharedVerbs[kind] = cv);
+  }
+  const verbSend = (kind, amt) => { const gn = ctx.createGain(); gn.gain.value = amt; gn.connect(sharedVerb(kind)); return gn; };
   function duck(t, depth) {   // the pads step back for a moment so the main arp and clears read clearly in the middle
-    if (!padBus) return; const g0 = padBus.gain; hold(g0, t); g0.setTargetAtTime(1 - depth, t, .008); g0.setTargetAtTime(1, t + .06, .14);
+    if (!padBus) return; const g0 = padBus.gain; hold(g0, t); g0.setTargetAtTime(1 - depth, t, .025); g0.setTargetAtTime(1, t + .08, .16);   // Dec 20: softer dip (8 ms dips on every note ticked)
   }
   function echo() {   // tempo-synced ping-pong echo (dotted 8th each side), filtered soft
     if (!echoN || echoN.ctx !== ctx) {
@@ -207,9 +218,7 @@
   let softVerbIn = null, softNoise = null;
   function softVerb() {
     if (softVerbIn && softVerbIn.context === ctx) return softVerbIn;
-    const len = Math.floor(ctx.sampleRate * 2.6), buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * .3; d[i] = lp * Math.pow(1 - i / len, 2.4) * 1.7; } }
-    const cv = ctx.createConvolver(); cv.buffer = buf; softVerbIn = ctx.createGain(); softVerbIn.connect(cv); cv.connect(verbOut()); return softVerbIn;
+    return (softVerbIn = verbSend('long', 1));
   }
   function noiseBuf() {
     if (softNoise && softNoise.sampleRate === ctx.sampleRate) return softNoise;
@@ -527,8 +536,17 @@
   let toastT = 0; function toast(m) { if (G.on) return; const el = $('toast');   // Phill: no pop-ups during the game
      el.textContent = m; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); }
 
+  // TEST ONLY (Phill, Dec 20: "I'll test both first"): a switch on the start card between a BIG audio buffer ('playback': fewer crackles
+  // on phones, a little more delay) and the SNAPPY default ('interactive'). Picked before Start, remembered; comes out once Phill picks.
+  const bufBig = () => { try { return localStorage.getItem('sf.bufTest') !== 'snappy'; } catch (e) { return true; } };
+  { const sb = $('startBtn'); if (sb) { const bt = document.createElement('button'); bt.id = 'bufTest'; bt.className = 'pill';
+      const lab = () => { bt.textContent = bufBig() ? 'Sound buffer: BIG (smoother) · tap to switch' : 'Sound buffer: SNAPPY (default) · tap to switch'; };
+      bt.onclick = () => { try { localStorage.setItem('sf.bufTest', bufBig() ? 'snappy' : 'big'); } catch (e) {} lab(); }; lab(); sb.after(bt); } }
   $('startBtn').onclick = async () => {
-    ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9;
+    // Dec 20 (Phill: static, clicks, sound lagging on his phone): a bigger output buffer so the phone's audio thread doesn't run dry
+    // (dropouts are heard as crackle). Notes are started on the game's own clock, so the extra delay is the same for every sound.
+    const AC = window.AudioContext || window.webkitAudioContext; try { ctx = new AC({ latencyHint: bufBig() ? 'playback' : 'interactive' }); } catch (e) { ctx = new AC(); }
+    master = ctx.createGain(); master.gain.value = .9;
     // a gentle limiter on the way out: a clear's chord flourish could peak past full scale and crackle (clipping heard as a harsh stab)
     const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -8; lim.knee.value = 6; lim.ratio.value = 10; lim.attack.value = .003; lim.release.value = .2; lim.connect(ctx.destination); mixBuild(lim);   // Dec 20: the mix bus (EQ, air, glue) now sits before the limiter
     try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1500))]); } catch (e) {}
@@ -961,10 +979,10 @@
     const ch = GPROG[Math.max(0, G.chord)] || GPROG[0], b = 72 + ch.root - (ch.root > 6 ? 12 : 0), step = 15 / (T.bpm || 120);
     if (to === 'surge' && t - (G.surgeAt || -9) > 1.5) { G.surgeAt = t;
       const tones = [0, ch.iv[1], ch.iv[2], ch.iv[3], 12, 12 + ch.iv[1], 12 + ch.iv[2], 12 + ch.iv[3], 24].map((iv) => b + iv);
-      tones.forEach((m, i) => chime(m, t + .01 + i * step, .022 + .002 * i));
-      if (airShelf) { const a = airShelf.gain; hold(a, t); a.setTargetAtTime(3, t, .15); a.setTargetAtTime(0, t + tones.length * step + .4, 1.2); }
+      tones.forEach((m, i) => chime(m, t + .01 + i * step, .014 + .0015 * i));   // Dec 20 (Phill via PM): a little quieter
+      if (airShelf) { const a = airShelf.gain; hold(a, t); a.setTargetAtTime(2, t, .15); a.setTargetAtTime(0, t + tones.length * step + .4, 1.2); }
     } else if (from === 'surge' && t - (G.runAt == null ? -9 : G.runAt) < 1.2 && t - (G.surgeEndAt || -9) > 1.5) { G.surgeEndAt = t;
-      chime(b + 24, t + .02, .03); chime(b + 24 + ch.iv[2], t + .02 + step * 2, .024); }
+      chime(b + 24, t + .02, .02); chime(b + 24 + ch.iv[2], t + .02 + step * 2, .016); }
   }
   function waveCalc() {
     if (!waveOn()) { G.wave = ''; return; }
@@ -1216,9 +1234,7 @@
   let bankVerbIn = null;
   function bankVerb() {   // the player's own sound, sent into a 2.2 s reverb
     if (bankVerbIn && bankVerbIn.context === ctx) return bankVerbIn;
-    const len = Math.floor(ctx.sampleRate * 2.2), buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * .4; d[i] = lp * Math.pow(1 - i / len, 2.5) * 1.5; } }
-    const cv = ctx.createConvolver(); cv.buffer = buf; bankVerbIn = ctx.createGain(); bankVerbIn.gain.value = .6; bankVerbIn.connect(cv); cv.connect(verbOut()); return bankVerbIn;
+    return (bankVerbIn = verbSend('short', .6));
   }
   function gPlay(s, m, when) {
     duck(when, .22);   // Dec 20: pads lean back under the main arp
@@ -1262,7 +1278,7 @@
     if (!ctx) return; if (h === false) G.bhFedAt = -9;   // false = stop now (pause, game over, exit)
     if (h && !T.muted && !G.over && !G.paused) { G.bhFedAt = t; G.bhDroneHole = h; }
     const live = G.bhDroneHole && G.stacks.includes(G.bhDroneHole) && t - (G.bhFedAt || -9) < .4 && !T.muted && !G.over && !G.paused;
-    if (!live) { if (bhD) { const d = bhD; bhD = null; d.out.gain.cancelScheduledValues(ctx.currentTime); d.out.gain.setTargetAtTime(0, ctx.currentTime, .15); setTimeout(() => d.stop.forEach((n) => { try { n.stop(); } catch (e) {} }), 1200); } return; }
+    if (!live) { if (bhD) { const d = bhD; bhD = null; hold(d.out.gain, ctx.currentTime); d.out.gain.setTargetAtTime(0, ctx.currentTime, .15);   /* Dec 20: hold first (a bare cancel jumped and clicked) */ setTimeout(() => d.stop.forEach((n) => { try { n.stop(); } catch (e) {} }), 1200); } return; }
     const hh = G.bhDroneHole, ct = ctx.currentTime, ch = GPROG[Math.max(0, G.chord)] || GPROG[0], m = 48 + ch.root - (ch.root > 6 ? 12 : 0);
     if (!bhD) {
       const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); out.gain.value = 0; lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = .8;
@@ -1320,9 +1336,7 @@
   let bhVerbNode = null;
   function bhVerb() {   // a longer, softer reverb than the beams': 3.4 s tail
     if (bhVerbNode && bhVerbNode.context === ctx) return bhVerbNode;
-    const len = Math.floor(ctx.sampleRate * 3.4), buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * .35; d[i] = lp * Math.pow(1 - i / len, 2.2) * 1.6; } }
-    bhVerbNode = ctx.createConvolver(); bhVerbNode.buffer = buf; bhVerbNode.connect(verbOut()); return bhVerbNode;
+    return (bhVerbNode = verbSend('long', 1));
   }
   function gEnter(s, b, t) {
     if (s.bh && !LASER) bhMelody(t);   // laser game: the hole's melody runs in 8th notes while light streams in (bhStream8)
@@ -1385,9 +1399,7 @@
     if (i < 0) return m - 4; const j = i - 2; return j >= 0 ? oct * 12 + sc[j] : (oct - 1) * 12 + sc[j + n]; };
   let melVerbNode = null;
   function melVerb() { if (melVerbNode && melVerbNode.context === ctx) return melVerbNode;
-    const len = Math.floor(ctx.sampleRate * 2.2), buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6) * .9; }
-    melVerbNode = ctx.createConvolver(); melVerbNode.buffer = buf; melVerbNode.connect(verbOut()); return melVerbNode; }
+    return (melVerbNode = verbSend('short', .7)); }
   function melNote(kind, m, at, len) {   // lead: bright detuned saws + vibrato; harmony: softer saw/triangle; arp: short plucky square
     if (!ctx || T.muted) return;
     const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), f = hz(m), end = at + len;
@@ -1433,7 +1445,7 @@
   function burnSound(t, o) {
     if (!ctx) return;
     const want = o && !T.muted && !G.over;
-    if (!want) { if (burnS) { const b = burnS; burnS = null; b.out.gain.cancelScheduledValues(ctx.currentTime); b.out.gain.setTargetAtTime(0, ctx.currentTime, .06); setTimeout(() => b.stop.forEach((n) => { try { n.stop(); } catch (e) {} }), 600); } return; }
+    if (!want) { if (burnS) { const b = burnS; burnS = null; hold(b.out.gain, ctx.currentTime); b.out.gain.setTargetAtTime(0, ctx.currentTime, .06); setTimeout(() => b.stop.forEach((n) => { try { n.stop(); } catch (e) {} }), 600); } return; }
     const ct = ctx.currentTime, root = 36 + ((GPROG[Math.max(0, G.chord)] || GPROG[0]).root + 4) % 12 - 4;   // C2..G#2 neighbourhood
     if (!burnS) {
       const out = ctx.createGain(); out.gain.value = 0; out.connect(master);
@@ -1757,7 +1769,7 @@
     if (!ctx || T.muted || G.paused || !G.on) lv = 0;
     if (!lv) { if (pullPad) { const p = pullPad; if (!p.off) { p.off = true; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, .5); p.stopAt = t + 3; } if (t > p.stopAt) { for (const o of p.oscs) o.o.stop(); pullPad = null; } } return; }
     const ch = GPROG[Math.max(0, G.chord)], r = 48 + ch.root - (ch.root > 6 ? 12 : 0), notes = [r, r + 12, r + 12 + ch.iv[1], r + 12 + ch.iv[2], r + 24 + ch.iv[3]];
-    if (pullPad && pullPad.off) { for (const o of pullPad.oscs) o.o.stop(t + .1); pullPad = null; }
+    if (pullPad && pullPad.off) { hold(pullPad.out.gain, t); pullPad.out.gain.setTargetAtTime(0, t, .02); for (const o of pullPad.oscs) o.o.stop(t + .15); pullPad = null; }   // Dec 20: fade before stopping (it cut off mid-sound)
     if (!pullPad) { const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), vib = ctx.createOscillator(), vg = ctx.createGain();
       lp.type = 'lowpass'; lp.frequency.value = 500; lp.Q.value = .3; lp.connect(out); out.connect(padOut()); wet.gain.value = 1.1; out.connect(wet); wet.connect(bhVerb());
       vib.frequency.value = .3; vg.gain.value = 6; vib.connect(vg); vib.start(t); out.gain.setValueAtTime(0, t);
@@ -1783,7 +1795,7 @@
     if (!on) { if (rubPad) { const p = rubPad; if (!p.off) { p.off = true; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, .6); p.stopAt = t + 4; } if (t > p.stopAt) { for (const o of p.oscs) o.stop(); rubPad = null; } } return; }
     const ch = GPROG[Math.max(0, G.chord)], r = 48 + ch.root - (ch.root > 6 ? 12 : 0);
     const lo = [r, r + 7], hi = [r + 12 + ch.iv[1], r + 12 + ch.iv[2], r + 24 + ch.iv[3]];
-    if (rubPad && rubPad.off) { for (const o of rubPad.oscs) o.stop(t + .1); rubPad = null; }
+    if (rubPad && rubPad.off) { hold(rubPad.out.gain, t); rubPad.out.gain.setTargetAtTime(0, t, .02); for (const o of rubPad.oscs) o.stop(t + .15); rubPad = null; }
     if (!rubPad) { const out = ctx.createGain(), wet = ctx.createGain(), trem = ctx.createGain(), purr = ctx.createOscillator(), pd = ctx.createGain(), oscs = [], side = {};
       out.gain.setValueAtTime(0, t); trem.gain.value = 1; trem.connect(out); out.connect(padOut()); wet.gain.value = 1.2; out.connect(wet); wet.connect(bhVerb());
       purr.type = 'sine'; purr.frequency.value = 1.5; pd.gain.value = 0; purr.connect(pd); pd.connect(trem.gain); purr.start(t); oscs.push(purr);
@@ -2183,9 +2195,7 @@
   let lzVerbNode = null;
   function lzVerb() {   // one small shared reverb (1.6 s decaying noise impulse)
     if (lzVerbNode && lzVerbNode.context === ctx) return lzVerbNode;
-    const len = Math.floor(ctx.sampleRate * 1.6), buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
-    lzVerbNode = ctx.createConvolver(); lzVerbNode.buffer = buf; lzVerbNode.connect(verbOut()); return lzVerbNode;
+    return (lzVerbNode = verbSend('short', .75));
   }
   const inView = (a, b) => !((a[0] < 0 && b[0] < 0) || (a[0] > W && b[0] > W) || (a[1] < 0 && b[1] < 0) || (a[1] > H && b[1] > H));
   // Phill (Dec 7): the crossing sound is no longer a stab: a subtle synth chord that swells in smoothly (slow attack),
