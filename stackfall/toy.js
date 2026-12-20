@@ -2497,6 +2497,7 @@
   const wfOn = () => WF_SET.has(aimMode) && foldMode();
   const TD = { fold: { aim: { fr: 155, up: 170 }, move: { fl: 125, up: 150 } }, slab: { aim: { fr: 95, up: 185 }, move: { fl: 105, up: 130 } }, REACH: 50, REACH90: 105 };
   const tdNow = () => (W / H < .72 ? TD.slab : TD.fold), WF_AIM_ROT = 25 * Math.PI / 180;
+  const wfGone = [];   // released Glide controls, fading out (Silk Rail)
   const WF_LO = .45, WF_V0 = 40, WF_V1 = 150, WF_V2 = 520, WF_HI = 1.7, wfV = new Map(), wfP = new Map();   // speed curve from his median / p90 speeds
   function wfK(id, d, ts) {   // trackpad-style speed curve: slow thumb = fine, fast swing = boosted; nothing else
     const st = wfV.get(id) || { t: ts, v: 0 }, dt = clamp((ts - st.t) / 1000, .004, .1), v = st.v * .65 + Math.abs(d) / dt * .35; st.t = ts; st.v = v; wfV.set(id, st);
@@ -2517,9 +2518,9 @@
   // B: THUMBSTICK sizes: full tilt at WF_STK_R (a bit past his median reach), dead zone the size of his resting jitter
   const WF_STK_R = 64, WF_STK_DEAD = 5, WF_STK_EXP = 2, WF_STK_AIM = 2.8, WF_STK_RAIL = 1.15;   // 2.8 rad/s = 160 deg/s, his big-swing speed
   const wfTilt = (p, id) => { const a = wfAlong(id, p.x - p.ax, p.y - p.ay), m = Math.abs(a); return m <= WF_STK_DEAD ? 0 : Math.sign(a) * Math.pow(clamp((m - WF_STK_DEAD) / (WF_STK_R - WF_STK_DEAD), 0, 1), WF_STK_EXP); };
-  function wfDown(e, sl) { wfP.set(e.pointerId, { id: sl.id, ax: e.clientX, ay: e.clientY, x: e.clientX, y: e.clientY, dx0: e.clientX, dy0: e.clientY }); if (aimMode === 'wfPoint') wfTInit(); }
+  function wfDown(e, sl) { wfP.set(e.pointerId, { id: sl.id, ax: e.clientX, ay: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now(), mv: -1e9 }); if (aimMode === 'wfPoint') wfTInit(); }
   function wfMove(e, sl, dx, dy) {
-    const p = wfP.get(e.pointerId); if (!p) return; p.x = e.clientX; p.y = e.clientY;
+    const p = wfP.get(e.pointerId); if (!p) return; p.x = e.clientX; p.y = e.clientY; p.mv = performance.now();
     if (aimMode === 'wfStick') {   // the ring follows the thumb if it goes past the edge, so it never runs out of room
       const ox = p.x - p.ax, oy = p.y - p.ay, d = Math.hypot(ox, oy); if (d > WF_STK_R) { p.ax = p.x - ox / d * WF_STK_R; p.ay = p.y - oy / d * WF_STK_R; }
       if (sl.id === 'aim') wfAimMoveAt = performance.now(); return; }
@@ -2537,6 +2538,20 @@
       if (p.id === 'aim') setAimAng(aimAng + k * WF_STK_AIM * dt); else railTarget = clamp(railTarget + k * WF_STK_RAIL * dt * (W - 2 * RAIL_PAD) / W, 0, 1); }
     if (aimMode === 'wfPoint') { wfTInit(); wfTClamp(); const c = cannon(); setAimAng(Math.atan2(wfT.y - c.y, wfT.x - c.x)); } else wfT.x = null;
   }
+  // GLIDE LOOK = SILK RAIL (Phill picked it, Dec 20; ChatGPT's design, StackFall-Joystick-Graphics-v1): a solid 1 px rail +/-105 px through
+  // the touch-down point along the thumb's line (alpha .4), even 6 px ticks every 18 px (alpha .52) that slide with the aim / cannon, and a
+  // 16 px thumb ring (1.3 px, alpha .8): cream when pressed, ice #BFF3FF while moving. Fades in over 90 ms (ease-out) and out over 130 ms
+  // (ease-in) after release; drawing only, input is never delayed. No fill, blur or shadow.
+  const SILK_L = 105, SILK_TICK = 18;
+  function silkRail(p, r, k) {
+    if (k <= 0) return; const ca = Math.cos(r), sa = Math.sin(r), val = p.id === 'aim' ? (aimAng - AIM_MIN) / wfRange : railX, ph = ((val * wfAimLen()) % SILK_TICK + SILK_TICK) % SILK_TICK;
+    g.save(); g.lineCap = 'round'; g.lineWidth = 1; g.strokeStyle = rgba('#FDE8B9', .4 * k);
+    g.beginPath(); g.moveTo(p.ax - ca * SILK_L, p.ay - sa * SILK_L); g.lineTo(p.ax + ca * SILK_L, p.ay + sa * SILK_L); g.stroke();
+    g.strokeStyle = rgba('#FDE8B9', .52 * k); g.beginPath();
+    for (let d = -SILK_L + ph; d <= SILK_L; d += SILK_TICK) { const cx = p.ax + ca * d, cy = p.ay + sa * d; g.moveTo(cx + sa * 3, cy - ca * 3); g.lineTo(cx - sa * 3, cy + ca * 3); }
+    g.stroke(); const moving = performance.now() - (p.mv || -1e9) < 120;
+    g.lineWidth = 1.3; g.strokeStyle = rgba(moving ? '#BFF3FF' : '#FDE8B9', .8 * k); g.beginPath(); g.arc(p.x, p.y, 16, 0, 7); g.stroke(); g.restore();
+  }
   function drawWF() {   // thin wireframes only; ghost outlines show where the thumbs naturally rest while no thumb is down
     const td = tdNow(), C = (a) => rgba('#FDE8B9', a), held = [...wfP.values()], t = performance.now() / 1000;
     g.save(); g.lineWidth = 1.2; g.lineCap = 'round';
@@ -2544,19 +2559,17 @@
     const ring = (x, y, R, a, dash) => { g.strokeStyle = C(a); g.setLineDash(dash || []); g.beginPath(); g.arc(x, y, R, 0, 7); g.stroke(); g.setLineDash([]); };
     for (const id of ['aim', 'move']) { if (held.some((p) => p.id === id)) continue;   // resting ghost: an oval on his natural line at his rest spot
       const x = id === 'aim' ? W - td.aim.fr : td.move.fl, y = H - (id === 'aim' ? td.aim.up : td.move.up), r = wfAxis(id);
+      if (aimMode === 'wfGlide') { g.lineWidth = 1; g.strokeStyle = C(.26); g.setLineDash([5, 6]); g.beginPath(); g.ellipse(x, y, 45, 12, r, 0, 7); g.stroke(); g.setLineDash([]); g.lineWidth = 1.2; continue; }   // Silk Rail rest oval
       g.strokeStyle = C(.16); g.setLineDash([4, 6]); g.beginPath(); g.ellipse(x, y, TD.REACH90 * (id === 'aim' ? 1 : .85), 26, r, 0, 7); g.stroke(); g.setLineDash([]); line(x, y, r, 18, .22); }
     for (const p of held) { const r = wfAxis(p.id);
-      if (aimMode === 'wfGlide') {   // a ruler along the thumb's line; its ticks slide as the aim / cannon moves
-        const val = p.id === 'aim' ? (aimAng - AIM_MIN) / wfRange : railX, ph = ((val * wfAimLen()) % 18 + 18) % 18, L = TD.REACH90;
-        line(p.ax, p.ay, r, L, .45); g.strokeStyle = C(.55);
-        for (let s = -L + ph; s <= L; s += 18) { const cx = p.ax + Math.cos(r) * s, cy = p.ay + Math.sin(r) * s, n = 5 * (1 - Math.abs(s) / L) + 2; g.beginPath(); g.moveTo(cx - Math.sin(r) * n, cy + Math.cos(r) * n); g.lineTo(cx + Math.sin(r) * n, cy - Math.cos(r) * n); g.stroke(); }
-        ring(p.x, p.y, 16, .8); }
+      if (aimMode === 'wfGlide') { silkRail(p, r, Math.min(1, (performance.now() - p.t0) / 90)); }
       else if (aimMode === 'wfStick') {   // outer ring, dead zone, the line that counts, knob, and a bar for how hard it's tilted
         const ox = p.x - p.ax, oy = p.y - p.ay, k = wfTilt(p, p.id);
         ring(p.ax, p.ay, WF_STK_R, .4); ring(p.ax, p.ay, WF_STK_DEAD + 2, .3, [2, 3]); line(p.ax, p.ay, r, WF_STK_R, .3, [3, 5]);
         g.strokeStyle = C(.9); g.lineWidth = 3; g.beginPath(); g.moveTo(p.ax, p.ay); g.lineTo(p.ax + Math.cos(r) * k * WF_STK_R, p.ay + Math.sin(r) * k * WF_STK_R); g.stroke(); g.lineWidth = 1.2;
         ring(p.ax + ox, p.ay + oy, 15, .85); }
       else { ring(p.x, p.y, 16, p.id === 'aim' ? .5 : .8); if (p.id === 'move') line(p.ax, p.ay, r, TD.REACH90 * .85, .3); } }
+    for (let i = wfGone.length - 1; i >= 0; i--) { const q = wfGone[i], u = (performance.now() - q.up) / 130; if (u >= 1 || aimMode !== 'wfGlide') { wfGone.splice(i, 1); continue; } silkRail(q, wfAxis(q.id), Math.min(1, (q.up - q.t0) / 90) * (1 - u * u)); }
     if (aimMode === 'wfPoint') { wfTInit(); const on = held.some((p) => p.id === 'aim'), x = wfT.x, y = wfT.y;   // the target crosshair on the field
       ring(x, y, 12, on ? .9 : .5); for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + (on ? 0 : t * .4); g.strokeStyle = C(on ? .9 : .5); g.beginPath(); g.moveTo(x + Math.cos(a) * 6, y + Math.sin(a) * 6); g.lineTo(x + Math.cos(a) * 18, y + Math.sin(a) * 18); g.stroke(); } }
     g.restore();
@@ -2738,7 +2751,7 @@
     if (joyOn()) foldJoy.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const jv = joyV.get(e.pointerId) || { t: e.timeStamp, v: 0 }, vdt = Math.max(1, e.timeStamp - jv.t) / 1000, vNow = jv.v * .6 + Math.abs(e.clientX - lx) / vdt * .4; joyV.set(e.pointerId, { t: e.timeStamp, v: vNow });
     const u = clamp(foldVal(sl) + (e.clientX - lx) / (sl.x1 - sl.x0) * (joyOn() ? joyGain(sl, e.clientX, e.clientY, vNow) : fitScrub() ? fitK(e.pointerId, e.clientX - lx, e.timeStamp) : fineK(sl, e.clientY)), 0, 1); setAimAng(AIM_MIN + u * (AIM_MAX - AIM_MIN)); }, true);
-  const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId); foldLastX.delete(e.pointerId); foldJoy.delete(e.pointerId); joyV.delete(e.pointerId); floatC.delete(e.pointerId); fitS.delete(e.pointerId); fitS.delete('s' + e.pointerId); fitS.delete('a' + e.pointerId); wfP.delete(e.pointerId); wfV.delete(e.pointerId);
+  const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId); foldLastX.delete(e.pointerId); foldJoy.delete(e.pointerId); joyV.delete(e.pointerId); floatC.delete(e.pointerId); fitS.delete(e.pointerId); fitS.delete('s' + e.pointerId); fitS.delete('a' + e.pointerId); { const q = wfP.get(e.pointerId); if (q) { q.up = performance.now(); wfGone.push(q); } } wfP.delete(e.pointerId); wfV.delete(e.pointerId);
     if (sl.id === 'aim' && firing && firing.key) firing = null; try { localStorage.setItem('bhd.toy.aim', aimAng); localStorage.setItem('bhd.toy.rail', railTarget); } catch (err) {} };
   cv.addEventListener('pointerup', foldUp, true); cv.addEventListener('pointercancel', foldUp, true);
   function drawJoy(sl, on) {   // round see-through pad; rings brighter where the aim is fast
