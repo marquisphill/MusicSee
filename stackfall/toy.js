@@ -1426,18 +1426,20 @@
   }
   // REFRACTION INSIDE SHAPES (Phill, Dec 20): "make it so the beam refracts inside the shape at least 5 times and changes depending on the
   // angle of the laser". The shapes act like crystal (IN_N): the beam bends at the wall it came in through (Snell's law, using the laser's
-  // real direction and the wall it crossed), then bounces round the inner walls IN_BOUNCES times (at least IN_MIN). A nudge of the laser
-  // changes the entry angle, and every bounce after that magnifies it, so the pattern inside swings with your aim. Two faint companion rays
-  // bend a little less and a little more (warm and cool), so the split shows the refraction and widens with steeper angles.
-  const IN_N = 1.5, IN_DISP = .045, IN_BOUNCES = 8, IN_MIN = 5;
+  // real direction and the wall it crossed), then bounces round the inner walls IN_BOUNCES times (at least IN_MIN). Real crystal shrinks the
+  // angle, which looked frozen, and a straight-on beam just went up and back down one line (checked in the browser), so the bent angle is
+  // widened IN_GAIN x and each shape has its own small twist (IN_TWIST): a nudge of the laser swings the whole pattern, and every bounce after
+  // that magnifies it. Two faint companion rays bend a little less and a little more (warm and cool), so the split shows the refraction.
+  const IN_N = 1.5, IN_DISP = .06, IN_BOUNCES = 8, IN_MIN = 5, IN_GAIN = 3, IN_TWIST = [.3, .5], IN_MAX = 1.35;
   function innerBeams(s, n = IN_BOUNCES, eta = IN_N) {   // the refracted beam's path inside a shape, from where the light got in
     const walls = s.segs.concat(s.doorSeg ? [s.doorSeg] : []).map(([P, Q]) => [s.x + P[0], s.y + P[1], s.x + Q[0], s.y + Q[1]]), out = [];
     let px = s.x + s.entry.x, py = s.y + s.entry.y, dx = s.entry.dx, dy = s.entry.dy; out.push([px, py]);
-    // the wall it came in through: the one nearest the entry point; N = its normal facing the incoming light
+    // the wall it came in through: the one nearest the entry point; (ix, iy) = its normal pointing into the shape
     let bw = null, bd = Infinity; for (const w of walls) { const d = segDist(px, py, w[0], w[1], w[2], w[3]); if (d < bd) { bd = d; bw = w; } }
-    if (bw) { const ex = bw[2] - bw[0], ey = bw[3] - bw[1], L = Math.hypot(ex, ey) || 1; let nx = -ey / L, ny = ex / L; if (dx * nx + dy * ny > 0) { nx = -nx; ny = -ny; }
-      const ci = -(dx * nx + dy * ny), r = 1 / eta, k = 1 - r * r * (1 - ci * ci);   // light goes from air into a denser shape, so k >= 0
-      if (k >= 0) { const ct = Math.sqrt(k); dx = r * dx + (r * ci - ct) * nx; dy = r * dy + (r * ci - ct) * ny; const m = Math.hypot(dx, dy) || 1; dx /= m; dy /= m; } }
+    if (bw) { const ex = bw[2] - bw[0], ey = bw[3] - bw[1], L = Math.hypot(ex, ey) || 1; let ix = -ey / L, iy = ex / L; if (dx * ix + dy * iy < 0) { ix = -ix; iy = -iy; }
+      const ti = Math.atan2(ix * dy - iy * dx, ix * dx + iy * dy), tt = Math.asin(clamp(Math.sin(ti) / eta, -1, 1));   // Snell: sin(in) = n sin(out)
+      const tw = (((s.seed || s.id || 0) * 1.37) % 1) - .5, twist = (tw >= 0 ? 1 : -1) * (IN_TWIST[0] + (IN_TWIST[1] - IN_TWIST[0]) * Math.abs(tw) * 2);
+      const th = IN_MAX * Math.tanh((twist + IN_GAIN * tt) / IN_MAX), c = Math.cos(th), sn = Math.sin(th); dx = ix * c - iy * sn; dy = ix * sn + iy * c; }
     for (let k = 0; k < n; k++) { let best = null; for (const w of walls) { const h = raySeg(px, py, dx, dy, w); if (h && h.t > 1 && (!best || h.t < best.t)) best = h; }
       if (!best) break; px += dx * best.t; py += dy * best.t; out.push([px, py]); const L = Math.hypot(best.ex, best.ey), nx = -best.ey / L, ny = best.ex / L, dn = dx * nx + dy * ny; dx -= 2 * dn * nx; dy -= 2 * dn * ny; }
     return out;
