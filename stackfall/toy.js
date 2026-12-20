@@ -529,11 +529,19 @@
   let toastT = 0; function toast(m) { if (G.on) return; const el = $('toast');   // Phill: no pop-ups during the game
      el.textContent = m; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); }
 
+  // TEST ONLY (Phill, Dec 20: "I'll test both first"): a switch on the start card between a BIG audio buffer ('playback': fewer crackles
+  // on phones, a little more delay) and the SNAPPY default ('interactive'). Picked before Start, remembered; comes out once Phill picks.
+  const bufBig = () => { try { return localStorage.getItem('sf.bufTest') !== 'snappy'; } catch (e) { return true; } };
+  // On the app screens the switch floats over the Tap to start screen (#sTap, built by screens.js after this file) and hides with it.
+  setTimeout(() => { const tap = $('sTap'), sb = tap || $('startBtn'); if (sb) { const bt = document.createElement('button'); bt.id = 'bufTest'; bt.className = 'pill'; bt.style.cssText = (tap ? 'position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;' : 'display:block;margin:14px auto 0;') + 'min-height:44px;padding:8px 16px;border-radius:22px;border:1px solid rgba(255,255,255,.4);background:rgba(0,0,0,.35);color:#fff;font:600 14px system-ui,sans-serif';
+      const lab = () => { bt.textContent = bufBig() ? 'Sound buffer: BIG (smoother) · tap to switch' : 'Sound buffer: SNAPPY (default) · tap to switch'; };
+      bt.onclick = (e) => { e.stopPropagation(); try { localStorage.setItem('sf.bufTest', bufBig() ? 'snappy' : 'big'); } catch (er) {} lab(); }; lab(); sb.after(bt);
+      if (tap) { const sync = () => { bt.hidden = tap.hidden; }; sync(); new MutationObserver(sync).observe(tap, { attributes: true, attributeFilter: ['hidden'] }); } } }, 0);
   async function audioStart(prog) {   // the first tap: unlock sound and load the samples (prog(done, total) reports real progress)
     if (ctx) return; const step = (k) => { try { prog && prog(k, 3); } catch (e) {} };
     // Dec 20 (Phill: static, clicks, sound lagging on his phone): a bigger output buffer so the phone's audio thread doesn't run dry
     // (dropouts are heard as crackle). Notes are started on the game's own clock, so the extra ~40 ms is the same for every sound.
-    try { ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: OPT.smoothAudio === true ? 'playback' : 'interactive' }); } catch (e) { ctx = new (window.AudioContext || window.webkitAudioContext)(); }   // Dec 20: bigger buffer held for Phill's pick; set SF_OPTS.smoothAudio = true to try it (no Settings switch)
+    try { ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: bufBig() ? 'playback' : 'interactive' }); } catch (e) { ctx = new (window.AudioContext || window.webkitAudioContext)(); }   // TEST ONLY: the start-screen BIG / SNAPPY switch (Sound Designer) until Phill picks
     master = ctx.createGain(); master.gain.value = .9 * (OPT.volume == null ? 1 : OPT.volume);
     // a gentle limiter on the way out: a clear's chord flourish could peak past full scale and crackle (clipping heard as a harsh stab)
     const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -8; lim.knee.value = 6; lim.ratio.value = 10; lim.attack.value = .003; lim.release.value = .2; lim.connect(ctx.destination); mixBuild(lim);   // Dec 20: the mix bus (EQ, air, glue) now sits before the limiter
@@ -966,10 +974,10 @@
     const ch = GPROG[Math.max(0, G.chord)] || GPROG[0], b = 72 + ch.root - (ch.root > 6 ? 12 : 0), step = 15 / (T.bpm || 120);
     if (to === 'surge' && t - (G.surgeAt || -9) > 1.5) { G.surgeAt = t;
       const tones = [0, ch.iv[1], ch.iv[2], ch.iv[3], 12, 12 + ch.iv[1], 12 + ch.iv[2], 12 + ch.iv[3], 24].map((iv) => b + iv);
-      tones.forEach((m, i) => chime(m, t + .01 + i * step, .022 + .002 * i));
-      if (airShelf) { const a = airShelf.gain; hold(a, t); a.setTargetAtTime(3, t, .15); a.setTargetAtTime(0, t + tones.length * step + .4, 1.2); }
+      tones.forEach((m, i) => chime(m, t + .01 + i * step, .014 + .0015 * i));   // Dec 20 (Phill via PM): a little quieter
+      if (airShelf) { const a = airShelf.gain; hold(a, t); a.setTargetAtTime(2, t, .15); a.setTargetAtTime(0, t + tones.length * step + .4, 1.2); }
     } else if (from === 'surge' && t - (G.runAt == null ? -9 : G.runAt) < 1.2 && t - (G.surgeEndAt || -9) > 1.5) { G.surgeEndAt = t;
-      chime(b + 24, t + .02, .03); chime(b + 24 + ch.iv[2], t + .02 + step * 2, .024); }
+      chime(b + 24, t + .02, .02); chime(b + 24 + ch.iv[2], t + .02 + step * 2, .016); }
   }
   function waveCalc() {
     if (!waveOn()) { G.wave = ''; return; }
