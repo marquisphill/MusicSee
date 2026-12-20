@@ -2572,7 +2572,7 @@
     const path = (arr) => { g.beginPath(); arr.forEach(([x, y], q) => q ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
     g.lineJoin = 'round'; const grp = beamGroups(sp);
     for (let j = grp.length - 1; j >= 0; j--) { const { k, pts: gp } = grp[j], a = beamAlpha(k), main = k === 0;
-      if (CALM()) { calmBeam(gp, SOLID_COL, k, a, path); continue; }
+      // Phill (Dec 20, "Calm, but with Dot's beam"): the calm look keeps Dot's three-layer magenta beam, so no calmBeam here
       if (k < 2) { g.strokeStyle = rgba(SOLID_COL, .13 * a); g.lineWidth = 7; path(gp); g.strokeStyle = rgba(SOLID_COL, .72 * a); g.lineWidth = 3; path(gp); g.strokeStyle = rgba('#FFF4EA', .95 * a); g.lineWidth = 1.25; path(gp); }   // Dot (P1) beam layers
       else { g.strokeStyle = rgba('#FD80C3', Math.min(.3, a * 1.5)); g.lineWidth = 1; path(gp); } }
     g.lineJoin = 'miter';
@@ -2601,7 +2601,7 @@
       const { k, pts: gp } = grp[j], a = beamAlpha(k), main = k === 0;
       // Dot (P1): primary (the beam and its first bank) = 7 px magenta .13 + 3 px magenta .72 + 1.25 px near-white .95 core; faint later bounces = one 1 px pink line up to .30, no halo
       const bc = goal && goal.s.bh ? '#FDC626' : '#F525C4';
-      if (CALM()) { calmBeam(gp, bc, k, a, gline); continue; }
+      // calm look keeps Dot's beam too (Phill, Dec 20)
       if (k < 2) { g.strokeStyle = rgba(bc, .13 * a); g.lineWidth = 7; gline(gp); g.strokeStyle = rgba(bc, .72 * a); g.lineWidth = 3; gline(gp); g.strokeStyle = rgba('#FFF4EA', .95 * a); g.lineWidth = 1.25; gline(gp); }
       else { g.strokeStyle = rgba('#FD80C3', Math.min(.3, a * 1.5)); g.lineWidth = 1; gline(gp); }
       if (k > 0 && k < 3) { glowDot(gp[0][0], gp[0][1], 2.3, bc, .7 * a); g.fillStyle = rgba('#FFF4EA', .9 * a); g.beginPath(); g.arc(gp[0][0], gp[0][1], 1, 0, 7); g.fill(); }   // bounce point: 2 px core + cached halo
