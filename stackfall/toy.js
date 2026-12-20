@@ -2587,7 +2587,7 @@
   const wfOn = () => WF_SET.has(aimMode) && foldMode();
   const TD = { fold: { aim: { fr: 155, up: 170 }, move: { fl: 125, up: 150 } }, slab: { aim: { fr: 95, up: 185 }, move: { fl: 105, up: 130 } }, REACH: 50, REACH90: 105 };
   const tdNow = () => (W / H < .72 ? TD.slab : TD.fold), WF_AIM_ROT = 25 * Math.PI / 180;
-  const wfGone = [];   // released Glide controls, fading out (Silk Rail)
+  const wfGone = []; let wfDT = 0;   // released Glide controls, fading out (Silk Rail)
   const WF_LO = .45, WF_V0 = 40, WF_V1 = 150, WF_V2 = 520, WF_HI = 1.7, wfV = new Map(), wfP = new Map();   // speed curve from his median / p90 speeds
   function wfK(id, d, ts) {   // trackpad-style speed curve: slow thumb = fine, fast swing = boosted; nothing else
     const st = wfV.get(id) || { t: ts, v: 0 }, dt = clamp((ts - st.t) / 1000, .004, .1), v = st.v * .65 + Math.abs(d) / dt * .35; st.t = ts; st.v = v; wfV.set(id, st);
@@ -2642,24 +2642,51 @@
     g.stroke(); const moving = performance.now() - (p.mv || -1e9) < 120;
     g.lineWidth = 1.3; g.strokeStyle = rgba(moving ? '#BFF3FF' : '#FDE8B9', .8 * k); g.beginPath(); g.arc(p.x, p.y, 16, 0, 7); g.stroke(); g.restore();
   }
+  // GLIDE LOOK v2 = CAPILLARY BLOOM (Phill picked it, Dec 20; Dot's design, StackFall-Joystick-Graphics-v2): liquid beads pulled through
+  // invisible glass. A split meniscus (two facing arcs) rides the thumb's projected spot on its line; behind it, two thin meniscus threads and
+  // a few beads trail the way you came, longer and with more beads the faster you drag (aim: cold ice #BFF3FF, cannon: warm amber #F2C46D).
+  // Visual only: the head follows the thumb instantly; only the trail's intensity eases (EMA ~50 ms). Enter 90 ms ease-out cubic, release
+  // 140 ms quadratic. Silk Rail (silkRail) is kept for reference but no longer drawn.
+  const CAP_COL = { aim: '#BFF3FF', move: '#F2C46D' }, CAP_BEAD_V = [5, -7, 9, -5, 7, -9];
+  function capArcs(x, y, r, R, lw, a, col) {   // two facing ~80 deg arcs (open left/right), in the rotated local frame
+    g.strokeStyle = rgba(col, a); g.lineWidth = lw; g.beginPath(); g.arc(x, y, R, -Math.PI / 2 - .7, -Math.PI / 2 + .7); g.moveTo(x + Math.cos(Math.PI / 2 + .7) * R, y + Math.sin(Math.PI / 2 + .7) * R); g.arc(x, y, R, Math.PI / 2 + .7, Math.PI / 2 - .7, true); g.stroke(); }
+  function capIdle(x, y, r, col) { g.save(); g.translate(x, y); g.rotate(r); g.lineCap = 'round'; capArcs(0, 0, r, 6, 1.2, .39, col);
+    g.fillStyle = rgba(col, .32); g.beginPath(); g.arc(-12, 0, 1, 0, 7); g.arc(12, 0, 1, 0, 7); g.fill(); g.restore(); }
+  function capBloom(p, r, k, dt) {
+    if (k <= 0) return; const ca = Math.cos(r), sa = Math.sin(r), aim = p.id === 'aim', col = CAP_COL[aim ? 'aim' : 'move'];
+    const s = (p.x - p.ax) * ca + (p.y - p.ay) * sa;   // signed travel along the thumb's line from touch-down
+    if (dt > 0 && !p.up) { const v = (s - (p.cs ?? s)) / Math.max(dt, .001); p.cs = s; const e = 1 - Math.exp(-dt / .05); p.cv = (p.cv || 0) + (v - (p.cv || 0)) * e;
+      if (Math.abs(p.cv) > 15) p.cd = Math.sign(p.cv); p.ct = (p.ct || 0) + ((Math.abs(p.cv) > 20 ? 1 : 0) - (p.ct || 0)) * (1 - Math.exp(-dt / .12)); }
+    const sp = Math.abs(p.cv || 0), f = clamp((sp - 180) / 300, 0, 1), ti = (p.ct || 0) * k, dir = p.cd || 1;
+    g.save(); g.translate(p.ax, p.ay); g.rotate(r); g.translate(s, 0); g.scale(dir, 1); g.lineCap = 'round'; g.lineJoin = 'round';
+    const hr = aim ? 8 : 7, grow = .7 + .3 * k;
+    capArcs(0, 0, 0, hr * grow, 1.35, (.65 + .07 * f) * k, col); capArcs(0, 0, 0, (hr + 3) * grow, .75, .2 * k, col);
+    if (ti > .02) {
+      const L = 31 + ((aim ? 48 : 40) - 31) * f;   // threads trail behind the head (local -x after the flip)
+      g.strokeStyle = rgba(col, (.32 + .11 * f) * ti); g.lineWidth = 1.05; g.beginPath();
+      g.moveTo(-2, -6); g.quadraticCurveTo(-L / 2, -13, -L, -4); g.moveTo(-2, 6); g.quadraticCurveTo(-L / 2, 12, -L, 4); g.stroke();
+      const nb = Math.round(3 + ((aim ? 6 : 4) - 3) * f);
+      for (let i = 0; i < nb; i++) { g.fillStyle = rgba(col, (.47 - .062 * i) * ti); g.beginPath(); g.arc(-10 - 7 * i, CAP_BEAD_V[i], i < 2 ? 1.55 : 1, 0, 7); g.fill(); } }
+    g.restore();
+  }
   function drawWF() {   // thin wireframes only; ghost outlines show where the thumbs naturally rest while no thumb is down
-    const td = tdNow(), C = (a) => rgba('#FDE8B9', a), held = [...wfP.values()], t = performance.now() / 1000;
+    const td = tdNow(), C = (a) => rgba('#FDE8B9', a), held = [...wfP.values()], t = performance.now() / 1000; wfDT = Math.min(.05, t - (drawWF.t || t)); drawWF.t = t;
     g.save(); g.lineWidth = 1.2; g.lineCap = 'round';
     const line = (x, y, r, L, a, dash) => { g.strokeStyle = C(a); g.setLineDash(dash || []); g.beginPath(); g.moveTo(x - Math.cos(r) * L, y - Math.sin(r) * L); g.lineTo(x + Math.cos(r) * L, y + Math.sin(r) * L); g.stroke(); g.setLineDash([]); };
     const ring = (x, y, R, a, dash) => { g.strokeStyle = C(a); g.setLineDash(dash || []); g.beginPath(); g.arc(x, y, R, 0, 7); g.stroke(); g.setLineDash([]); };
     for (const id of ['aim', 'move']) { if (held.some((p) => p.id === id)) continue;   // resting ghost: an oval on his natural line at his rest spot
       const x = id === 'aim' ? W - td.aim.fr : td.move.fl, y = H - (id === 'aim' ? td.aim.up : td.move.up), r = wfAxis(id);
-      if (aimMode === 'wfGlide') { g.lineWidth = 1; g.strokeStyle = C(.26); g.setLineDash([5, 6]); g.beginPath(); g.ellipse(x, y, 45, 12, r, 0, 7); g.stroke(); g.setLineDash([]); g.lineWidth = 1.2; continue; }   // Silk Rail rest oval
+      if (aimMode === 'wfGlide') { capIdle(x, y, r, CAP_COL[id]); continue; }   // Capillary Bloom resting meniscus
       g.strokeStyle = C(.16); g.setLineDash([4, 6]); g.beginPath(); g.ellipse(x, y, TD.REACH90 * (id === 'aim' ? 1 : .85), 26, r, 0, 7); g.stroke(); g.setLineDash([]); line(x, y, r, 18, .22); }
     for (const p of held) { const r = wfAxis(p.id);
-      if (aimMode === 'wfGlide') { silkRail(p, r, Math.min(1, (performance.now() - p.t0) / 90)); }
+      if (aimMode === 'wfGlide') { const u = Math.min(1, (performance.now() - p.t0) / 90); capBloom(p, r, 1 - (1 - u) ** 3, wfDT); }
       else if (aimMode === 'wfStick') {   // outer ring, dead zone, the line that counts, knob, and a bar for how hard it's tilted
         const ox = p.x - p.ax, oy = p.y - p.ay, k = wfTilt(p, p.id);
         ring(p.ax, p.ay, WF_STK_R, .4); ring(p.ax, p.ay, WF_STK_DEAD + 2, .3, [2, 3]); line(p.ax, p.ay, r, WF_STK_R, .3, [3, 5]);
         g.strokeStyle = C(.9); g.lineWidth = 3; g.beginPath(); g.moveTo(p.ax, p.ay); g.lineTo(p.ax + Math.cos(r) * k * WF_STK_R, p.ay + Math.sin(r) * k * WF_STK_R); g.stroke(); g.lineWidth = 1.2;
         ring(p.ax + ox, p.ay + oy, 15, .85); }
       else { ring(p.x, p.y, 16, p.id === 'aim' ? .5 : .8); if (p.id === 'move') line(p.ax, p.ay, r, TD.REACH90 * .85, .3); } }
-    for (let i = wfGone.length - 1; i >= 0; i--) { const q = wfGone[i], u = (performance.now() - q.up) / 130; if (u >= 1 || aimMode !== 'wfGlide') { wfGone.splice(i, 1); continue; } silkRail(q, wfAxis(q.id), Math.min(1, (q.up - q.t0) / 90) * (1 - u * u)); }
+    for (let i = wfGone.length - 1; i >= 0; i--) { const q = wfGone[i], u = (performance.now() - q.up) / 140; if (u >= 1 || aimMode !== 'wfGlide') { wfGone.splice(i, 1); continue; } capBloom(q, wfAxis(q.id), Math.min(1, (q.up - q.t0) / 90) * (1 - u) * (1 - u), 0); }
     if (aimMode === 'wfPoint') { wfTInit(); const on = held.some((p) => p.id === 'aim'), x = wfT.x, y = wfT.y;   // the target crosshair on the field
       ring(x, y, 12, on ? .9 : .5); for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + (on ? 0 : t * .4); g.strokeStyle = C(on ? .9 : .5); g.beginPath(); g.moveTo(x + Math.cos(a) * 6, y + Math.sin(a) * 6); g.lineTo(x + Math.cos(a) * 18, y + Math.sin(a) * 18); g.stroke(); } }
     g.restore();
