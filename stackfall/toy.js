@@ -831,6 +831,7 @@
           if (best >= 1) break; gCount--; const alt = gPiece(x, py, k2, fa, need, Rf), sc = canHit(alt, solids); if (sc > best) { best = sc; bestSt = alt; } }
         st = bestSt; G.reach = (G.reach || []).concat([[q.k, orig, best]]).slice(-200);
       }
+      if (q.wv) st.wv = q.wv;   // build / squeeze / surge (waves test)
       G.stacks.push(st); if (baseY != null && py > 0 && G.cleared > 0) burst(x, py, st.col || '#FDE8B9', now(), 10);   // shapes filling a gap pop in with a sparkle
     }
     if (LASER && !campOn && Math.random() < .55 && G.stacks.filter((o) => o.prism && !o.blue).length < 3) {   // Phill (laser version): more diamonds
@@ -878,7 +879,62 @@
     6: [[[.2, 0], [.5, -50], [.8, 0], [.2, -170], [.5, -220], [.8, -170]], [[.2, 0], [.8, 0], [.5, -90], [.2, -190], [.8, -190], [.5, -280]]],
   };
   const campStage = (l) => l === 1 || l === 6 ? 'breather' : l === 10 ? 'boss' : l === 9 ? 'spike' : l === 5 ? 'twist' : l >= 7 ? 'test' : 'learn';
+  // ---------- BUILD, SQUEEZE, SURGE (Phill, Dec 20; plan: https://claude.ai/artifact/UC4QDWzuprqB2Md8tuY9JC) ----------
+  // Test page only (waves.html sets window.SF_WAVES), World 1 only for now. Every level is one wave that cascades in as one stream:
+  //  BUILD   a hand-made set piece laid out on one smooth aim path (no random scatter), all openings facing down.
+  //  SQUEEZE extra shapes timed to crowd in with the diamond: a "gate" right under it (clear it to reach the diamond) and flankers at
+  //          the sides, outside the rainbow, that have to be cleared by hand before they sink into the pitch zone.
+  //  SURGE   a diamond with shapes sitting on its ray angles above it, so one steady aim lights several at once (the payoff).
+  // Mechanics are untouched: same shapes, light times, diamonds, fall speed, reach check (canHit), lives, band and boss.
+  const WAVES = !!window.SF_WAVES;
+  const WAVE_BUILD = {   // [x 0-1, y px above the piece's bottom row]; the aim sweeps through them in order
+    sweep3: [[.2, 0], [.5, -60], [.8, -120]],
+    sweepV: [[.5, 0], [.33, -110], [.67, -110], [.15, -220], [.85, -220]],
+    stairs: [[.2, 0], [.5, -95], [.8, -190]],
+    mirror: [[.2, 0], [.8, 0], [.35, -130], [.65, -130]],
+    cups: [[.2, 0], [.5, -40], [.8, 0]],
+    zigzag: [[.25, 0], [.75, -95], [.25, -190], [.75, -285]],
+  };
+  // the rainbow's ray slots above a diamond: [angle in degrees (-90 = straight up), distance px]; inner ring first, then the outer one
+  // between them. 7 rays span ~109 degrees, 18 apart, so every other ray gets a shape on the inner ring.
+  const SURGE_SLOTS = [[-90, 195], [-126, 195], [-54, 195], [-108, 350], [-72, 350]];
+  // World 1 script (level 1-10): build piece, squeeze (0 none, 1 gate, 2 gate + flanker, 3 gate + both flankers), surge shapes, a second wave
+  const WAVE_W1 = [
+    { b: 'sweep3', sq: 0, su: 3 }, { b: 'stairs', sq: 1, su: 3 }, { b: 'mirror', sq: 1, su: 4 }, { b: 'sweepV', sq: 2, su: 4 }, { b: 'cups', sq: 2, su: 5 },
+    { b: 'sweep3', sq: 0, su: 5 }, { b: 'zigzag', sq: 2, su: 5 }, { b: 'sweepV', sq: 3, su: 5 }, { b: 'sweep3', sq: 3, su: 5, two: true }, { b: null, sq: 0, su: 3 },
+  ];
+  function wavePieces(w, l) {
+    const sc = WAVE_W1[l - 1], kinds = W_KINDS[0], out = [], stage = campStage(l), easyNeed = stage === 'breather' || stage === 'boss' ? 2 + Math.round(w * .3) : undefined;
+    const kind = () => RND(kinds), top = () => out.length ? Math.min(...out.map((q) => q.y)) : 0;
+    if (sc.b) for (const [x, y] of WAVE_BUILD[sc.b]) out.push({ x, y, k: kind(), f: 'down', need: easyNeed, wv: 'build' });
+    const surge = (sq, su, blue) => {   // one squeeze + surge clump above what's there
+      const gap = out.length ? 230 - 30 * sq : 0, dy = out.length ? top() - gap - 110 : 0, Rf = Math.min(46, W * .115), edge = (Rf + EDGE_GAP + 116) / W, cx = edge >= .5 ? .5 : clamp(RND([.42, .5, .58]), edge, 1 - edge);   // a harder squeeze crowds in sooner; narrow screens keep the rainbow centred so its side shapes aren't squashed against the edge
+      const fx = (dx) => cx + dx / W;
+      if (sq >= 1) out.push({ x: cx, y: dy + 110, k: kind(), f: 'down', wv: 'squeeze' });   // the gate, right under the diamond
+      out.push({ x: cx, y: dy, k: 'prism', wv: 'surge' });
+      // the spike's double diamond: the blue one takes the middle slot, catches the clear one's middle ray and fans 11 rays into the rest
+      const slots = blue ? [...SURGE_SLOTS.slice(1, su), [-90, 380]] : SURGE_SLOTS.slice(0, su);
+      if (blue) out.push({ x: cx, y: dy - SURGE_SLOTS[0][1], k: 'blue', wv: 'surge' });
+      slots.forEach(([a, r]) => { const ra = a * Math.PI / 180; out.push({ x: fx(Math.cos(ra) * r), y: dy + Math.sin(ra) * r, k: kind(), f: 'down', need: easyNeed, wv: 'surge' }); });
+      const flank = sq >= 3 ? [.12, .88] : sq === 2 ? [RND([.12, .88])] : [];
+      for (const x of flank) out.push({ x, y: dy + 40, k: kind(), f: 'down', wv: 'squeeze' });   // outside the rainbow: clear these by hand
+    };
+    surge(sc.sq, sc.su, false);
+    if (sc.two) surge(sc.sq, sc.su, true);
+    return out;
+  }
+  const waveOn = () => WAVES && G.camp && G.world === 1;
+  // the phase the player is in right now (Sound Designer hooks the surge payoff on G.wave): 'surge' while a diamond's rainbow is lighting
+  // a shape, otherwise the phase of the lowest live shape on screen; '' when the test isn't on
+  function waveStep() {
+    if (!waveOn()) { G.wave = ''; return; }
+    const live = G.stacks.filter((s) => s.wv && clearable(s) && s.y + s.R > 0);
+    if (live.some((s) => s.litOn)) { G.wave = 'surge'; return; }
+    let low = null; for (const s of live) if (!low || s.y > low.y) low = s;
+    G.wave = low ? low.wv : 'build';
+  }
   function campPieces(w, l) {   // one level's formation: pieces {x, y, k, f, need?} like the FORM patterns
+    if (WAVES && w === 1) return wavePieces(w, l);
     const stage = campStage(l), easy = stage === 'breather' || stage === 'boss';
     const n = easy ? 3 : stage === 'learn' ? (l >= 3 ? 4 : 3) : stage === 'twist' ? 4 : stage === 'test' ? 5 : 6;
     let kinds = []; for (let k = 0; k < w; k++) kinds = kinds.concat(W_KINDS[k]);
@@ -2180,7 +2236,7 @@
     // Phill: black holes shouldn't arrive alone. Shapes keep coming while the hole is on its way; they only pause for the last
     // stretch before it lands (or if its spot stays busy too long), and start again right behind it.
     if (!G.custom && levelStep(t)) (G.camp ? campDirector : gDirector)(t);
-    if (G.camp && !G.over) { campStep(t); bandStep(dt, t); }   // never paused now (except the quick break before level 2): black holes join the queue instead of waiting for room
+    if (G.camp && !G.over) { campStep(t); bandStep(dt, t); waveStep(); }   // never paused now (except the quick break before level 2): black holes join the queue instead of waiting for room
     if (G.custom && !G.over && !G.stacks.some((s) => !s.solid || s.bh)) return gOver(t, true);   // the cascade is done
     if (Math.floor(t * 4) !== G.hudTick) { G.hudTick = Math.floor(t * 4); gHud(); }
     // balls: small sub-steps so they can't skip through thin walls (more when they're super fast)
@@ -3248,5 +3304,5 @@
     $('gExit').textContent = '✕ Build';
   }
   $('bPlay').onclick = () => bPlay();
-  window.__toy = { rub: () => ({ L: +rubE.L.toFixed(2), R: +rubE.R.toFixed(2), pad: !!rubPad, g: rubPad ? +rubPad.out.gain.value.toFixed(4) : null, ctx: ctx && ctx.state }), holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, aimAng: () => aimAng, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece, sweetEnd, setLevel, levelBreak, FORM2, clusterRing, colorBlast, makeBarrier, gClear, setWorld, campDeath, bandShow, campPieces, worldProg, worldMelody, clearable, thumbSummarize };
+  window.__toy = { rub: () => ({ L: +rubE.L.toFixed(2), R: +rubE.R.toFixed(2), pad: !!rubPad, g: rubPad ? +rubPad.out.gain.value.toFixed(4) : null, ctx: ctx && ctx.state }), holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, aimAng: () => aimAng, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece, sweetEnd, setLevel, levelBreak, FORM2, clusterRing, colorBlast, makeBarrier, gClear, setWorld, campDeath, bandShow, campPieces, wavePieces, worldProg, worldMelody, clearable, thumbSummarize };
 })();
