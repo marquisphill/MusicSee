@@ -1505,7 +1505,7 @@
     if (sp && sp.fan.length > 0 && G.stacks.includes(sp.prism && sp.prism.o)) G.prOnAt = t; if (sp && sp.blue && G.stacks.includes(sp.blue)) G.blueOnAt = t;
     const prOn = t - (G.prOnAt || -9) < .35, blueOn = t - (G.blueOnAt || -9) < .35;
     rubPadStep(t);
-    pullPadStep(pullOn() && sp && sp.pull ? sp.pull : 0, t); if (pullOn() && sp && sp.pullAim != null && G.on && !G.paused) { const da = Math.atan2(Math.sin(sp.pullAim - aimAng), Math.cos(sp.pullAim - aimAng)); setAimAng(aimAng + da * Math.min(1, dt * PULL_AIM_RATE)); }   // Phill: the pull also nudges the barrel toward the opening
+    pullPadStep(pullOn() && sp && sp.pull ? sp.pull : 0, t); if (pullOn() && sp && sp.pullAim != null && G.on && !G.paused && !wfThumbBusy()) { const da = Math.atan2(Math.sin(sp.pullAim - aimAng), Math.cos(sp.pullAim - aimAng)); setAimAng(aimAng + da * Math.min(1, dt * PULL_AIM_RATE)); wfMagnetPost(); }   // Phill: the pull also nudges the barrel toward the opening
     prismPadStep(prOn, t); if (prPad) prPad.out.gain.setTargetAtTime(blueOn ? PR_GAIN * .4 : PR_GAIN, t, .3);   // the clear prism steps back while the blue one sings
     bluePadStep(blueOn, t);
   }
@@ -1559,7 +1559,7 @@
   // away (about half the sideways shift the pull gives). Light only: the repel never moves the barrel (only the pull does). While the main beam is pulled, a warm pad in the
   // current chord swells: the closer the straight line would have passed to the opening's centre, the louder and brighter (still subtle).
   const PULL_AIM_RATE = 5.6, PULL_EXTRA = 30, REP_W = PULL_EXTRA / 2, REP_A = .16, PULL_GAIN = .055; let pullPad = null;
-  const pullOn = () => (aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo') && foldMode();
+  const pullOn = () => (aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo' || WF_SET.has(aimMode)) && foldMode() && aimAssist;
   function pullPadStep(lv, t) {
     if (!ctx || T.muted || G.paused || !G.on) lv = 0;
     if (!lv) { if (pullPad) { const p = pullPad; if (!p.off) { p.off = true; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, .5); p.stopAt = t + 3; } if (t > p.stopAt) { for (const o of p.oscs) o.o.stop(); pullPad = null; } } return; }
@@ -2405,14 +2405,19 @@
   let sliderPref = false; try { sliderPref = localStorage.getItem('bhd.sf.sliders') === '1'; } catch (e) {}
   // Phill (Dec 11, slab recording): the slot-block joysticks work on closed foldables and regular phones too: picking one in Aim control
   // turns it on for any screen (no separate "Slider controls" tick needed). Other modes keep the slab default (aim at the finger).
+  const WF_SET = new Set(['wfGlide', 'wfStick', 'wfPoint']);   // the wireframe joysticks (see WIREFRAME JOYSTICKS below)
   const BLOCK_SET = new Set(['blocksFloat', 'blocksSlider', 'blocksDuo', 'blocksDuo2', 'blocksDuo3', 'blocksDuo4', 'sprawl', 'bankDuo']);
-  const foldMode = () => sliderPref || BLOCK_SET.has(aimMode) || (W >= 600 && W / H > .72 && W / H < 1.45);
+  const foldMode = () => sliderPref || BLOCK_SET.has(aimMode) || WF_SET.has(aimMode) || (W >= 600 && W / H > .72 && W / H < 1.45);
   // AIM MODE test toggle (Phill, Dec 11): 'scrub' = slider, finer when dragged below; 'joyFast' = round joystick pad, fast near its centre, fine at the edge;
   // 'joyFine' = the reverse. The joystick never jumps on touch: thumb travel turns the aim, scaled by how far the thumb is from the pad's centre.
   // Phill (Dec 11): Sprawl is MAIN JOYSTICK 1 and the default for every world. Everyone is moved onto it once (bhd.sf.aimV); the 🔊 picker
   // still offers the test joysticks after that.
   let aimMode = 'sprawl'; try { if (localStorage.getItem('bhd.sf.aimV') !== '1') { localStorage.setItem('bhd.sf.aimV', '1'); localStorage.setItem('bhd.sf.aimMode', 'sprawl'); } aimMode = localStorage.getItem('bhd.sf.aimMode') || 'sprawl'; } catch (e) {}
   { const se = $('gAimMode'); if (se) { se.value = aimMode; se.onchange = () => { aimMode = se.value; try { localStorage.setItem('bhd.sf.aimMode', aimMode); } catch (e) {} }; } }
+  // AIM ASSIST toggle (Phill, Dec 20): on = the opening pull (light bends into openings), corner repel and the barrel magnet; off = pure
+  // aim, the light goes exactly where you point it. Black holes still bend light either way (that's the hole, not an assist).
+  let aimAssist = true; try { aimAssist = localStorage.getItem('bhd.sf.assist') !== '0'; } catch (e) {}
+  { const cb = $('gAssist'); if (cb) { cb.checked = aimAssist; cb.onchange = () => { aimAssist = cb.checked; G.sightCache = null; try { localStorage.setItem('bhd.sf.assist', aimAssist ? '1' : '0'); } catch (e) {} }; } }
   const JOY_LO = .2, JOY_HI = 1.5;   // gain vs. the plain slider at the slow and fast ends
   const joyOn = () => aimMode === 'joyFast' || aimMode === 'joyFine' || aimMode === 'joyCal';
   // CALIBRATED (Dec 11, from Phill's recording: 6 min, worlds 1-3): his aim thumb rests right on the pad centre and stays within ~0.4 of the
@@ -2421,7 +2426,7 @@
   // are a further CAL_SLOW finer, easing to normal by CAL_V1 px/s.
   // FLOAT (Phill, Dec 11): no visible pads. Right half of the screen aims, left half moves the cannon; wherever a thumb lands is its centre,
   // and aim uses the calibrated curve around that spot. For recording where his thumbs go naturally.
-  const floatOn = () => (aimMode === 'float' || aimMode === 'raw' || aimMode === 'custom' || aimMode === 'custom2' || isOrbs() || aimMode === 'floatFit' || aimMode === 'blocksFloat' || aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo' || aimMode === 'reticle') && foldMode(), floatC = new Map();
+  const floatOn = () => (aimMode === 'float' || aimMode === 'raw' || aimMode === 'custom' || aimMode === 'custom2' || isOrbs() || aimMode === 'floatFit' || aimMode === 'blocksFloat' || aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo' || aimMode === 'reticle' || WF_SET.has(aimMode)) && foldMode(), floatC = new Map();
   const fitFloat = () => aimMode === 'floatFit' || aimMode === 'blocksFloat' || aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo', fitScrub = () => aimMode === 'scrubFit' || aimMode === 'blocksSlider', blocksOn = () => foldMode() && (aimMode === 'blocksFloat' || aimMode === 'blocksSlider' || aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo');
   function isOrbs() { return aimMode === 'orbs' || aimMode === 'orbsFit'; }
   // FLOATING BALLS (Phill, Dec 11): two balls the thumbs push around (no jump on touch; each ball moves with the thumb's motion).
@@ -2475,6 +2480,99 @@
     if (dir && st.dir && dir !== st.dir && st.peak > FIT_V1 && ts - st.peakT < FIT_REV_MS) k *= FIT_REV;   // coming back from an overshoot
     if (dir) { if (dir !== st.dir) { st.peak = 0; } st.dir = dir; } if (v > st.peak) { st.peak = v; st.peakT = ts; }
     st.t = ts; st.v = v; fitS.set(id, st); return k;
+  }
+  // WIREFRAME JOYSTICKS (Phill, Dec 20): "two joysticks like now, but more intuitive: full control of the laser, never buggy; at least 3
+  // options to play with, each with my thumb training data baked in, and an aim assist on/off toggle". Three options, drawn as thin
+  // wireframes. Shared rules for all three, so they feel solid:
+  //  - one thumb = one job: the right thumb only aims and the left thumb only moves the cannon (no cross-talk between them);
+  //  - only motion along each thumb's natural line counts (his recordings), so wobble across it does nothing;
+  //  - one smooth speed curve (wfK) and no overshoot brake (the brake changed speed mid-stroke, which can feel sticky);
+  //  - with aim assist on, the magnet only pulls the barrel while the aim thumb is resting, so it never fights a stroke.
+  // THUMB DATA (from all 19 recorded sessions in the laser test page, ~55 min of play, Dec 11): corner-anchored rest spots, in px
+  // (median, best runs weighted): foldable open (749x696) aim thumb ~155 px in from the right, ~170 up; cannon thumb ~125 px from the left,
+  // ~150 up. Closed phone (411x829): aim ~95 from the right, ~185 up; cannon ~105 from the left, ~130 up. The aim thumb sweeps a ~25 deg
+  // down-right arc (down-right = aim right); the cannon thumb slides a ~15 deg line (open) or ~40 deg line (closed). Thumb travel from
+  // touch-down: median ~50 px, p90 ~105 px. Speeds: median ~35 px/s (micro-corrections), p90 ~190 px/s, big 30-80 deg swings in 0.2-0.6 s.
+  // About a third of all aim strokes are under 1 deg, so tiny wiggles must stay tiny. In every run the aim got worse when the thumb rode high.
+  const wfOn = () => WF_SET.has(aimMode) && foldMode();
+  const TD = { fold: { aim: { fr: 155, up: 170 }, move: { fl: 125, up: 150 } }, slab: { aim: { fr: 95, up: 185 }, move: { fl: 105, up: 130 } }, REACH: 50, REACH90: 105 };
+  const tdNow = () => (W / H < .72 ? TD.slab : TD.fold), WF_AIM_ROT = 25 * Math.PI / 180;
+  const wfGone = [];   // released Glide controls, fading out (Silk Rail)
+  const WF_LO = .45, WF_V0 = 40, WF_V1 = 150, WF_V2 = 520, WF_HI = 1.7, wfV = new Map(), wfP = new Map();   // speed curve from his median / p90 speeds
+  function wfK(id, d, ts) {   // trackpad-style speed curve: slow thumb = fine, fast swing = boosted; nothing else
+    const st = wfV.get(id) || { t: ts, v: 0 }, dt = clamp((ts - st.t) / 1000, .004, .1), v = st.v * .65 + Math.abs(d) / dt * .35; st.t = ts; st.v = v; wfV.set(id, st);
+    return v < WF_V0 ? WF_LO : v < WF_V1 ? WF_LO + (1 - WF_LO) * (v - WF_V0) / (WF_V1 - WF_V0) : 1 + (WF_HI - 1) * clamp((v - WF_V1) / (WF_V2 - WF_V1), 0, 1);
+  }
+  const wfAimLen = () => Math.min(W * .27, 280), wfRange = AIM_MAX - AIM_MIN;
+  const wfAxis = (id) => (id === 'aim' ? WF_AIM_ROT : moveRot());
+  const wfAlong = (id, dx, dy) => { const r = wfAxis(id); return dx * Math.cos(r) + dy * Math.sin(r); };
+  const wfHighK = (y) => 1 - .25 * clamp((H - y - tdNow().aim.up - 30) / 60, 0, 1);   // steadier when the aim thumb rides high (his weak spot)
+  const wfSlide = (d) => { railTarget = clamp(railTarget + d / wfAimLen() * (W - 2 * RAIL_PAD) / W, 0, 1); };
+  let wfAimMoveAt = -1e9; const wfThumbBusy = () => wfOn() && performance.now() - wfAimMoveAt < 140;
+  // C: LASER POINTER target (the barrel always points at it, and it stays put while the cannon slides, so the light stays on your spot)
+  const WF_PT_GAIN = 2.4, WF_PT_MIN = 110, wfT = { x: null, y: null };
+  const wfTInit = () => { if (wfT.x != null) return; const c = cannon(); wfT.x = c.x + Math.cos(aimAng) * 300; wfT.y = c.y + Math.sin(aimAng) * 300; };
+  function wfTClamp() { const c = cannon(); wfT.x = clamp(wfT.x, 8, W - 8); wfT.y = clamp(wfT.y, 8, c.y - 60);
+    const dx = wfT.x - c.x, dy = wfT.y - c.y, d = Math.hypot(dx, dy); if (d < WF_PT_MIN) { wfT.x = c.x + dx / d * WF_PT_MIN; wfT.y = c.y + dy / d * WF_PT_MIN; } }
+  function wfMagnetPost() { if (aimMode !== 'wfPoint' || wfT.x == null) return; const c = cannon(), d = Math.hypot(wfT.x - c.x, wfT.y - c.y); wfT.x = c.x + Math.cos(aimAng) * d; wfT.y = c.y + Math.sin(aimAng) * d; }
+  // B: THUMBSTICK sizes: full tilt at WF_STK_R (a bit past his median reach), dead zone the size of his resting jitter
+  const WF_STK_R = 64, WF_STK_DEAD = 5, WF_STK_EXP = 2, WF_STK_AIM = 2.8, WF_STK_RAIL = 1.15;   // 2.8 rad/s = 160 deg/s, his big-swing speed
+  const wfTilt = (p, id) => { const a = wfAlong(id, p.x - p.ax, p.y - p.ay), m = Math.abs(a); return m <= WF_STK_DEAD ? 0 : Math.sign(a) * Math.pow(clamp((m - WF_STK_DEAD) / (WF_STK_R - WF_STK_DEAD), 0, 1), WF_STK_EXP); };
+  function wfDown(e, sl) { wfP.set(e.pointerId, { id: sl.id, ax: e.clientX, ay: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now(), mv: -1e9 }); if (aimMode === 'wfPoint') wfTInit(); }
+  function wfMove(e, sl, dx, dy) {
+    const p = wfP.get(e.pointerId); if (!p) return; p.x = e.clientX; p.y = e.clientY; p.mv = performance.now();
+    if (aimMode === 'wfStick') {   // the ring follows the thumb if it goes past the edge, so it never runs out of room
+      const ox = p.x - p.ax, oy = p.y - p.ay, d = Math.hypot(ox, oy); if (d > WF_STK_R) { p.ax = p.x - ox / d * WF_STK_R; p.ay = p.y - oy / d * WF_STK_R; }
+      if (sl.id === 'aim') wfAimMoveAt = performance.now(); return; }
+    if (sl.id === 'move') { const a = wfAlong('move', dx, dy); wfSlide(a * Math.max(.8, wfK(e.pointerId, a, e.timeStamp))); return; }
+    wfAimMoveAt = performance.now();
+    if (aimMode === 'wfGlide') { const a = wfAlong('aim', dx, dy); setAimAng(aimAng + a / wfAimLen() * wfK(e.pointerId, a, e.timeStamp) * wfHighK(e.clientY) * wfRange); return; }
+    // pointer: his natural 25 deg arc moves the target straight sideways; pushing across the arc moves it up/down
+    const ca = Math.cos(WF_AIM_ROT), sa = Math.sin(WF_AIM_ROT), u = dx * ca + dy * sa, v = -dx * sa + dy * ca, k = WF_PT_GAIN * wfK(e.pointerId, Math.hypot(u, v), e.timeStamp);
+    wfTInit(); wfT.x += u * k; wfT.y += v * k; wfTClamp(); const c = cannon(); setAimAng(Math.atan2(wfT.y - c.y, wfT.x - c.x));
+  }
+  function wfStep() {   // every frame: thumbstick rates, and the pointer keeps the barrel on its target while the cannon slides
+    const t = performance.now() / 1000, dt = Math.min(.05, t - (wfStep.t || t)); wfStep.t = t; if (G.paused) return;
+    if (aimMode === 'wfStick') for (const p of wfP.values()) { const k = wfTilt(p, p.id); if (!k) continue;
+      if (p.id === 'aim') wfAimMoveAt = performance.now();
+      if (p.id === 'aim') setAimAng(aimAng + k * WF_STK_AIM * dt); else railTarget = clamp(railTarget + k * WF_STK_RAIL * dt * (W - 2 * RAIL_PAD) / W, 0, 1); }
+    if (aimMode === 'wfPoint') { wfTInit(); wfTClamp(); const c = cannon(); setAimAng(Math.atan2(wfT.y - c.y, wfT.x - c.x)); } else wfT.x = null;
+  }
+  // GLIDE LOOK = SILK RAIL (Phill picked it, Dec 20; ChatGPT's design, StackFall-Joystick-Graphics-v1): a solid 1 px rail +/-105 px through
+  // the touch-down point along the thumb's line (alpha .4), even 6 px ticks every 18 px (alpha .52) that slide with the aim / cannon, and a
+  // 16 px thumb ring (1.3 px, alpha .8): cream when pressed, ice #BFF3FF while moving. Fades in over 90 ms (ease-out) and out over 130 ms
+  // (ease-in) after release; drawing only, input is never delayed. No fill, blur or shadow.
+  const SILK_L = 105, SILK_TICK = 18;
+  function silkRail(p, r, k) {
+    if (k <= 0) return; const ca = Math.cos(r), sa = Math.sin(r), val = p.id === 'aim' ? (aimAng - AIM_MIN) / wfRange : railX, ph = ((val * wfAimLen()) % SILK_TICK + SILK_TICK) % SILK_TICK;
+    g.save(); g.lineCap = 'round'; g.lineWidth = 1; g.strokeStyle = rgba('#FDE8B9', .4 * k);
+    g.beginPath(); g.moveTo(p.ax - ca * SILK_L, p.ay - sa * SILK_L); g.lineTo(p.ax + ca * SILK_L, p.ay + sa * SILK_L); g.stroke();
+    g.strokeStyle = rgba('#FDE8B9', .52 * k); g.beginPath();
+    for (let d = -SILK_L + ph; d <= SILK_L; d += SILK_TICK) { const cx = p.ax + ca * d, cy = p.ay + sa * d; g.moveTo(cx + sa * 3, cy - ca * 3); g.lineTo(cx - sa * 3, cy + ca * 3); }
+    g.stroke(); const moving = performance.now() - (p.mv || -1e9) < 120;
+    g.lineWidth = 1.3; g.strokeStyle = rgba(moving ? '#BFF3FF' : '#FDE8B9', .8 * k); g.beginPath(); g.arc(p.x, p.y, 16, 0, 7); g.stroke(); g.restore();
+  }
+  function drawWF() {   // thin wireframes only; ghost outlines show where the thumbs naturally rest while no thumb is down
+    const td = tdNow(), C = (a) => rgba('#FDE8B9', a), held = [...wfP.values()], t = performance.now() / 1000;
+    g.save(); g.lineWidth = 1.2; g.lineCap = 'round';
+    const line = (x, y, r, L, a, dash) => { g.strokeStyle = C(a); g.setLineDash(dash || []); g.beginPath(); g.moveTo(x - Math.cos(r) * L, y - Math.sin(r) * L); g.lineTo(x + Math.cos(r) * L, y + Math.sin(r) * L); g.stroke(); g.setLineDash([]); };
+    const ring = (x, y, R, a, dash) => { g.strokeStyle = C(a); g.setLineDash(dash || []); g.beginPath(); g.arc(x, y, R, 0, 7); g.stroke(); g.setLineDash([]); };
+    for (const id of ['aim', 'move']) { if (held.some((p) => p.id === id)) continue;   // resting ghost: an oval on his natural line at his rest spot
+      const x = id === 'aim' ? W - td.aim.fr : td.move.fl, y = H - (id === 'aim' ? td.aim.up : td.move.up), r = wfAxis(id);
+      if (aimMode === 'wfGlide') { g.lineWidth = 1; g.strokeStyle = C(.26); g.setLineDash([5, 6]); g.beginPath(); g.ellipse(x, y, 45, 12, r, 0, 7); g.stroke(); g.setLineDash([]); g.lineWidth = 1.2; continue; }   // Silk Rail rest oval
+      g.strokeStyle = C(.16); g.setLineDash([4, 6]); g.beginPath(); g.ellipse(x, y, TD.REACH90 * (id === 'aim' ? 1 : .85), 26, r, 0, 7); g.stroke(); g.setLineDash([]); line(x, y, r, 18, .22); }
+    for (const p of held) { const r = wfAxis(p.id);
+      if (aimMode === 'wfGlide') { silkRail(p, r, Math.min(1, (performance.now() - p.t0) / 90)); }
+      else if (aimMode === 'wfStick') {   // outer ring, dead zone, the line that counts, knob, and a bar for how hard it's tilted
+        const ox = p.x - p.ax, oy = p.y - p.ay, k = wfTilt(p, p.id);
+        ring(p.ax, p.ay, WF_STK_R, .4); ring(p.ax, p.ay, WF_STK_DEAD + 2, .3, [2, 3]); line(p.ax, p.ay, r, WF_STK_R, .3, [3, 5]);
+        g.strokeStyle = C(.9); g.lineWidth = 3; g.beginPath(); g.moveTo(p.ax, p.ay); g.lineTo(p.ax + Math.cos(r) * k * WF_STK_R, p.ay + Math.sin(r) * k * WF_STK_R); g.stroke(); g.lineWidth = 1.2;
+        ring(p.ax + ox, p.ay + oy, 15, .85); }
+      else { ring(p.x, p.y, 16, p.id === 'aim' ? .5 : .8); if (p.id === 'move') line(p.ax, p.ay, r, TD.REACH90 * .85, .3); } }
+    for (let i = wfGone.length - 1; i >= 0; i--) { const q = wfGone[i], u = (performance.now() - q.up) / 130; if (u >= 1 || aimMode !== 'wfGlide') { wfGone.splice(i, 1); continue; } silkRail(q, wfAxis(q.id), Math.min(1, (q.up - q.t0) / 90) * (1 - u * u)); }
+    if (aimMode === 'wfPoint') { wfTInit(); const on = held.some((p) => p.id === 'aim'), x = wfT.x, y = wfT.y;   // the target crosshair on the field
+      ring(x, y, 12, on ? .9 : .5); for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + (on ? 0 : t * .4); g.strokeStyle = C(on ? .9 : .5); g.beginPath(); g.moveTo(x + Math.cos(a) * 6, y + Math.sin(a) * 6); g.lineTo(x + Math.cos(a) * 18, y + Math.sin(a) * 18); g.stroke(); } }
+    g.restore();
   }
   // CROSSHAIR (Claude's concept, Dec 11): you don't steer an angle, you put a crosshair where you want the light to go. The right thumb moves
   // it like a laptop cursor (XH_GAIN x the FIT ballistics), the barrel always points at it, and it stays put when the left thumb slides the
@@ -2606,7 +2704,7 @@
   cv.addEventListener('pointerdown', (e) => {
     if (!ctx || !foldMode() || (typeof B !== 'undefined' && B.on)) return;
     if (floatOn()) { if (e.clientY < 56) return; const fs = foldSliders().find((q) => q.id === ((e.clientX > W / 2) !== isOrbs() ? 'aim' : 'move'));
-      e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); foldHeld.set(e.pointerId, fs); floatC.set(e.pointerId, { x: e.clientX, y: e.clientY }); foldLastX.set(e.pointerId, e.clientX); if (aimMode === 'raw' && fs.id === 'aim') rawAim(e.clientX); return; }
+      e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); foldHeld.set(e.pointerId, fs); floatC.set(e.pointerId, { x: e.clientX, y: e.clientY }); foldLastX.set(e.pointerId, e.clientX); if (WF_SET.has(aimMode)) wfDown(e, fs); if (aimMode === 'raw' && fs.id === 'aim') rawAim(e.clientX); return; }
     const sl = aimMode === 'blocksSlider' ? (e.clientY > blockTop() ? foldSliders().find((q) => q.id === (e.clientX > W / 2 ? 'aim' : 'move')) : null)   // blocks: anywhere in a block works like its slider
       : foldSliders().find((q) => q.id === 'aim' && joyOn() ? inJoy(e.clientX, e.clientY) : e.clientX > q.x0 - 30 && e.clientX < q.x1 + 30 && Math.abs(e.clientY - q.y) < 34); if (!sl) return;
     e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); foldHeld.set(e.pointerId, sl); if (sl.id === 'aim' && joyOn()) foldJoy.set(e.pointerId, { x: e.clientX, y: e.clientY }); else foldSet(sl, e.clientX);
@@ -2621,6 +2719,7 @@
     const lx = foldLastX.has(e.pointerId) ? foldLastX.get(e.pointerId) : e.clientX; foldLastX.set(e.pointerId, e.clientX);
     if (floatOn()) { const dx = e.clientX - lx;
       const fc = floatC.get(e.pointerId), ly = fc.ly ?? e.clientY, dy = e.clientY - ly; fc.ly = e.clientY;
+      if (WF_SET.has(aimMode)) { wfMove(e, sl, dx, dy); return; }
       if (aimMode === 'reticle' && sl.id === 'aim') { xhInit(); const k = XH_GAIN * fitK(e.pointerId, Math.hypot(dx, dy) * (dx + dy >= 0 ? 1 : -1), e.timeStamp); xh.x += dx * k; xh.y += dy * k; xhAim(); return; }
       if ((aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo') && sl.id === 'move') { const bank = aimMode === 'bankDuo';   // DUO 3 (Phill, Dec 11): duo, plus the LEFT thumb can steer the aim. His cannon thumb slid
         // along a line tilted ~MOVE_ROT (his recordings), so motion along it slides exactly as before; a push across it (beyond DUO_DEAD x the
@@ -2652,7 +2751,7 @@
     if (joyOn()) foldJoy.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const jv = joyV.get(e.pointerId) || { t: e.timeStamp, v: 0 }, vdt = Math.max(1, e.timeStamp - jv.t) / 1000, vNow = jv.v * .6 + Math.abs(e.clientX - lx) / vdt * .4; joyV.set(e.pointerId, { t: e.timeStamp, v: vNow });
     const u = clamp(foldVal(sl) + (e.clientX - lx) / (sl.x1 - sl.x0) * (joyOn() ? joyGain(sl, e.clientX, e.clientY, vNow) : fitScrub() ? fitK(e.pointerId, e.clientX - lx, e.timeStamp) : fineK(sl, e.clientY)), 0, 1); setAimAng(AIM_MIN + u * (AIM_MAX - AIM_MIN)); }, true);
-  const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId); foldLastX.delete(e.pointerId); foldJoy.delete(e.pointerId); joyV.delete(e.pointerId); floatC.delete(e.pointerId); fitS.delete(e.pointerId); fitS.delete('s' + e.pointerId); fitS.delete('a' + e.pointerId);
+  const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId); foldLastX.delete(e.pointerId); foldJoy.delete(e.pointerId); joyV.delete(e.pointerId); floatC.delete(e.pointerId); fitS.delete(e.pointerId); fitS.delete('s' + e.pointerId); fitS.delete('a' + e.pointerId); { const q = wfP.get(e.pointerId); if (q) { q.up = performance.now(); wfGone.push(q); } } wfP.delete(e.pointerId); wfV.delete(e.pointerId);
     if (sl.id === 'aim' && firing && firing.key) firing = null; try { localStorage.setItem('bhd.toy.aim', aimAng); localStorage.setItem('bhd.toy.rail', railTarget); } catch (err) {} };
   cv.addEventListener('pointerup', foldUp, true); cv.addEventListener('pointercancel', foldUp, true);
   function drawJoy(sl, on) {   // round see-through pad; rings brighter where the aim is fast
@@ -2873,6 +2972,7 @@
     if (blocksOn()) { if (sprawlOn()) drawBlocksSprawl(); else drawBlocks(); if (sprawlOn()) { const t0 = performance.now() / 1000, dt = Math.min(.05, t0 - (drawSprawl.t || t0)); drawSprawl.t = t0; drawSprawl(t0, dt); } return; }
     if (foldMode() && isOrbs()) { orbMInit(); orbC = { x: orbM.x, y: orbM.y }; drawOrbs(); return; }
     orbC = null;
+    if (wfOn()) { xh.x = null; wfStep(); drawWF(); return; }
     if (foldMode() && aimMode === 'reticle') { xhAim(); const on = [...foldHeld.values()].some((q) => q.id === 'aim'); g.save();   // crosshair; barrel follows it as the cannon slides
       g.strokeStyle = rgba('#FDE8B9', on ? .9 : .55); g.lineWidth = 1.6; g.beginPath(); g.arc(xh.x, xh.y, 11, 0, 7); g.stroke();
       for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; g.beginPath(); g.moveTo(xh.x + Math.cos(a) * 6, xh.y + Math.sin(a) * 6); g.lineTo(xh.x + Math.cos(a) * 17, xh.y + Math.sin(a) * 17); g.stroke(); }
