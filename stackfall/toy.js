@@ -966,10 +966,10 @@
     const ch = GPROG[Math.max(0, G.chord)] || GPROG[0], b = 72 + ch.root - (ch.root > 6 ? 12 : 0), step = 15 / (T.bpm || 120);
     if (to === 'surge' && t - (G.surgeAt || -9) > 1.5) { G.surgeAt = t;
       const tones = [0, ch.iv[1], ch.iv[2], ch.iv[3], 12, 12 + ch.iv[1], 12 + ch.iv[2], 12 + ch.iv[3], 24].map((iv) => b + iv);
-      tones.forEach((m, i) => chime(m, t + .01 + i * step, .022 + .002 * i));
-      if (airShelf) { const a = airShelf.gain; hold(a, t); a.setTargetAtTime(3, t, .15); a.setTargetAtTime(0, t + tones.length * step + .4, 1.2); }
+      tones.forEach((m, i) => chime(m, t + .01 + i * step, .014 + .0015 * i));   // Dec 20 (Phill via PM): a little quieter
+      if (airShelf) { const a = airShelf.gain; hold(a, t); a.setTargetAtTime(2, t, .15); a.setTargetAtTime(0, t + tones.length * step + .4, 1.2); }
     } else if (from === 'surge' && t - (G.runAt == null ? -9 : G.runAt) < 1.2 && t - (G.surgeEndAt || -9) > 1.5) { G.surgeEndAt = t;
-      chime(b + 24, t + .02, .03); chime(b + 24 + ch.iv[2], t + .02 + step * 2, .024); }
+      chime(b + 24, t + .02, .02); chime(b + 24 + ch.iv[2], t + .02 + step * 2, .016); }
   }
   function waveCalc() {
     if (!waveOn()) { G.wave = ''; return; }
