@@ -6,9 +6,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#100122">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<title>Stack Fall · MusicSee</title>
+<title>Stack Fall · World 1 waves test</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="toy.css">
+<link rel="stylesheet" href="screens.css">
 </head>
 <body class="toy">
 <canvas id="cv"></canvas>
@@ -73,22 +74,29 @@
 <section id="gtut" class="overlay" hidden>
   <div class="card tut">
     <h2>Two thumbs</h2>
-    <svg viewBox="0 0 220 300" width="220" height="300" aria-label="Hold the phone with both hands: one thumb slides the cannon along the bottom, the other aims">
-      <defs><linearGradient id="tutScr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a0536"/><stop offset="1" stop-color="#2a0f48"/></linearGradient></defs>
-      <rect x="45" y="10" width="130" height="270" rx="18" fill="#0b0118" stroke="#AC4FFB" stroke-width="3"/>
+    <svg viewBox="0 0 220 300" width="220" height="300" aria-label="Hold the phone with both hands: the left thumb glides along its line to slide the cannon, the right thumb glides along its line to aim the laser">
+      <defs><linearGradient id="tutScr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0B0118"/><stop offset="1" stop-color="#210D32"/></linearGradient>
+        <clipPath id="tutClip"><rect x="53" y="22" width="114" height="246" rx="10"/></clipPath></defs>
+      <rect x="45" y="10" width="130" height="270" rx="18" fill="#100122" stroke="#564069" stroke-width="2"/>
       <rect x="53" y="22" width="114" height="246" rx="10" fill="url(#tutScr)"/>
-      <polygon points="80,60 98,60 98,78 80,78" fill="none" stroke="#3D9BFF" stroke-width="2"/>
-      <polygon points="130,88 142,108 118,108" fill="none" stroke="#FD80C3" stroke-width="2"/>
-      <circle cx="112" cy="140" r="11" fill="none" stroke="#FDC626" stroke-width="2"/>
-      <line x1="96" y1="246" x2="142" y2="130" stroke="#F525C4" stroke-width="2" stroke-dasharray="4 4"/>
-      <line x1="53" y1="232" x2="167" y2="232" stroke="#AC4FFB" stroke-width="1" stroke-dasharray="2 4"/>
-      <circle cx="96" cy="250" r="9" fill="#2a0f48" stroke="#FDE8B9" stroke-width="2"/>
-      <path d="M70 252 h-10 m0 0 l5 -4 m-5 4 l5 4 M122 252 h10 m0 0 l-5 -4 m5 4 l-5 4" stroke="#FDE8B9" stroke-width="2" fill="none" stroke-linecap="round"/>
-      <ellipse cx="78" cy="268" rx="17" ry="25" transform="rotate(28 78 268)" fill="#FDE8B9" fill-opacity=".85" stroke="#FEAC83" stroke-width="2"/>
-      <ellipse cx="160" cy="150" rx="17" ry="25" transform="rotate(-30 160 150)" fill="#FDE8B9" fill-opacity=".85" stroke="#FEAC83" stroke-width="2"/>
-      <path d="M150 112 q22 18 10 52" stroke="#FDE8B9" stroke-width="2" fill="none" stroke-dasharray="3 3"/>
-      <text x="96" y="296" fill="#FDE8B9" font-size="12" font-weight="700" text-anchor="middle">slide</text>
-      <text x="196" y="132" fill="#FDE8B9" font-size="12" font-weight="700" text-anchor="middle">aim</text>
+      <g clip-path="url(#tutClip)">
+        <path d="M89 74 L89 64 L71 64 L71 82 L89 82" fill="none" stroke="#3D9BFF" stroke-width="1.6"/>
+        <path d="M80 135 L69 155 L91 155 Z" fill="none" stroke="#FD80C3" stroke-width="1.6" stroke-dasharray="22 6 60"/>
+        <path d="M110 256 L167 158 L80 70" fill="none" stroke="#F525C4" stroke-opacity=".18" stroke-width="5" stroke-linejoin="round"/>
+        <path d="M110 256 L167 158 L80 70" fill="none" stroke="#F525C4" stroke-width="1.8" stroke-linejoin="round"/>
+        <path d="M110 256 L167 158 L80 70" fill="none" stroke="#FFF4EA" stroke-opacity=".9" stroke-width=".7" stroke-linejoin="round"/>
+        <circle cx="80" cy="70" r="5" fill="#BFF3FF" fill-opacity=".25"/>
+        <line x1="62.8" y1="215.9" x2="101.2" y2="248.1" stroke="#FDE8B9" stroke-opacity=".55" stroke-width="1"/><path d="M64.6 215.3L62.6 217.8M68.5 218.6L66.4 221.0M72.3 221.8L70.2 224.2M76.1 225.0L74.1 227.4M80.0 228.2L77.9 230.7M83.8 231.4L81.7 233.9M87.6 234.6L85.6 237.1M91.5 237.8L89.4 240.3M95.3 241.1L93.2 243.5M99.1 244.3L97.1 246.7" stroke="#FDE8B9" stroke-opacity=".7" stroke-width="1"/>
+        <line x1="114.7" y1="204.7" x2="167.3" y2="229.3" stroke="#FDE8B9" stroke-opacity=".55" stroke-width="1"/><path d="M116.3 203.7L114.9 206.6M120.8 205.8L119.5 208.7M125.4 207.9L124.0 210.8M129.9 210.1L128.5 213.0M134.4 212.2L133.1 215.1M139.0 214.3L137.6 217.2M143.5 216.4L142.1 219.3M148.0 218.5L146.7 221.4M152.6 220.6L151.2 223.5M157.1 222.7L155.7 225.6M161.6 224.8L160.3 227.7M166.1 227.0L164.8 229.9" stroke="#FDE8B9" stroke-opacity=".7" stroke-width="1"/>
+        <circle cx="82" cy="232" r="4.4" fill="none" stroke="#FDE8B9" stroke-width="1"/>
+        <circle cx="141" cy="217" r="4.4" fill="none" stroke="#BFF3FF" stroke-width="1"/>
+        <circle cx="110" cy="256" r="7" fill="#210D32" stroke="#FDC626" stroke-width="1.6"/>
+        <line x1="110" y1="256" x2="115.5" y2="246.5" stroke="#FDC626" stroke-width="3" stroke-linecap="round"/>
+      </g>
+      <ellipse cx="66" cy="258" rx="15" ry="24" transform="rotate(40 66 258)" fill="#FDE8B9" fill-opacity=".8" stroke="#FEAC83" stroke-width="1.6"/>
+      <ellipse cx="160" cy="240" rx="15" ry="24" transform="rotate(-35 160 240)" fill="#FDE8B9" fill-opacity=".8" stroke="#FEAC83" stroke-width="1.6"/>
+      <text x="58" y="296" fill="#FDE8B9" font-size="12" font-weight="700" text-anchor="middle">slide</text>
+      <text x="196" y="208" fill="#FDE8B9" font-size="12" font-weight="700" text-anchor="middle">aim</text>
     </svg>
     <button id="gTutGo" class="primary">Play</button>
   </div>
@@ -122,5 +130,6 @@
 
 <script>window.STACK_LASER = true; window.STACK_GAME_ONLY = true; window.SF_WAVES = true;   // test: World 1 built from build / squeeze / surge waves</script>
 <script src="toy.js"></script>
+<script src="screens.js"></script>
 </body>
 </html>
