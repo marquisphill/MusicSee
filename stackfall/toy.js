@@ -14,7 +14,12 @@
   // opening screens]. Sleek and simple. Subtle. Calm and gentle." On by default; Settings > Suggested > Calm game look turns it off to compare.
   // Calm = Dot's Violet Signal screens carried into play: flat matte violet surfaces, 1 px quiet edges, cream and ice ink, no neon halos,
   // no textures or wobble, small slow effects. Drawing only: every rule of play, aim and timing is the same either way.
-  const CALM = () => OPT.calm !== false;   // noAngles, vibrate, reduce (reduced motion), volume 0-1
+  const CALM = () => OPT.calm !== false;
+  // SKINS (Phill, Dec 20): "design 3 different worlds ... reimagine [the joystick, laser and shapes]". A page can set window.SF_SKIN
+  // before this file loads (stackfall-worlds/skins.js: Frog Pond, Ink & Paper, Deep Sea). Each hook below, when the skin has it, draws
+  // that part instead of the default. Drawing only: shapes, openings, the beam's path, bounces and the controls work exactly the same.
+  // Without SF_SKIN (the normal game) nothing here runs.
+  const SKIN = window.SF_SKIN || null;   // noAngles, vibrate, reduce (reduced motion), volume 0-1
   const RM = () => !!OPT.reduce;
   const cv = $('cv'); let g = cv.getContext('2d');
   let W = 0, H = 0, DPR = 1;
@@ -1465,6 +1470,7 @@
         g.save(); g.beginPath(); v.forEach(([vx, vy], i) => i ? g.lineTo(s.x + vx, s.y + vy) : g.moveTo(s.x + vx, s.y + vy)); g.closePath(); g.clip();
         g.fillStyle = rgba(s.col, CALM() ? .07 : .1 + .05 * Math.sin(t * 20)); g.fillRect(s.x - s.R - 4, s.y - s.R - 4, 2 * s.R + 8, 2 * s.R + 8);
         g.globalCompositeOperation = 'lighter'; g.lineCap = 'round'; g.lineJoin = 'round';
+        if (SKIN && SKIN.inner) SKIN.inner(g, s, t, innerBeams(s), k); else {
         // the refracted beam: bends where it came in, then bounces off the inner walls (IN_MIN+ times), following the laser's real angle
         const line = (pts, col, al, w, fade) => { for (let i = 0; i < pts.length - 1; i++) { g.strokeStyle = rgba(col, al * Math.pow(fade, i)); g.lineWidth = w; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke(); } };
         const main = innerBeams(s), warm = innerBeams(s, Math.max(IN_MIN, IN_BOUNCES - 2), IN_N - IN_DISP), cool = innerBeams(s, Math.max(IN_MIN, IN_BOUNCES - 2), IN_N + IN_DISP);
@@ -1473,6 +1479,7 @@
         line(main, s.col, .24 * cq, 2.6, .9); line(main, '#BFF3FF', .5 * on, CALM() ? 1 : 1.25, .9);
         for (let i = 1; i < main.length - 1; i++) glowDot(main[i][0], main[i][1], CALM() ? 1.1 : 1.7, '#BFF3FF', .6 * cq * Math.pow(.9, i));   // small ice flares where the light strikes the inner walls
         glowDot(main[0][0], main[0][1], (CALM() ? 1.6 : 2.4) + k, '#FFF4EA', .8 * cq);   // where it got in
+        }
         g.restore(); }
       // burning a hole: 3 phases of sparks (embers, hot sparks, white-hot shower)
       if (s.burn) { const b = s.burn, x = s.x + b.x, y = s.y + b.y, ph = b.p < 1 / 3 ? 1 : b.p < 2 / 3 ? 2 : 3, fl = .75 + .25 * Math.sin(t * (ph === 3 ? 60 : 30));
@@ -2235,6 +2242,7 @@
     G.inZone = inZone;
   }
   function drawZone(t) {
+    if (SKIN && SKIN.zone) return SKIN.zone(g, H * (1 - G.zoneShow), W, H, t);
     const zt = H * (1 - G.zoneShow), gr = g.createLinearGradient(0, zt, 0, H);
     gr.addColorStop(0, 'rgba(109,59,248,0)'); gr.addColorStop(1, CALM() ? 'rgba(109,59,248,.08)' : 'rgba(109,59,248,.22)'); g.fillStyle = gr; g.fillRect(0, zt, W, H - zt);
     if (CALM()) { g.lineWidth = 1; g.strokeStyle = 'rgba(172,79,251,.32)'; g.beginPath(); g.moveTo(0, zt); g.lineTo(W, zt); g.stroke(); return; }   // calm: one steady hairline
@@ -2370,6 +2378,10 @@
   }
   function drawShape(s, t) {
     const fl = Math.max(0, 1 - (t - s.flash) / .25), left = LASER ? Math.ceil(s.lightLeft) : s.need - s.got, k = LASER ? 1 - s.lightLeft / s.lightT : s.got / s.need, a = meltAmt(s);
+    if (SKIN && SKIN.shape) { const hc = holeCut(s), ab = (P) => [s.x + P[0], s.y + P[1]];
+      return SKIN.shape(g, s, t, { left, k, fl, melt: a, lit: t - (s.lightAt || -9) < .12, solid: !!s.solid, walls: hc.segs.map(([P, Q]) => [ab(P), ab(Q)]),
+        door: s.doorSeg ? [ab(s.doorSeg[0]), ab(s.doorSeg[1])] : null, holes: hc.doors.map(([P, Q]) => [ab(P), ab(Q)]), verts: s.verts.map(ab),
+        label: s.solid ? '' : (s.group ? '✦ ' : '') + s.chordName + ' · ' + GROLES[s.role].name + ' ' + DIR_ICON[s.dir] }); }
     const outline = () => { g.beginPath(); const v = s.verts; for (let i = 0; i < v.length; i++) meltLine(s, v[i], v[(i + 1) % v.length], t, a, i === 0); g.closePath(); };
     outline(); g.fillStyle = rgba('#12022A', .82 - .25 * a); g.fill();
     // fill level rises from the bottom as balls land
@@ -2582,6 +2594,7 @@
   function drawSight(t) {
     if (G.over) return; const { pts, goal } = sightPath(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
     const sp0 = G.on ? sightPath() : null, solid = !!sp0 && solidLook() && !(goal && goal.s.bh);
+    if (SKIN && SKIN.beam && sp0) { g.globalCompositeOperation = 'source-over'; SKIN.beam(g, beamGroups(sp0), t, { cannon: cannon(), ang: aimAng, goal: goal && goal.s, hole: !!(goal && goal.s.bh) }); drawFan(); g.lineCap = 'butt'; return; }
     if (solid) { drawSolidSight(t, sp0); drawFan(); g.lineCap = 'butt'; g.globalCompositeOperation = 'source-over'; return; }
     const grp = beamGroups(sp0 || { pts }), gline = (gp) => { g.beginPath(); gp.forEach(([x, y], q) => q ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); }; g.lineJoin = 'round';
     for (let j = grp.length - 1; j >= 0; j--) {   // faint ones first so the main beam sits on top; one polyline per bounce (bend included)
@@ -2750,15 +2763,15 @@
   const SILK_L = 105, SILK_TICK = 18;
   function silkRail(p, r, k) {
     if (k <= 0) return; const ca = Math.cos(r), sa = Math.sin(r), val = p.id === 'aim' ? (aimAng - AIM_MIN) / wfRange : railX, ph = ((val * wfAimLen()) % SILK_TICK + SILK_TICK) % SILK_TICK;
-    const cq = CALM() ? .7 : 1; g.save(); g.lineCap = 'round'; g.lineWidth = 1; g.strokeStyle = rgba('#FDE8B9', .4 * k * cq);
+    const cq = CALM() ? .7 : 1, ink = SKIN && SKIN.ui ? SKIN.ui.ink : '#FDE8B9'; g.save(); g.lineCap = 'round'; g.lineWidth = 1; g.strokeStyle = rgba(ink, .4 * k * cq);
     g.beginPath(); g.moveTo(p.ax - ca * SILK_L, p.ay - sa * SILK_L); g.lineTo(p.ax + ca * SILK_L, p.ay + sa * SILK_L); g.stroke();
-    g.strokeStyle = rgba('#FDE8B9', .52 * k * cq); g.beginPath();
+    g.strokeStyle = rgba(ink, .52 * k * cq); g.beginPath();
     for (let d = -SILK_L + ph; d <= SILK_L; d += SILK_TICK) { const cx = p.ax + ca * d, cy = p.ay + sa * d; g.moveTo(cx + sa * 3, cy - ca * 3); g.lineTo(cx - sa * 3, cy + ca * 3); }
     g.stroke(); const moving = performance.now() - (p.mv || -1e9) < 120;
-    g.lineWidth = 1.3; g.strokeStyle = rgba(moving ? '#BFF3FF' : '#FDE8B9', .8 * k); g.beginPath(); g.arc(p.x, p.y, 16, 0, 7); g.stroke(); g.restore();
+    if (SKIN && SKIN.touch) { SKIN.touch(g, p.x, p.y, now(), k); g.restore(); return; } g.lineWidth = 1.3; g.strokeStyle = rgba(moving ? '#BFF3FF' : ink, .8 * k); g.beginPath(); g.arc(p.x, p.y, 16, 0, 7); g.stroke(); g.restore();
   }
   function drawWF() {   // thin wireframes only; ghost outlines show where the thumbs naturally rest while no thumb is down
-    const td = tdNow(), C = (a) => rgba('#FDE8B9', a), held = [...wfP.values()], t = performance.now() / 1000;
+    const td = tdNow(), C = (a) => rgba(SKIN && SKIN.ui ? SKIN.ui.ink : '#FDE8B9', a), held = [...wfP.values()], t = performance.now() / 1000;
     g.save(); g.lineWidth = 1.2; g.lineCap = 'round';
     const line = (x, y, r, L, a, dash) => { g.strokeStyle = C(a); g.setLineDash(dash || []); g.beginPath(); g.moveTo(x - Math.cos(r) * L, y - Math.sin(r) * L); g.lineTo(x + Math.cos(r) * L, y + Math.sin(r) * L); g.stroke(); g.setLineDash([]); };
     const ring = (x, y, R, a, dash) => { g.strokeStyle = C(a); g.setLineDash(dash || []); g.beginPath(); g.arc(x, y, R, 0, 7); g.stroke(); g.setLineDash([]); };
@@ -3108,6 +3121,7 @@
       (blk.edges || (blk.edges = []))[i] = edge.slice();
       g.save(); frame(); g.clip();
       g.beginPath(); g.moveTo(far, T - 1); for (const [x, y] of edge) g.lineTo(x, y); g.lineTo(far, H + 60); g.closePath();
+      if (SKIN && SKIN.block) { g.save(); g.clip(); SKIN.block(g, { side, on, T, Bt, W, H, c, edge, t: now() }); g.restore(); g.restore(); continue; }
       g.fillStyle = on ? 'rgba(42,15,72,.74)' : 'rgba(33,13,50,.6)'; g.fill();
       g.beginPath(); edge.slice(0, 16).forEach(([x, y], k) => k ? g.lineTo(x, y) : g.moveTo(x, y)); g.lineTo(xP, H);
       g.lineWidth = 1; g.strokeStyle = on ? 'rgba(191,243,255,.42)' : 'rgba(86,64,105,.95)'; g.stroke();   // the slot wall: one quiet line
@@ -3116,8 +3130,8 @@
       g.restore(); }
     g.save(); if (blk.edges && blk.edges[0] && blk.edges[1]) { const L = blk.edges[0], R = blk.edges[1]; g.beginPath(); g.rect(-99, -99, W + 198, H + 198);
       g.moveTo(L[0][0], L[0][1] - 40); L.forEach(([x, y]) => g.lineTo(x, y)); for (let k = R.length - 1; k >= 0; k--) g.lineTo(R[k][0], R[k][1]); g.lineTo(R[0][0], R[0][1] - 40); g.closePath(); g.clip('evenodd'); }
-    g.lineWidth = 1; g.strokeStyle = 'rgba(86,64,105,.95)'; frame(); g.stroke(); g.restore();
-    for (const [pid] of held) { const fc = floatC.get(pid); if (!fc) continue; g.lineWidth = 1; g.strokeStyle = 'rgba(191,243,255,.5)'; g.beginPath(); g.arc(fc.x, fc.y, 18, 0, 7); g.stroke(); }
+    g.lineWidth = 1; g.strokeStyle = SKIN && SKIN.ui ? SKIN.ui.edge : 'rgba(86,64,105,.95)'; frame(); g.stroke(); g.restore();
+    for (const [pid] of held) { const fc = floatC.get(pid); if (!fc) continue; if (SKIN && SKIN.touch) { SKIN.touch(g, fc.x, fc.y, now()); continue; } g.lineWidth = 1; g.strokeStyle = 'rgba(191,243,255,.5)'; g.beginPath(); g.arc(fc.x, fc.y, 18, 0, 7); g.stroke(); }
   }
   // SPRAWL joystick (Phill, Dec 11): duo 4 controls and look, but falling shapes push the blocks out of the way too, the way the laser's slot
   // does. A shape sinking into the blocks gets engulfed in a bubble of empty space, and little thruster lasers on the bubble's rim spray
@@ -3247,6 +3261,7 @@
   function drawCannon(t) {
     drawStrip(t);
     const c = cannon(), on = !!firing || (G.on && !G.over), ang = Math.atan2(aim.y, aim.x);
+    if (SKIN && SKIN.cannon) return SKIN.cannon(g, c, ang, t, on);
     g.save(); g.translate(c.x, c.y); g.rotate(ang);
     // Dot (P1): matte violet body, 1 px gold edge (.8), 2 px gold barrel lip, 1 px cream firing glint; no shadowBlur
     g.fillStyle = '#2A0F48'; g.strokeStyle = 'rgba(253,198,38,.8)'; g.lineWidth = 1;
@@ -3423,6 +3438,7 @@
   const lookWorld = () => clamp((G.on && G.camp ? G.world : G.menuWorld) || 1, 1, 10);
   let bgCache = null;
   function drawWorldBg() {
+    if (SKIN && SKIN.bg) return SKIN.bg(g, W, H, now(), lookWorld());
     const w = lookWorld(), key = `${w}|${W}|${H}|${DPR}|${CALM()}`;
     if (!bgCache || bgCache.key !== key) {
       const L = WORLD_LOOK[w - 1], c = bgCache && bgCache.c || document.createElement('canvas'); c.width = Math.round(W * DPR); c.height = Math.round(H * DPR);
@@ -3441,12 +3457,14 @@
   // clear sparks (Dot P3): up to eight 1-2 px sparks per clear, gone within 180 ms, 24 at most on screen; plus an 80 ms warm-white outline crest
   const CSPARKS = [];
   function clearFx(s, t) {
+    if (SKIN && SKIN.clear) { SKIN.clear(s, t); return; }
     if (RM()) { CSPARKS.push({ crest: s, t0: t }); return; }
     for (let j = 0; j < 8; j++) { const a = j / 8 * 6.283 + Math.random() * .5, v = 110 + Math.random() * 90; CSPARKS.push({ x: s.x, y: s.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t0: t, c: s.col || '#BFF3FF', r: 1 + Math.random() }); }
     CSPARKS.push({ crest: s, t0: t });
     let n = 0; for (let i = CSPARKS.length - 1; i >= 0; i--) if (!CSPARKS[i].crest && ++n > 24) CSPARKS.splice(i, 1);
   }
   function drawClearFx(t, dt) {
+    if (SKIN && SKIN.drawClear) SKIN.drawClear(g, t, dt);
     g.save(); g.globalCompositeOperation = 'lighter';
     for (let i = CSPARKS.length - 1; i >= 0; i--) { const p = CSPARKS[i], e = t - p.t0;
       if (p.crest) { if (e > .08) { CSPARKS.splice(i, 1); continue; } const s = p.crest; if (!s.verts) continue; g.strokeStyle = rgba('#FFF4EA', .9 * (1 - e / .08)); g.lineWidth = 2; g.beginPath(); s.verts.forEach(([x, y], k) => k ? g.lineTo(s.x + x, s.y + y) : g.moveTo(s.x + x, s.y + y)); g.closePath(); g.stroke(); continue; }

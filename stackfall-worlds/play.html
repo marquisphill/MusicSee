@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="../stackfall/">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#100122">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Stack Fall · Worlds</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="toy.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* THREE REIMAGINED WORLDS (Dec 20): menus and HUD take each world's colours; the game itself is drawn by skins.js */
+html[data-skin="frog"] { --vs-bg:#0B231C; --vs-deep:#061712; --vs-surface:#123329; --vs-elevated:#1A4535; --vs-edge:#3F6B55; --vs-ink:#F2F7E6;
+  --vs-cream:#E2F2B8; --vs-quiet:#A9C4AE; --vs-focus:#C9F7D2; --vs-violet:#6CCB7E; --vs-cannon:#FF7DA0; --vs-mint:#B6F2A0; }
+html[data-skin="paper"] { --vs-bg:#F3EEDF; --vs-deep:#E8E1CC; --vs-surface:#FBF8EE; --vs-elevated:#FFFDF6; --vs-edge:#C9BFA4; --vs-ink:#1E2348;
+  --vs-cream:#3A3F6E; --vs-quiet:#6E6A5E; --vs-focus:#2B3A9E; --vs-violet:#2B3A9E; --vs-cannon:#B5462F; --vs-mint:#2F7D4F; }
+html[data-skin="sea"] { --vs-bg:#04162F; --vs-deep:#010A18; --vs-surface:#0A2442; --vs-elevated:#0E3058; --vs-edge:#2E5A7E; --vs-ink:#E8FBFF;
+  --vs-cream:#BFF3FF; --vs-quiet:#8FB6C9; --vs-focus:#A8F0FF; --vs-violet:#3EC7E8; --vs-cannon:#F7CC48; --vs-mint:#7CFFCB; }
+html[data-skin] body { background: var(--vs-bg); }
+html[data-skin] #gbar { background: color-mix(in srgb, var(--vs-bg) 78%, transparent); color: var(--vs-quiet); }
+html[data-skin] #gbar b, html[data-skin] #gbar #gScore { color: var(--vs-ink); }
+html[data-skin="paper"] .vs-btn.primary { color: #FBF8EE; }
+</style>
+</head>
+<body class="toy">
+<canvas id="cv"></canvas>
+
+<section id="title" class="overlay">
+  <div class="card">
+    <p class="eyebrow">MusicSee</p>
+    <h1>Stack <em>Fall</em></h1>
+    <p>Shine the laser into the shapes to clear them. Light that gets in through an opening fills the shape and its timer runs down. Hold the laser on one spot of a wall for 3 seconds to burn a way in. Slide along the bottom to move, slide sideways above it to aim.</p>
+    <button id="startBtn" class="primary">Start ▸</button>
+    <button id="fsStart" class="pill fsBtn">⛶ Start full screen</button>
+  </div>
+</section>
+
+<header id="bar" hidden>
+  <button id="addBtn" class="pill">＋ Stack</button>
+  <button id="presetBtn" class="pill">★ Presets</button>
+  <label class="bpm">BPM <input id="bpm" type="range" min="70" max="200" step="1" value="175"><b id="bpmVal">175</b></label>
+  <button id="clearBtn" class="pill ghost">Clear</button>
+  <button id="gameBtn" class="pill game">▶ Game</button>
+  <button id="buildBtn" class="pill">✎ Build</button>
+  <button id="muteBtn" class="icon" aria-pressed="false" title="Mute">♪</button>
+  <button class="icon fsBtn fsToggle" title="Full screen">⛶</button>
+</header>
+
+<header id="gbar" hidden>
+  <span class="gstat" id="gLvlWrap" hidden><b id="gLvl">W1-1</b> <b id="gLives" class="lives">●●●</b></span><span class="gstat">Score <b id="gScore">0</b></span><span class="gstat">Best <b id="gBest">0</b></span><span class="gstat">🔥 <b id="gRate">1.5</b>/s<b id="gBoost" class="boost"></b></span><span class="gstat">♪ <b id="gChord">Cmaj7</b></span>
+  <button id="gSoundBtn" class="icon" title="Ball sound">🔊</button>
+  <button class="icon fsBtn fsToggle" title="Full screen">⛶</button>
+  <button id="gExit" class="pill ghost">✕ Toy</button>
+</header>
+<header id="bbar" hidden>
+  <button id="bBack" class="pill ghost">✕ Toy</button>
+  <button id="bPlay" class="pill game">▶ Play</button>
+  <button id="bTop" class="pill ghost" title="Scroll back to the start">⤓ Start</button>
+  <button id="bCopy" class="pill ghost" title="Copy the cascade as text to send to Claude">⧉ Copy</button>
+  <button id="bClear" class="pill ghost">Clear</button>
+</header>
+<div id="bsel" hidden>
+  <span id="bNeedRow" class="brow"><span class="lab">Balls</span><button class="pill" data-d="-1" data-k="need">−</button><b id="bNeed">4</b><button class="pill" data-d="1" data-k="need">＋</button></span>
+  <span id="bTimeRow" class="brow"><span class="lab">Timer</span><button class="pill" data-d="-1" data-k="timer">−</button><b id="bTime">10s</b><button class="pill" data-d="1" data-k="timer">＋</button></span>
+  <button id="bTurn" class="pill">↻ Turn</button>
+  <button id="bDup" class="pill">⧉ Copy</button>
+  <button id="bDel" class="pill ghost">🗑</button>
+</div>
+<nav id="bpal" hidden></nav>
+<section id="gsound" class="overlay" hidden>
+  <div class="card">
+    <h2>Ball sound</h2>
+    <small>One sound for every ball. The game waits while this is open.</small>
+    <div id="gSounds" class="chips"></div>
+    <label class="susrow">Sustain <input id="gSus" type="range" min="0" max="1" step="0.01" value="0.3"> <b id="gSusVal">short</b></label>
+    <small>All the way down, each new hit on a shape cuts off the last one, so fast hits never ring into each other. Turn it up to let notes ring and overlap.</small>
+    <label class="susrow"><input id="gSliders" type="checkbox"> Slider controls (same as the foldable)</label>
+    <label class="susrow">Aim control <select id="gAimMode"><option value="wfGlide">Wireframe A: Glide (drag along your thumb line)</option><option value="wfStick">Wireframe B: Thumbsticks (tilt to turn)</option><option value="wfPoint">Wireframe C: Laser pointer (move a target)</option><option value="sprawl">Main joystick 1 (Sprawl)</option><option value="bankDuo">World 2 Bank Shot Alley joystick</option><option value="blocksDuo4">Slot blocks duo 4 (duo 3 + openings pull the light)</option><option value="blocksDuo3">Slot blocks duo 3 (duo + left thumb steers aim)</option><option value="blocksDuo2">Slot blocks duo 2 (right: sideways slides, up/down aims)</option><option value="blocksDuo">Slot blocks duo (right thumb aims + slides)</option><option value="blocksFloat">Slot blocks (no pads calibrated v2)</option><option value="blocksSlider">Slot blocks (slider calibrated)</option><option value="reticle">Crosshair (put the light where you want it)</option><option value="orbsFit">Floating balls (calibrated)</option><option value="orbs">Floating balls</option><option value="floatFit">No pads (calibrated v2)</option><option value="scrubFit">Slider (calibrated)</option><option value="scrub">Slider (finer below)</option><option value="custom2">Custom pad v2 (corner-anchored)</option><option value="custom">Custom pad (from your data)</option><option value="joyFast">Fast center slow edges</option><option value="joyCal">Fast center slow edges (calibrated)</option><option value="float">No pads (thumbs anywhere)</option><option value="raw">No pads, no calibration (laser follows thumb)</option><option value="joyFine">Joystick: fine centre, fast edge</option></select></label>
+    <label class="susrow"><input id="gRec" type="checkbox"> Record my thumbs (for calibration)</label>
+    <small id="gRecInfo">While on, your touches, aim and hits are saved to this test page so Claude can tune the controls. Nothing else is recorded.</small>
+    <button id="gSoundDone" class="primary">Back to the game</button>
+  </div>
+</section>
+<section id="gtut" class="overlay" hidden>
+  <div class="card tut">
+    <h2>Two thumbs</h2>
+    <svg viewBox="0 0 220 300" width="220" height="300" aria-label="Hold the phone with both hands: the left thumb glides along its line to slide the cannon, the right thumb glides along its line to aim the laser">
+      <defs><linearGradient id="tutScr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0B0118"/><stop offset="1" stop-color="#210D32"/></linearGradient>
+        <clipPath id="tutClip"><rect x="53" y="22" width="114" height="246" rx="10"/></clipPath></defs>
+      <rect x="45" y="10" width="130" height="270" rx="18" fill="#100122" stroke="#564069" stroke-width="2"/>
+      <rect x="53" y="22" width="114" height="246" rx="10" fill="url(#tutScr)"/>
+      <g clip-path="url(#tutClip)">
+        <path d="M89 74 L89 64 L71 64 L71 82 L89 82" fill="none" stroke="#3D9BFF" stroke-width="1.6"/>
+        <path d="M80 135 L69 155 L91 155 Z" fill="none" stroke="#FD80C3" stroke-width="1.6" stroke-dasharray="22 6 60"/>
+        <path d="M110 256 L167 158 L80 70" fill="none" stroke="#F525C4" stroke-opacity=".18" stroke-width="5" stroke-linejoin="round"/>
+        <path d="M110 256 L167 158 L80 70" fill="none" stroke="#F525C4" stroke-width="1.8" stroke-linejoin="round"/>
+        <path d="M110 256 L167 158 L80 70" fill="none" stroke="#FFF4EA" stroke-opacity=".9" stroke-width=".7" stroke-linejoin="round"/>
+        <circle cx="80" cy="70" r="5" fill="#BFF3FF" fill-opacity=".25"/>
+        <line x1="62.8" y1="215.9" x2="101.2" y2="248.1" stroke="#FDE8B9" stroke-opacity=".55" stroke-width="1"/><path d="M64.6 215.3L62.6 217.8M68.5 218.6L66.4 221.0M72.3 221.8L70.2 224.2M76.1 225.0L74.1 227.4M80.0 228.2L77.9 230.7M83.8 231.4L81.7 233.9M87.6 234.6L85.6 237.1M91.5 237.8L89.4 240.3M95.3 241.1L93.2 243.5M99.1 244.3L97.1 246.7" stroke="#FDE8B9" stroke-opacity=".7" stroke-width="1"/>
+        <line x1="114.7" y1="204.7" x2="167.3" y2="229.3" stroke="#FDE8B9" stroke-opacity=".55" stroke-width="1"/><path d="M116.3 203.7L114.9 206.6M120.8 205.8L119.5 208.7M125.4 207.9L124.0 210.8M129.9 210.1L128.5 213.0M134.4 212.2L133.1 215.1M139.0 214.3L137.6 217.2M143.5 216.4L142.1 219.3M148.0 218.5L146.7 221.4M152.6 220.6L151.2 223.5M157.1 222.7L155.7 225.6M161.6 224.8L160.3 227.7M166.1 227.0L164.8 229.9" stroke="#FDE8B9" stroke-opacity=".7" stroke-width="1"/>
+        <circle cx="82" cy="232" r="4.4" fill="none" stroke="#FDE8B9" stroke-width="1"/>
+        <circle cx="141" cy="217" r="4.4" fill="none" stroke="#BFF3FF" stroke-width="1"/>
+        <circle cx="110" cy="256" r="7" fill="#210D32" stroke="#FDC626" stroke-width="1.6"/>
+        <line x1="110" y1="256" x2="115.5" y2="246.5" stroke="#FDC626" stroke-width="3" stroke-linecap="round"/>
+      </g>
+      <ellipse cx="66" cy="258" rx="15" ry="24" transform="rotate(40 66 258)" fill="#FDE8B9" fill-opacity=".8" stroke="#FEAC83" stroke-width="1.6"/>
+      <ellipse cx="160" cy="240" rx="15" ry="24" transform="rotate(-35 160 240)" fill="#FDE8B9" fill-opacity=".8" stroke="#FEAC83" stroke-width="1.6"/>
+      <text x="58" y="296" fill="#FDE8B9" font-size="12" font-weight="700" text-anchor="middle">slide</text>
+      <text x="196" y="208" fill="#FDE8B9" font-size="12" font-weight="700" text-anchor="middle">aim</text>
+    </svg>
+    <button id="gTutGo" class="primary">Play</button>
+  </div>
+</section>
+<section id="gameover" class="overlay" hidden>
+  <div class="card">
+    <h2>Game over</h2>
+    <p id="goBody"></p>
+    <small id="goSmall"></small>
+    <button id="goRetry" class="primary">Play again</button>
+    <button id="goAgain" class="pill" hidden>Play again from world 1</button>
+    <p class="links"><a href="#" id="goToy">Back to the toy</a></p>
+  </div>
+</section>
+<section id="edit" hidden>
+  <div class="row"><span class="lab">Chord</span><div id="roots" class="chips"></div></div>
+  <div class="row"><span class="lab"></span><div id="quals" class="chips"></div></div>
+  <div class="row"><span class="lab">Notes</span><div id="keys" class="keys"></div></div>
+  <div class="row"><span class="lab">Sound</span><div id="sounds" class="chips"></div><input id="sampleFile" type="file" accept="audio/*" hidden></div>
+  <div class="row"><span class="lab">Mode</span><div id="dirs" class="chips"></div></div>
+  <div class="row"><span class="lab">Door</span><div id="doors" class="chips"></div></div>
+  <div class="row"><span class="lab">Time</span><div id="rates" class="chips"></div><span class="lab">Range</span><div id="ranges" class="chips"></div></div>
+  <div class="row"><span class="lab">Gate</span><input id="gate" type="range" min="0.1" max="1" step="0.05"><span class="lab">Hold</span><input id="hold" type="range" min="1" max="12" step="0.5"><b id="holdVal"></b></div>
+  <div class="row end"><button id="delBtn" class="pill ghost">Delete stack</button><button id="doneBtn" class="pill">Done</button></div>
+</section>
+<section id="presets" hidden>
+  <div class="head"><b>Presets</b><span>Replaces the stacks on screen</span><button id="presetClose" class="pill ghost">Close</button></div>
+  <div id="presetList"></div>
+</section>
+<div id="toast" role="status"></div>
+
+<script>window.STACK_LASER = true; window.STACK_GAME_ONLY = true;</script>
+<script src="../stackfall-worlds/skins.js"></script>
+<script src="toy.js"></script>
+<script src="screens.js"></script>
+</body>
+</html>
