@@ -529,11 +529,18 @@
   let toastT = 0; function toast(m) { if (G.on) return; const el = $('toast');   // Phill: no pop-ups during the game
      el.textContent = m; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); }
 
+  // TEST ONLY (Phill, Dec 20: "I'll test both first"): a switch under Tap to start between a BIG audio buffer ('playback': fewer crackles
+  // on phones, a little more delay) and the SNAPPY default ('interactive'). Picked before starting, remembered; comes out once Phill picks.
+  const bufBig = () => { try { return localStorage.getItem('sf.bufTest') === 'big'; } catch (e) { return false; } };
+  { { const bt = document.createElement('button'); bt.id = 'bufTest'; bt.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(64px + env(safe-area-inset-bottom));z-index:9999;white-space:nowrap;min-height:44px;padding:8px 16px;border-radius:22px;border:1px solid rgba(255,255,255,.4);background:rgba(0,0,0,.35);color:#fff;font:600 14px system-ui,sans-serif';
+      const lab = () => { bt.textContent = bufBig() ? 'Sound buffer: BIG (smoother) · tap to switch' : 'Sound buffer: SNAPPY (default) · tap to switch'; };
+      bt.onclick = (e) => { e.stopPropagation(); try { localStorage.setItem('sf.bufTest', bufBig() ? 'snappy' : 'big'); } catch (er) {} lab(); }; lab(); document.body.appendChild(bt); } }
   async function audioStart(prog) {   // the first tap: unlock sound and load the samples (prog(done, total) reports real progress)
-    if (ctx) return; const step = (k) => { try { prog && prog(k, 3); } catch (e) {} };
+    if (ctx) return; { const bt = $('bufTest'); if (bt) bt.remove(); }   // the test switch goes once sound starts
+    const step = (k) => { try { prog && prog(k, 3); } catch (e) {} };
     // Dec 20 (Phill: static, clicks, sound lagging on his phone): a bigger output buffer so the phone's audio thread doesn't run dry
     // (dropouts are heard as crackle). Notes are started on the game's own clock, so the extra ~40 ms is the same for every sound.
-    try { ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: OPT.smoothAudio === true ? 'playback' : 'interactive' }); } catch (e) { ctx = new (window.AudioContext || window.webkitAudioContext)(); }   // Dec 20: bigger buffer held for Phill's pick; set SF_OPTS.smoothAudio = true to try it (no Settings switch)
+    try { ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: (OPT.smoothAudio === true || bufBig()) ? 'playback' : 'interactive' }); } catch (e) { ctx = new (window.AudioContext || window.webkitAudioContext)(); }   // Dec 20: bigger buffer held for Phill's pick; set SF_OPTS.smoothAudio = true to try it (no Settings switch)
     master = ctx.createGain(); master.gain.value = .9 * (OPT.volume == null ? 1 : OPT.volume);
     // a gentle limiter on the way out: a clear's chord flourish could peak past full scale and crackle (clipping heard as a harsh stab)
     const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -8; lim.knee.value = 6; lim.ratio.value = 10; lim.attack.value = .003; lim.release.value = .2; lim.connect(ctx.destination); mixBuild(lim);   // Dec 20: the mix bus (EQ, air, glue) now sits before the limiter
