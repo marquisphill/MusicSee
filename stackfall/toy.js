@@ -1368,9 +1368,10 @@
         const spread = .16 + .1 * Math.min(1, Math.abs(aimAng - s.aimRef) * 6);   // steering opens the fan a little
         for (let f = -2; f <= 2; f++) { const pts = innerBeams(s, s.fanRot + (f + .5) * spread, 8), main = f === 0 || f === -1;   // never dead straight (a perpendicular beam just retraces itself)
           for (let i = 0; i < pts.length - 1; i++) { const a = (main ? .7 : .5) * Math.pow(.8, i);
-            g.strokeStyle = rgba(s.col, a * .5); g.lineWidth = main ? 3.5 : 2.5; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke();
-            g.strokeStyle = rgba('#FFFFFF', a * (main ? .9 : .7)); g.lineWidth = main ? 1.2 : .9; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke();
-            if (i > 0) glowDot(pts[i][0], pts[i][1], main ? 2.2 : 1.4, s.col, a); } }   // little flares where the light strikes the inner walls
+            // Dot (P1): the same criss-cross geometry, drawn as fine ice lines (1 px, .42 fading on), with a faint shape-colour underlay
+            g.strokeStyle = rgba(s.col, a * .22); g.lineWidth = main ? 2.5 : 1.8; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke();
+            g.strokeStyle = rgba('#BFF3FF', (main ? .42 : .32) * Math.pow(.86, i)); g.lineWidth = main ? 1.25 : 1; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke();
+            if (i > 0 && main) glowDot(pts[i][0], pts[i][1], 1.6, '#BFF3FF', a * .8); } }   // small ice flares where the light strikes the inner walls
         g.restore(); }
       // burning a hole: 3 phases of sparks (embers, hot sparks, white-hot shower)
       if (s.burn) { const b = s.burn, x = s.x + b.x, y = s.y + b.y, ph = b.p < 1 / 3 ? 1 : b.p < 2 / 3 ? 2 : 3, fl = .75 + .25 * Math.sin(t * (ph === 3 ? 60 : 30));
@@ -2268,8 +2269,12 @@
     // fill level rises from the bottom as balls land
     g.save(); outline(); g.clip(); g.fillStyle = rgba(s.col, .18 + .1 * fl + .25 * a); g.fillRect(s.x - s.R - 20, s.y + s.R - 2 * s.R * k, 2 * s.R + 40, 2 * s.R * k + s.R); g.restore();
     // walls: glow harder and run hot (toward white) as they melt
-    g.lineWidth = 3 + 2 * a; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = rgba(s.col, .7 + .3 * fl); g.shadowColor = s.col; g.shadowBlur = 14 + 16 * fl + 34 * a;
-    const hc = holeCut(s); g.beginPath(); for (const [P, Q] of hc.segs) meltLine(s, P, Q, t, a, true); g.stroke();
+    // VIOLET SIGNAL (Dot's report, P1): a 6 px soft halo + a 2 px crisp outline, butt ends exactly at the real gap so the glow never
+    // bridges the opening; no shadowBlur. A filled flash (fl) crests the outline toward warm white for up to ~80 ms; melting runs hotter.
+    const hc = holeCut(s), wall = () => { g.beginPath(); for (const [P, Q] of hc.segs) meltLine(s, P, Q, t, a, true); };
+    g.lineCap = 'butt'; g.lineJoin = 'round';
+    wall(); g.lineWidth = 6 + 4 * a; g.strokeStyle = rgba(s.col, .12 + .2 * fl + .35 * a); g.stroke();
+    g.lineWidth = 2 + 1.5 * a; g.strokeStyle = fl > .68 ? rgba('#FFF4EA', .95) : rgba(s.col, .95); g.stroke();
     if (a > .05) { g.lineWidth = 1.5; g.strokeStyle = rgba('#FFF4EA', .55 * a); g.shadowColor = '#FFF4EA'; g.shadowBlur = 10 * a; g.beginPath(); for (const [P, Q] of hc.segs) meltLine(s, P, Q, t, a, true); g.stroke(); }
     g.shadowBlur = 0; g.lineCap = 'butt'; g.lineJoin = 'miter';
     if (s.solid) return;   // cluster pieces / bumpers: no count, no opening, no label
@@ -2283,15 +2288,18 @@
       g.shadowBlur = 0; g.lineCap = 'butt'; }
     // the opening: a soft dotted line
     const ds = s.doorSeg, o1 = meltPt(s, ds[0][0], ds[0][1] * (s.n > 12 ? .995 : 1), t, a), o2 = meltPt(s, ds[1][0], ds[1][1] * (s.n > 12 ? .995 : 1), t, a);
-    g.setLineDash([1, 7]); g.lineWidth = 2; g.strokeStyle = rgba('#FDE8B9', .55 + .3 * Math.sin(t * 6)); g.beginPath(); g.moveTo(o1[0], o1[1]); g.lineTo(o2[0], o2[1]);
-    for (const [A, B] of hc.doors) { const p1 = meltPt(s, A[0], A[1], t, a), p2 = meltPt(s, B[0], B[1], t, a); g.moveTo(p1[0], p1[1]); g.lineTo(p2[0], p2[1]); }   // burned holes: the same opening look
-    g.stroke(); g.setLineDash([]);
+    // Dot (P1): the gap stays clear; 2 px pale ticks sit ON the painted contour at both edges of the opening, never inside it
+    const tick = (pA, pB) => { const dx = pB[0] - pA[0], dy = pB[1] - pA[1], L = Math.hypot(dx, dy) || 1, k = Math.min(5, L * .3) / L;
+      g.moveTo(pA[0] - dx * k, pA[1] - dy * k); g.lineTo(pA[0], pA[1]); g.moveTo(pB[0] + dx * k, pB[1] + dy * k); g.lineTo(pB[0], pB[1]); };
+    g.lineWidth = 2; g.lineCap = 'butt'; g.strokeStyle = rgba('#FFF4EA', .85); g.beginPath(); tick(o1, o2);
+    for (const [A, B] of hc.doors) tick(meltPt(s, A[0], A[1], t, a), meltPt(s, B[0], B[1], t, a));   // burned holes: the same opening look
+    g.stroke();
     // text sags and stretches with the shape
     const tc = s.lp ? meltPt(s, s.lp[0], s.lp[1], t, a) : meltPt(s, 0, s.n === 3 ? s.R * .18 : 0, t, a);
     g.save(); g.translate(tc[0], tc[1]); g.scale(1 + .08 * a * Math.sin(t * 2 + s.id), 1 + .35 * a); g.rotate(.08 * a * Math.sin(t * 1.3 + s.id));
-    g.fillStyle = '#FFF4EA'; g.font = `800 ${Math.round(s.R * .5)}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(left, 0, 0); g.restore();
+    g.font = `800 ${Math.max(13, Math.round(s.R * .46))}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; vsText(left, 0, 0, '#FFF4EA'); g.restore();
     const lc = s.lp ? meltPt(s, s.lp[0], s.lp[1] - s.R * .32, t, a) : meltPt(s, 0, -s.R * (s.n === 3 ? .1 : .5), t, a);
-    g.fillStyle = rgba(s.col, .95); g.font = '800 10px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText((s.group ? '✦ ' : '') + s.chordName + ' · ' + GROLES[s.role].name + ' ' + DIR_ICON[s.dir] + (s.d > 0 ? '  ↓' + Math.round(gBend(s)) : ''), lc[0], lc[1]); g.textAlign = 'left';
+    g.font = '600 11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; vsText((s.group ? '✦ ' : '') + s.chordName + ' · ' + GROLES[s.role].name + ' ' + DIR_ICON[s.dir] + (s.d > 0 ? '  ↓' + Math.round(gBend(s)) : ''), lc[0], lc[1], '#FDE8B9'); g.textAlign = 'left';
   }
 
   // ---------- update ----------
@@ -2330,6 +2338,7 @@
     if (!(a > 0)) return; const c = glowSprite(col, Math.round(r * 2) / 2), ga = g.globalAlpha; g.globalAlpha = Math.min(1, a);
     g.drawImage(c, x - c.R, y - c.R, c.R * 2, c.R * 2); g.globalAlpha = ga;
   }
+  function vsText(txt, x, y, col) { g.lineJoin = 'round'; g.lineWidth = 3; g.strokeStyle = 'rgba(11,1,24,.85)'; g.strokeText(txt, x, y); g.fillStyle = col; g.fillText(txt, x, y); g.lineJoin = 'miter'; }
   function glow2() { const lw = g.lineWidth, a = g.globalAlpha; g.lineWidth = lw * 3.2; g.globalAlpha = a * .22; g.stroke(); g.lineWidth = lw; g.globalAlpha = a; g.stroke(); }
   function rrect(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
   function draw(t) {
@@ -2438,8 +2447,8 @@
     const path = (arr) => { g.beginPath(); arr.forEach(([x, y], q) => q ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
     g.lineJoin = 'round'; const grp = beamGroups(sp);
     for (let j = grp.length - 1; j >= 0; j--) { const { k, pts: gp } = grp[j], a = beamAlpha(k), main = k === 0;
-      g.strokeStyle = rgba(SOLID_COL, a * (main ? .55 : .35)); g.lineWidth = main ? 8 : k === 1 ? 5 : 3.5; path(gp);
-      g.strokeStyle = rgba(SOLID_COL, a * (main ? .95 : .7)); g.lineWidth = main ? 2.6 : k === 1 ? 1.6 : 1.1; path(gp); }
+      if (k < 2) { g.strokeStyle = rgba(SOLID_COL, .13 * a); g.lineWidth = 7; path(gp); g.strokeStyle = rgba(SOLID_COL, .72 * a); g.lineWidth = 3; path(gp); g.strokeStyle = rgba('#FFF4EA', .95 * a); g.lineWidth = 1.25; path(gp); }   // Dot (P1) beam layers
+      else { g.strokeStyle = rgba('#FD80C3', Math.min(.3, a * 1.5)); g.lineWidth = 1; path(gp); } }
     g.lineJoin = 'miter';
     if (pulled) {   // the invisible core charges up along the whole pulled path
       const full = (grp.find((q) => q.k === bend.k) || { pts: bend.pts }).pts, q = .35 + .65 * pull, pulse = .6 + .4 * Math.sin(t * 9);
@@ -2463,9 +2472,11 @@
     const grp = beamGroups(sp0 || { pts }), gline = (gp) => { g.beginPath(); gp.forEach(([x, y], q) => q ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); }; g.lineJoin = 'round';
     for (let j = grp.length - 1; j >= 0; j--) {   // faint ones first so the main beam sits on top; one polyline per bounce (bend included)
       const { k, pts: gp } = grp[j], a = beamAlpha(k), main = k === 0;
-      g.strokeStyle = rgba(goal && goal.s.bh ? '#FDC626' : '#F525C4', a * (main ? .5 : .35)); g.lineWidth = main ? 9 : k === 1 ? 6 : 4; gline(gp);
-      g.strokeStyle = rgba('#FFF4EA', a); g.lineWidth = main ? 2.4 : k === 1 ? 1.5 : 1; gline(gp);
-      if (k > 0 && k < 3) { g.fillStyle = rgba('#FDE8B9', a); g.beginPath(); g.arc(gp[0][0], gp[0][1], 3, 0, 7); g.fill(); }
+      // Dot (P1): primary (the beam and its first bank) = 7 px magenta .13 + 3 px magenta .72 + 1.25 px near-white .95 core; faint later bounces = one 1 px pink line up to .30, no halo
+      const bc = goal && goal.s.bh ? '#FDC626' : '#F525C4';
+      if (k < 2) { g.strokeStyle = rgba(bc, .13 * a); g.lineWidth = 7; gline(gp); g.strokeStyle = rgba(bc, .72 * a); g.lineWidth = 3; gline(gp); g.strokeStyle = rgba('#FFF4EA', .95 * a); g.lineWidth = 1.25; gline(gp); }
+      else { g.strokeStyle = rgba('#FD80C3', Math.min(.3, a * 1.5)); g.lineWidth = 1; gline(gp); }
+      if (k > 0 && k < 3) { glowDot(gp[0][0], gp[0][1], 2.3, bc, .7 * a); g.fillStyle = rgba('#FFF4EA', .9 * a); g.beginPath(); g.arc(gp[0][0], gp[0][1], 1, 0, 7); g.fill(); }   // bounce point: 2 px core + cached halo
     }
     g.lineJoin = 'miter';
     drawFan();
@@ -3089,10 +3100,13 @@
     drawStrip(t);
     const c = cannon(), on = !!firing || (G.on && !G.over), ang = Math.atan2(aim.y, aim.x);
     g.save(); g.translate(c.x, c.y); g.rotate(ang);
-    g.fillStyle = '#2a0f48'; g.strokeStyle = on ? '#FDE8B9' : '#AC4FFB'; g.lineWidth = 2.5; g.shadowColor = on ? '#FDE8B9' : '#AC4FFB'; g.shadowBlur = on ? 22 : 12;
+    // Dot (P1): matte violet body, 1 px gold edge (.8), 2 px gold barrel lip, 1 px cream firing glint; no shadowBlur
+    g.fillStyle = '#2A0F48'; g.strokeStyle = 'rgba(253,198,38,.8)'; g.lineWidth = 1;
     rrect(4, -10, 40, 20, 6); g.fill(); g.stroke();
-    g.beginPath(); g.arc(0, 0, 24, 0, 7); g.fill(); g.stroke(); g.shadowBlur = 0;
-    g.fillStyle = on ? '#FDE8B9' : '#FD80C3'; g.beginPath(); g.arc(0, 0, 7 + (on ? Math.sin(t * 40) * 1.5 : 0), 0, 7); g.fill();
+    g.beginPath(); g.arc(0, 0, 24, 0, 7); g.fill(); g.stroke();
+    g.strokeStyle = '#FDC626'; g.lineWidth = 2; g.lineCap = 'round'; g.beginPath(); g.moveTo(43, -9); g.lineTo(43, 9); g.stroke();
+    if (on) { g.strokeStyle = rgba('#FDE8B9', .55 * (.5 + .5 * Math.sin(t * 40))); g.lineWidth = 1; g.beginPath(); g.moveTo(46, -5); g.lineTo(46, 5); g.stroke(); }
+    g.lineCap = 'butt'; g.fillStyle = '#FDC626'; g.beginPath(); g.arc(0, 0, 6, 0, 7); g.fill();
     g.restore();
   }
   // ANGLE READOUT (Phill, Dec 8; checker test): where the beam meets a barrier line, a small arc between the incoming beam and the
