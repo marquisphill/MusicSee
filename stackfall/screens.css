@@ -132,3 +132,6 @@
   .vsb, .sfload .fill { transition: none; }
   #sfIntro .fall, #sfIntro .beam, #sfIntro .hex, #sfIntro .cannon { opacity: 1; animation: none !important; stroke-dashoffset: 0; }
 }
+#sfIntro.play:not(.short) .sfintro { animation: sfDim 240ms 2500ms forwards; }
+@keyframes sfDim { to { opacity: .28; } }
+@media (prefers-reduced-motion: reduce) { #sfIntro .sfintro { opacity: .28; animation: none !important; } }

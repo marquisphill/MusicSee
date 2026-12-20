@@ -5,6 +5,7 @@
 // Settings > Test options (pause button, boss warning, short repeat intro) so Phill can decide on the test link.
 (() => {
   const $ = (id) => document.getElementById(id);
+  const fmt = (n) => (Math.round(n) || 0).toLocaleString();
   const store = { get(k, d) { try { const v = localStorage.getItem('bhd.sf.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('bhd.sf.' + k, JSON.stringify(v)); } catch (e) {} } };
   const WORLDS = [['First Light', 'C Ionian', '#BFF3FF'], ['Bank Shot Alley', 'D Mixolydian', '#AC4FFB'], ['Prism Garden', 'E Lydian', '#7CFFCB'],
@@ -37,14 +38,14 @@
     tutDone() { inGame = true; },
     onWorld(w) { if (w > reached()) store.set('reached', w); },
     outOfLives(info) { $('sfOutBody').textContent = `${WORLDS[info.world - 1][0]} starts again from Level 1.`;
-      $('sfOutScore').textContent = info.score.toLocaleString(); $('sfOutBest').textContent = info.best.toLocaleString(); $('sfOutReached').textContent = `Reached Level ${info.reached} of 10`;
+      $('sfOutScore').textContent = fmt(info.score); $('sfOutBest').textContent = fmt(info.best); $('sfOutReached').textContent = `Reached Level ${info.reached} of 10`;
       show('sfOut'); },
-    worldDone(st) { const w = st.world, b = bests(), nb = st.score > (b[w] || 0); if (nb) { b[w] = st.score; store.set('bests', b); }
+    worldDone(st) { const w = st.world, b = bests(), nb = st.score > (b[w] || 0); if (nb || b[w] == null) { b[w] = Math.max(st.score, b[w] || 0); store.set('bests', b); }
       if (w + 1 > reached()) store.set('reached', Math.min(10, w + 1));
       $('sfWdEyebrow').textContent = 'WORLD ' + w; $('sfWdTitle').textContent = WORLDS[w - 1][0] + ' complete';
-      $('sfWdScore').textContent = st.score.toLocaleString(); $('sfWdBest').textContent = Math.max(st.score, b[w] || 0).toLocaleString(); $('sfWdNew').hidden = !nb;
+      $('sfWdScore').textContent = fmt(st.score); $('sfWdBest').textContent = fmt(Math.max(st.score, b[w] || 0)); $('sfWdNew').hidden = !nb;
       $('sfWdNext').textContent = w < 10 ? `World ${w + 1} · ${WORLDS[w][0]} unlocked` : ''; show('sfWd'); },
-    win(info) { store.set('won', true); $('sfWinScore').textContent = info.score.toLocaleString(); $('sfWinBest').textContent = info.best.toLocaleString(); show('sfWin'); },
+    win(info) { store.set('won', true); $('sfWinScore').textContent = fmt(info.score); $('sfWinBest').textContent = fmt(info.best); show('sfWin'); },
   };
 
   function intro() {
@@ -59,7 +60,7 @@
   // ---------- menus ----------
   function menu() {
     inGame = false; const w = reached(); $('sfPlaySub').textContent = `World ${w} · ${WORLDS[w - 1][0]}`;
-    $('sfMenuBest').textContent = (SF.state.best || 0).toLocaleString(); show('sfMenu');
+    $('sfMenuBest').textContent = fmt((SF.state.best || 0)); show('sfMenu');
   }
   function play(w) { show(null); inGame = true; const first = !store.get('tutSeen', false); store.set('tutSeen', true); SF.start(w, first); syncHud(); }
   function worlds() {
@@ -68,7 +69,7 @@
       el.className = 'sfw' + (cur ? ' cur' : '') + (lock ? ' lock' : ''); el.style.setProperty('--acc', acc);
       el.innerHTML = `<span class="bar"></span><span class="nm"><b>${n}. ${name}</b><small>${key}</small></span>` +
         (lock ? '<svg class="lk" viewBox="0 0 24 24" aria-label="Locked"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>'
-          : b[n] ? `<span class="st done">✓ ${b[n].toLocaleString()}</span>` : cur ? '<span class="st">Play</span>' : '');
+          : b[n] != null ? `<span class="st done">✓ ${fmt(b[n])}</span>` : cur ? '<span class="st">Play</span>' : '');
       if (!lock) el.onclick = () => play(n); list.appendChild(el); });
     show('sfWorlds');
   }

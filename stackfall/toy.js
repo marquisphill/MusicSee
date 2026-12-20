@@ -466,8 +466,8 @@
     pause: sfPause,
     quit() { G.paused = false; gExit(); $('bar').hidden = true; },
     restartWorld() { if (!G.on) return; campDeathReset(); sfPause(false); },
-    nextWorld() { G.sfWD = false; sfPause(false); },
-    replayWorld() { G.sfWD = false; G.worldDone = false; G.lvlBreak = 0; setWorld(G.world, now()); G.stacks = []; sfPause(false); },
+    nextWorld() { G.sfWD = 2; sfPause(false); },
+    replayWorld() { G.sfWD = 0; G.worldDone = false; G.lvlBreak = 0; setWorld(G.world, now()); G.stacks = []; sfPause(false); },
     endless() { campEndless(); },
     tut(on) { gTut(on); },
     volume(v) { if (master && ctx) master.gain.setTargetAtTime(.9 * v, ctx.currentTime, .02); },
@@ -878,9 +878,9 @@
     if (G.lvlBreak && t >= G.lvlBreak) { G.lvlBreak = 0;
       if (!G.camp) setLevel(2, t);
       else if (G.worldDone) {
-        if (window.SFS && G.world < 10 && !G.sfWD) { G.sfWD = true; G.lvlBreak = t; sfPause(true); SFS.worldDone(SF.state); return false; }   // the World complete screen waits for Next world
-        if (window.SFS && G.sfWD) return false;
-        G.worldDone = false; if (G.world >= 10) { campWin(t); return false; } setWorld(G.world + 1, t); } }
+        if (window.SFS && G.world < 10 && !G.sfWD) { G.sfWD = 1; G.lvlBreak = t; sfPause(true); SFS.worldDone(SF.state); return false; }   // the World complete screen waits for Next world
+        if (window.SFS && G.sfWD === 1) return false;
+        G.sfWD = 0; G.worldDone = false; if (G.world >= 10) { campWin(t); return false; } setWorld(G.world + 1, t); } }
     return !G.lvlBreak;   // false during the break: the director waits
   }
   // ======================================================================
@@ -923,7 +923,7 @@
     return pcs;
   }
   function setWorld(w, t) {
-    G.world = w; G.lives = CAMP_LIVES; G.lvlNext = 1; G.lvlNow = 1; G.bossOn = false; G.bossWon = false; G.worldDone = false; G.band = null; G.fast = false;
+    G.world = w; G.sfWD = 0; G.lives = CAMP_LIVES; G.lvlNext = 1; G.lvlNow = 1; G.bossOn = false; G.bossWon = false; G.worldDone = false; G.band = null; G.fast = false;
     SCALE = WORLDS[w - 1].scale.map((i) => (i + WORLD_HOME(w)) % 12); GPROG = worldProg(w); MEL_Q = worldMelody(GPROG); MEL_LEAD = melLead(MEL_Q);
     G.formNo = 0; G.lastForm = null; G.ct0 = t; G.chord = -1; G.melNext = null; G.arpNext = null; G.melRoles = null; if ($('gChord')) $('gChord').textContent = GPROG[0].name;
     G.worldT0 = t; G.worldIntro = t; gHud(); if (window.SFS) SFS.onWorld(w);
