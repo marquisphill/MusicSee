@@ -169,3 +169,11 @@ html.sf-reduce #sBoss.on { animation: bossStatic 1.8s steps(1) forwards; }
 @keyframes bossStatic { 0% { opacity: .22; } 100% { opacity: 0; } }
 html.sf-reduce #gLvl.lvlpop { animation: none; }
 @media (prefers-reduced-motion: reduce) { .vs-scr, .vs-panel, .overlay .card, .vs-prompt, .vs-accent { animation: none; } }
+
+/* fixes after the first look: the page's global small/h1 rules leaked in */
+.vs-scr small { display: block; margin: 0; font-size: inherit; }
+.vs-world .nm small, .vs-set .row small { font-size: 12px; line-height: 16px; }
+.vs-btn.primary small { font-size: 12px; line-height: 16px; }
+.vs-word { text-shadow: none; }
+.vs-btn.primary { box-shadow: none; }
+.vs-intro .skip { bottom: auto; top: max(18px, env(safe-area-inset-top)); }

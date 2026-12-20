@@ -188,7 +188,7 @@
   const SCR = ['sBoot', 'sTap', 'sIntro', 'sMenu', 'sWorlds', 'sSettings', 'sCredits', 'sPause', 'sOut', 'sDone'];
   let cur = null, settingsFrom = 'sMenu';
   function show(id) {
-    for (const k of SCR) $(k).hidden = k !== id; cur = id;
+    for (const k of SCR) $(k).hidden = k !== id; cur = id; if (id) $(id).scrollTop = 0;
     if ((id === 'sMenu' || id === 'sWorlds' || id === 'sSettings' || id === 'sCredits') && !SF.G.on) SF.setMenu(true, Math.min(P.reached, 10));
     if (id === 'sMenu') renderMenu(); if (id === 'sWorlds') renderWorlds(); if (id === 'sSettings') renderSettings();
     const f = id && $(id).querySelector('.primary, .vs-back, .vs-btn'); if (f && id !== 'sBoot') try { f.focus({ preventScroll: true }); } catch (e) {}
