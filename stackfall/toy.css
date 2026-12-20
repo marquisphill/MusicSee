@@ -98,3 +98,4 @@
 #gbar .icon:focus-visible, #gbar .pill:focus-visible { outline: 2px solid var(--vs-focus); outline-offset: 2px; }
 #gScore.neg { color: var(--vs-danger); }
 @media (max-width: 460px) { #gbar { gap: 8px; font-size: 11px; } #gbar #gScore { font-size: 15px; } }
+.icon svg { display: block; margin: auto; }
