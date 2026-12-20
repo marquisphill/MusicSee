@@ -487,10 +487,11 @@
     buzz: { title: 'Buzz Town', bpm: 175, bars: 96, scale: [8, 10, 11, 1, 3, 5, 6],   // G# minor (Dorian colour), 175 BPM, 2:12
       ch: [{ name: 'Bmaj7', root: 11, iv: [0, 4, 7, 11] }, { name: 'C♯add9', root: 1, iv: [0, 4, 7, 14] }, { name: 'G♯m7', root: 8, iv: [0, 3, 7, 10] }, { name: 'D♯m7', root: 3, iv: [0, 3, 7, 10] }],
       phr: { A: [3, 0, 2, 2, 0, 1, 2, 2], D: [0, 1, 2, 2, 0, 1, 2, 2], K: [0, 0, 2, 2, 0, 0, 2, 2], R: [2, 0, 2, 0, 0, 1, 2, 2] },
-      sect: [[1, 'A', 'intro', 'mid', .05, 3, 3], [9, 'A', 'verse', 'sub', .15, 4, 5], [17, 'D', 'drop', 'walk', .3, 4, 7], [25, 'A', 'heavy', 'sub', .35, 5, 7],
-        [33, 'A', 'verse', 'sub', .3, 4, 7], [41, 'K', 'bk', 'none', .1, 3, 4], [49, 'D', 'drop', 'walk', .4, 4, 9], [57, 'A', 'intro', 'mid', .1, 3, 4],
-        [65, 'A', 'verse', 'sub', .3, 4, 7], [73, 'R', 'bridge', 'sub', .3, 4, 7], [81, 'A', 'heavy', 'sub', .45, 5, 9], [89, 'A', 'outro', 'mid', .2, 3, 5]],
-      silent: [32, 56, 88], nobass: [71, 72, 96], rise: [[16, 17], [47, 49], [71, 73], [79, 81]],
+      // Drops at bars 25 and 73, the same as the album game's Buzz Town (blackhole/track.json): where the sub and the energy hit (Phill, Dec 12)
+      sect: [[1, 'A', 'intro', 'mid', .05, 3, 3], [9, 'A', 'verse', 'sub', .15, 4, 5], [17, 'A', 'verse', 'sub', .2, 4, 6], [25, 'D', 'drop', 'walk', .35, 4, 7],
+        [33, 'A', 'heavy', 'sub', .35, 5, 7], [41, 'K', 'bk', 'none', .1, 3, 4], [49, 'A', 'verse', 'sub', .25, 4, 6], [57, 'A', 'intro', 'mid', .1, 3, 4],
+        [65, 'A', 'verse', 'sub', .3, 4, 7], [73, 'D', 'drop', 'walk', .4, 4, 9], [81, 'A', 'heavy', 'sub', .45, 5, 9], [89, 'A', 'outro', 'mid', .2, 3, 5]],
+      silent: [32, 56, 88], nobass: [71, 72, 96], rise: [[23, 25], [71, 73], [79, 81]],
       root: [35, 37, 32, 39], stab: [[59, 63, 66, 70, 77], [61, 65, 68, 75, 80], [56, 59, 63, 66, 73], [63, 66, 70, 73, 78]], endStab: [56, 59, 63, 66, 73, 80],
       lead: [75, 75, 73, 73, 71, 71, 70, 70], prism: { drop: 1, heavy: 0, bridge: -1 }, soft: ['intro', 'bk', 'outro'] },
     // Salad Faces (NEW ARRANGEMENT 9): Eb major, 123 BPM, 120 bars, 3:55. The chords run a 16-bar cycle:
