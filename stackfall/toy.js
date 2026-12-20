@@ -7,6 +7,10 @@
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
+  // ---------- RELEASE SCREENS HOOKS (Dec 20): screens.js listens for game events; options it sets are read here ----------
+  const SFH = {}, sfEmit = (e, d) => { for (const f of SFH[e] || []) try { f(d); } catch (err) { console.error(err); } };
+  const OPT = window.SF_OPTS = window.SF_OPTS || {};   // noAngles, vibrate, reduce (reduced motion), volume 0-1
+  const RM = () => !!OPT.reduce;
   const cv = $('cv'); let g = cv.getContext('2d');
   let W = 0, H = 0, DPR = 1;
   function resize() { DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; }
@@ -90,7 +94,7 @@
   // ---------- audio ----------
   let ctx = null, master = null, pluckBuf = null, t0 = 0;
   const now = () => ctx ? ctx.currentTime : performance.now() / 1000;
-  async function loadPluck() { try { const r = await fetch('sounds/toy-pluck-C4.wav'); if (r.ok) pluckBuf = await ctx.decodeAudioData(await r.arrayBuffer()); } catch (e) {} }
+  async function loadPluck() { try { const pre = window.SF_PREFETCH && await window.SF_PREFETCH; if (pre) { pluckBuf = await ctx.decodeAudioData(pre.slice(0)); return; } const r = await fetch('sounds/toy-pluck-C4.wav'); if (r.ok) pluckBuf = await ctx.decodeAudioData(await r.arrayBuffer()); } catch (e) {} }
   // ---------- sounds: every stack picks one ----------
   // pluck = the sample file; the rest are small Web Audio synths; "Your sample" = a file you load (recorded at C4, pitched for every note)
   // Phill (Dec 12): smoother main-arp options for the lasered shape: synth, smooth, airy, milky (milk/air/silk/glass)
@@ -506,12 +510,17 @@
   let toastT = 0; function toast(m) { if (G.on) return; const el = $('toast');   // Phill: no pop-ups during the game
      el.textContent = m; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); }
 
-  $('startBtn').onclick = async () => {
-    ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9;
+  async function audioStart(prog) {   // the first tap: unlock sound and load the samples (prog(done, total) reports real progress)
+    if (ctx) return; const step = (k) => { try { prog && prog(k, 3); } catch (e) {} };
+    ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9 * (OPT.volume == null ? 1 : OPT.volume);
     // a gentle limiter on the way out: a clear's chord flourish could peak past full scale and crackle (clipping heard as a harsh stab)
     const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -8; lim.knee.value = 6; lim.ratio.value = 10; lim.attack.value = .003; lim.release.value = .2; lim.connect(ctx.destination); mixBuild(lim);   // Dec 20: the mix bus (EQ, air, glue) now sits before the limiter
     try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1500))]); } catch (e) {}
-    await Promise.race([Promise.all([loadPluck(), loadSamples()]), new Promise((r) => setTimeout(r, 4000))]);
+    step(1); let k = 1; const one = (p) => p.then(() => step(++k));
+    await Promise.race([Promise.all([one(loadPluck()), one(loadSamples())]), new Promise((r) => setTimeout(r, 4000))]);
+  }
+  $('startBtn').onclick = async () => {
+    await audioStart();
     realign(); $('title').hidden = true;
     if (window.STACK_GAME_ONLY) { $('gExit').hidden = true; $('goToy').hidden = true; gStart(); gTut(true); return; }   // Stack Fall's own page: straight into the game, no toy
     $('bar').hidden = false; toast('Slide along the bottom to move. Slide a thumb sideways above it to aim, like a trackpad.');
@@ -958,7 +967,7 @@
     G.world = w; G.lives = CAMP_LIVES; G.lvlNext = 1; G.lvlNow = 1; G.bossOn = false; G.bossWon = false; G.worldDone = false; G.band = null; G.fast = false;
     SCALE = WORLDS[w - 1].scale.map((i) => (i + WORLD_HOME(w)) % 12); GPROG = worldProg(w); MEL_Q = worldMelody(GPROG); MEL_LEAD = melLead(MEL_Q);
     G.formNo = 0; G.lastForm = null; G.ct0 = t; G.chord = -1; G.melNext = null; G.arpNext = null; G.melRoles = null; if ($('gChord')) $('gChord').textContent = GPROG[0].name;
-    G.worldT0 = t; G.worldIntro = t; gHud();
+    G.worldT0 = t; G.worldIntro = t; gHud(); sfEmit('world', { world: w });
   }
   function campDirector(t) {   // the next level's formation once the last one has come in; level 10 also brings the black hole boss
     if (G.lvlNext > 10) return;
@@ -967,7 +976,7 @@
     const n = G.lvlNext, Rf = Math.min(46, W * .115); G.spawning = n;
     gFormation(Math.min(-Rf - 20, highest - 70 - Rf));
     G.spawning = 0; for (const s of G.stacks) if (s.lvl == null) s.lvl = n;
-    if (n === 10) { G.bossOn = true; G.sweetNext = t; }
+    if (n === 10) { G.bossOn = true; G.sweetNext = t; sfEmit('boss', { world: G.world }); }
     G.lvlNext++; G.spawnNext = t + .5;
   }
   function campStep(t) {   // which level you're on, level events, and the end of a world
@@ -978,7 +987,7 @@
     if (G.bossWon && !G.worldDone) {   // world cleared: everything left blasts away, a short break, then the next world
       G.worldDone = true; G.band = null;
       for (const s of [...G.stacks]) { if (s.y + s.R < 0) { G.stacks = G.stacks.filter((x) => x !== s); continue; } if (clearable(s)) gClear(s, t); else { burst(s.x, s.y, s.col || '#BFF3FF', t, 12); G.stacks = G.stacks.filter((x) => x !== s); } }
-      G.lvlBreak = t + WORLD_BREAK; gHud();
+      G.lvlBreak = t + WORLD_BREAK; gHud(); sfEmit('worldDone', { world: G.world, score: Math.round(G.score), best: G.best });
     }
   }
   function campDeath(t) {   // a shape reached the bottom: lose a life and try the level again; the 3rd one restarts the world
@@ -986,11 +995,11 @@
     for (const s of G.stacks) if (s.y + s.R > 0) burst(s.x, s.y, s.col || '#BFF3FF', t, 10);
     G.stacks = []; T.balls = []; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.band = null; G.bossOn = false; G.bossWon = false;
     burnSound(t, null); bhDrone(t, false); dronesStopAll(); lzPadOff(t);
-    if (G.lives <= 0) setWorld(G.world, t); else G.lvlNext = G.lvlNow;
+    if (G.lives <= 0) { const reached = G.lvlNow, w = G.world; setWorld(G.world, t); sfEmit('outOfLives', { world: w, reached, score: Math.round(G.score), best: G.best }); } else G.lvlNext = G.lvlNow;
     G.lvlBreak = t + DEATH_BREAK; G.worldDone = false; gHud();
   }
   function campWin(t) {   // all 100 levels: the win screen (with the option to keep playing endless)
-    G.camp = false; G.won = true; G.band = null; gOver(t, 'win');
+    G.camp = false; G.won = true; G.band = null; gOver(t, 'win'); sfEmit('win', { score: Math.round(G.score) });
   }
   // ---------- COLOUR BLAST BAND (Phill, Dec 10) ----------
   // A band of shifting colour rises from the bottom edge into the lower third, behind the shapes: always on level 9 and the boss, and
@@ -1026,14 +1035,15 @@
   // LEVEL UP (test, Phill Dec 11): a light wave sweeps up from the cannon, a row of 10 level pips shows under the top bar with the new one popping, and the HUD counter pulses. No text.
   const LVLUP_SEC = 2.2;
   function lvlUpShow(t, n) {
-    G.lvlUp = { t0: t, n }; recPush(['l', r3(t), G.world, n]); const el = $('gLvl');
+    G.lvlUp = { t0: t, n }; sfEmit('level', { world: G.world, n }); recPush(['l', r3(t), G.world, n]); const el = $('gLvl');
     if (el) { el.classList.remove('lvlpop'); void el.offsetWidth; el.classList.add('lvlpop'); }
   }
   function drawLvlUp(t) {
     const L = G.lvlUp; if (!L) return; const e = t - L.t0; if (e > LVLUP_SEC) { G.lvlUp = null; return; }
     const hue = (G.world * 36 + 180) % 360, ease = (x) => 1 - Math.pow(1 - clamp(x, 0, 1), 3);
     g.save(); g.globalCompositeOperation = 'lighter';
-    const p = ease(e / .9), y0 = H - stripH(), y = y0 - p * y0, wa = (1 - clamp((e - .6) / .4, 0, 1));   // the wave
+    const acc = WORLD_LOOK[lookWorld() - 1].accent;
+    const p = ease(e / .9), y0 = H - stripH(), y = y0 - p * y0, wa = RM() ? 0 : (1 - clamp((e - .6) / .4, 0, 1));   // the wave
     if (wa > 0) {
       const grd = g.createLinearGradient(0, y - 6, 0, y + 70);
       grd.addColorStop(0, `hsla(${hue},100%,75%,${.55 * wa})`); grd.addColorStop(.12, `hsla(${hue + 30},100%,60%,${.25 * wa})`); grd.addColorStop(1, `hsla(${hue + 60},100%,50%,0)`);
@@ -1043,9 +1053,11 @@
     { const ta = e < .08 ? e / .08 : Math.pow(1 - clamp((e - .25) / 1.95, 0, 1), 1.6), txt = `Level ${L.n}`;   // Phill: full-screen "Level N", flashes in fast, fades slowly
       let fs = Math.min(W * .26, H * .2); g.font = `900 ${fs}px system-ui, -apple-system, Segoe UI, sans-serif`; const tw = g.measureText(txt).width;
       if (tw > W * .9) { fs *= W * .9 / tw; g.font = `900 ${fs}px system-ui, -apple-system, Segoe UI, sans-serif`; }
-      const sc = 1 + .06 * (1 - ease(e / .5)); g.save(); g.translate(W / 2, H * .42); g.scale(sc, sc); g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.shadowColor = `hsla(${hue},100%,60%,${ta})`; g.shadowBlur = 30; g.fillStyle = `hsla(${hue},100%,${e < .15 ? 95 : 72}%,${.9 * ta})`; g.fillText(txt, 0, 0);
-      g.shadowBlur = 0; g.lineWidth = 1.5; g.strokeStyle = `rgba(255,255,255,${.6 * ta})`; g.strokeText(txt, 0, 0); g.restore(); }
+      // Dot (P2): large faint text behind play, no glow; Space Grotesk, the world's accent
+      const sc = RM() ? 1 : 1 + .06 * (1 - ease(e / .5)); g.save(); g.translate(W / 2, H * .42); g.scale(sc, sc); g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = `700 ${fs}px "Space Grotesk", system-ui, sans-serif`;
+      g.fillStyle = rgba(acc, .16 * ta); g.fillText(txt, 0, 0);
+      g.lineWidth = 1.5; g.strokeStyle = rgba(acc, .45 * ta); g.strokeText(txt, 0, 0); g.restore(); }
     const pa = clamp(e / .25, 0, 1) * (1 - clamp((e - 1.2) / .4, 0, 1)), gap = Math.min(26, W / 14), px0 = W / 2 - gap * 4.5, py = 74;   // the pips
     for (let i = 1; i <= 10; i++) {
       const x = px0 + (i - 1) * gap, done = i < L.n, now_ = i === L.n;
@@ -1059,26 +1071,26 @@
   }
   function drawWorldIntro(t) {   // Phill: the world's name slowly fades in when you enter it
     if (G.worldIntro == null) return; const e = t - G.worldIntro, D = 4.2; if (e > D || e < 0) { if (e > D) G.worldIntro = null; return; }
-    const a = e < 1.6 ? Math.pow(e / 1.6, 1.4) : e < 3 ? 1 : 1 - (e - 3) / 1.2, hue = (G.world * 36 + 180) % 360, title = WORLD_TITLE[G.world - 1];
-    g.save(); g.textAlign = 'center'; g.textBaseline = 'middle'; const cy = H * .4, drift = (1 - Math.min(1, e / 1.6)) * 14;
+    const a = e < 1.6 ? Math.pow(e / 1.6, 1.4) : e < 3 ? 1 : 1 - (e - 3) / 1.2, title = WORLD_TITLE[G.world - 1], acc = WORLD_LOOK[G.world - 1].accent;
+    g.save(); g.textAlign = 'center'; g.textBaseline = 'middle'; const cy = H * .4, drift = RM() ? 0 : (1 - Math.min(1, e / 1.6)) * 14;
     g.font = `700 ${Math.min(22, W * .055)}px system-ui, -apple-system, Segoe UI, sans-serif`; g.fillStyle = `rgba(255,244,234,${.75 * a})`;
     g.fillText(`World ${G.world}`.toUpperCase().split('').join(String.fromCharCode(8202)), W / 2, cy - Math.min(46, W * .11) + drift);
-    let fs = Math.min(W * .13, 64); g.font = `900 ${fs}px system-ui, -apple-system, Segoe UI, sans-serif`; const tw = g.measureText(title).width;
-    if (tw > W * .9) { fs *= W * .9 / tw; g.font = `900 ${fs}px system-ui, -apple-system, Segoe UI, sans-serif`; }
-    g.shadowColor = `hsla(${hue},100%,60%,${a})`; g.shadowBlur = 28; g.fillStyle = `hsla(${hue},100%,75%,${a})`; g.fillText(title, W / 2, cy + drift);
-    g.shadowBlur = 0; g.font = `600 ${Math.min(15, W * .04)}px system-ui, sans-serif`; g.fillStyle = `hsla(${hue},80%,80%,${.6 * a})`;
-    g.fillText(`${PCN[WORLD_HOME(G.world)]} ${WORLDS[G.world - 1].scaleName}`, W / 2, cy + fs * .75 + drift);
+    let fs = Math.min(W * .12, 56); g.font = `700 ${fs}px "Space Grotesk", system-ui, sans-serif`; const tw = g.measureText(title).width;
+    if (tw > W * .9) { fs *= W * .9 / tw; g.font = `700 ${fs}px "Space Grotesk", system-ui, sans-serif`; }
+    g.fillStyle = rgba(acc, a); g.fillText(title, W / 2, cy + drift);
+    const rw = Math.min(W * .5, tw * .6) * Math.min(1, e / .6); g.fillStyle = rgba(acc, .7 * a); g.fillRect(W / 2 - rw / 2, cy + fs * .55 + drift, rw, 1.5);   // Dot: one accent rule
+    g.font = `600 ${Math.min(15, W * .04)}px system-ui, sans-serif`; g.fillStyle = rgba('#FDE8B9', .75 * a);
+    g.fillText(`${PCN[WORLD_HOME(G.world)]} ${WORLDS[G.world - 1].scaleName}`, W / 2, cy + fs * .95 + drift);
     g.restore();
   }
   function drawBand(t) {
     const b = G.band; if (!b) return; const top = bandY(t), bot = H, a = b.gone ? Math.max(0, 1 - (t - b.gone) / .5) : 1, k = b.charge;
     g.save(); g.globalCompositeOperation = 'lighter';
-    const grd = g.createLinearGradient(0, 0, W, 0), sh = (t * 60) % 360;
-    for (let q = 0; q <= 6; q++) grd.addColorStop(q / 6, `hsla(${(sh + q * 60) % 360},95%,60%,${(.07 + .22 * k) * a})`);
-    g.fillStyle = grd; g.fillRect(0, top, W, bot - top);
-    const fade = g.createLinearGradient(0, top, 0, top + 70); fade.addColorStop(0, `rgba(255,255,255,${(.10 + .25 * k) * a})`); fade.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = fade; g.fillRect(0, top, W, 70);
-    g.lineWidth = 2 + 3 * k; g.strokeStyle = `hsla(${(sh + 180) % 360},100%,72%,${(.45 + .5 * k) * a})`; g.beginPath(); g.moveTo(0, top); g.lineTo(W, top); g.stroke();
-    if (b.blastAt && t - b.blastAt < .5) { g.fillStyle = `rgba(255,255,255,${.35 * (1 - (t - b.blastAt) / .5)})`; g.fillRect(0, top, W, bot - top); }
+    g.fillStyle = rgba('#AC4FFB', (.08 + .10 * k) * a); g.fillRect(0, top, W, bot - top);   // Dot (P2): violet, brighter as it charges
+    const fade = g.createLinearGradient(0, top, 0, top + 60); fade.addColorStop(0, rgba('#BFF3FF', (.05 + .12 * k) * a)); fade.addColorStop(1, rgba('#BFF3FF', 0)); g.fillStyle = fade; g.fillRect(0, top, W, 60);
+    g.lineWidth = 1.5; g.strokeStyle = rgba('#BFF3FF', .65 * a); g.beginPath(); g.moveTo(0, top); g.lineTo(W, top); g.stroke();   // ice leading line
+    if (k > 0) { g.strokeStyle = rgba('#BFF3FF', .9 * a); g.lineWidth = 2; g.beginPath(); g.moveTo(0, top); g.lineTo(W * k, top); g.stroke(); }   // the charge runs along the line
+    if (b.blastAt && t - b.blastAt < .18) { g.fillStyle = rgba('#FFF4EA', .26 * (1 - (t - b.blastAt) / .18)); g.fillRect(0, top, W, bot - top); }   // one band-only crest
     g.restore();
   }
   function barrierRow(baseY) {   // Phill (Dec 8): one at a time, scattered, with lots of room around each so nothing gets in the way
@@ -1444,7 +1456,7 @@
     // flourish: the whole chord, quickly, upward
     runSparkle(t, G.clrKind); duck(t, .3);   // Dec 20: light highs that grow through a run of clears
     if (!T.muted && t - (G.flourishAt || -9) > .25) { G.flourishAt = t; relMul = susRel(); s.notes.forEach((m, i) => voice(s.sound, m + 12 - gBend(s), t + .02 + i * .05, susLen())); relMul = 1; }   // one flourish at a time (several clearing together made a loud stab)
-    burst(s.x, s.y, s.col, t, 40); for (const b of T.balls) if (b.inside === s) { b.inside = null; b.note = -1; b.t0 = t - BALL_LIFE + .4; }
+    if (LASER) clearFx(s, t); else burst(s.x, s.y, s.col, t, 40); if (OPT.vibrate && navigator.vibrate) try { navigator.vibrate(12); } catch (e) {} for (const b of T.balls) if (b.inside === s) { b.inside = null; b.note = -1; b.t0 = t - BALL_LIFE + .4; }
     G.stacks = G.stacks.filter((x) => x !== s); s.cleared = true;
     if (s.bh) holeCleared(s, t);
     if (s.group) sweetCheck(s.group, t);
@@ -1853,14 +1865,15 @@
   function shieldPath(x, y, r) { g.beginPath(); g.moveTo(x, y - r); g.quadraticCurveTo(x + r * .95, y - r * .85, x + r * .85, y - r * .2); g.quadraticCurveTo(x + r * .7, y + r * .6, x, y + r); g.quadraticCurveTo(x - r * .7, y + r * .6, x - r * .85, y - r * .2); g.quadraticCurveTo(x - r * .95, y - r * .85, x, y - r); g.closePath(); }
   function drawShieldIcon(t) {
     const o = G.shieldIcon; if (!o) return; const pop = Math.min(1, (t - o.t0) / .35), r = SHIELD_R * (.6 + .4 * pop) * (1 + .06 * Math.sin(t * 7));
-    g.save(); g.shadowColor = '#AC4FFB'; g.shadowBlur = 20; g.fillStyle = rgba('#6D3BF8', .45); g.strokeStyle = '#C792FF'; g.lineWidth = 2.5; shieldPath(o.x, o.y, r); g.fill(); g.stroke();
-    g.shadowBlur = 0; g.strokeStyle = rgba('#FFF4EA', .8); g.lineWidth = 1.5; shieldPath(o.x, o.y, r * .55); g.stroke(); g.restore();
+    g.save(); g.fillStyle = rgba('#2A0F48', .85); g.strokeStyle = '#FDC626'; g.lineWidth = 1.5; shieldPath(o.x, o.y, r); g.fill(); g.stroke();   // Dot (P2): gold silhouette
+    g.strokeStyle = rgba('#FFF4EA', .75); g.lineWidth = 1; shieldPath(o.x, o.y, r * .55); g.stroke(); g.restore();
   }
   function drawShield(t) {   // the bubble round the cannon while shielded; it flickers in the last 3 s
     if (!G.on || G.over || !(t < (G.shieldUntil || 0))) return; const left = G.shieldUntil - t, c = cannon();
     const a = left > 3 ? .8 : .8 * (.5 + .5 * Math.sin(t * 22)), r = 44 + 2 * Math.sin(t * 4);
-    g.save(); g.shadowColor = '#AC4FFB'; g.shadowBlur = 24; g.strokeStyle = rgba('#C792FF', a); g.lineWidth = 3; g.beginPath(); g.arc(c.x, c.y, r, 0, 7); g.stroke();
-    g.shadowBlur = 0; g.fillStyle = rgba('#6D3BF8', a * .14); g.fill(); g.restore();
+    g.save(); g.strokeStyle = rgba('#FDC626', a); g.lineWidth = 1.5; g.beginPath(); g.arc(c.x, c.y, r, 0, 7); g.stroke();   // Dot (P2): gold, pale inner edge
+    g.strokeStyle = rgba('#FFF4EA', a * .75 * .6); g.lineWidth = 1; g.beginPath(); g.arc(c.x, c.y, r - 3, 0, 7); g.stroke();
+    g.fillStyle = rgba('#AC4FFB', a * .08); g.fill(); g.restore();
   }
   function fastBounce(b, t) {   // Phill: a rainbow ball gets two bounces off walls or shapes; the third one ends it
     if (!b.fast) return false; b.bounces = (b.bounces || 0) + 1; if (b.bounces <= 2) return false;
@@ -2010,11 +2023,11 @@
   function drawHole(s, t) {
     drawRings(s, t);
     const fl = Math.max(0, 1 - (t - s.flash) / .25), left = s.need - s.got;
-    const gr = g.createRadialGradient(s.x, s.y, 2, s.x, s.y, s.R * 1.5); gr.addColorStop(0, '#000'); gr.addColorStop(.6, '#05000c'); gr.addColorStop(.75, rgba('#6D3BF8', .55 + .3 * fl)); gr.addColorStop(1, rgba('#6D3BF8', 0));
-    g.fillStyle = gr; g.beginPath(); g.arc(s.x, s.y, s.R * 1.5, 0, 7); g.fill();
-    g.lineWidth = 2; g.shadowColor = '#AC4FFB'; g.shadowBlur = 14 + 14 * fl;
-    for (let k = 0; k < 3; k++) { const a0 = t * (2.2 + k * .6) + k * 2.1; g.strokeStyle = rgba(k ? '#F525C4' : '#AC4FFB', .8); g.beginPath(); g.arc(s.x, s.y, s.R * (.92 + k * .12), a0, a0 + 1.6); g.stroke(); }
-    g.shadowBlur = 0; g.fillStyle = '#FFF4EA'; g.font = '800 15px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(left, s.x, s.y); g.textAlign = 'left';
+    g.fillStyle = '#05000c'; g.beginPath(); g.arc(s.x, s.y, s.R, 0, 7); g.fill();   // Dot (P2): a deep disc
+    g.strokeStyle = rgba('#AC4FFB', .15 + .2 * fl); g.lineWidth = 5; g.beginPath(); g.arc(s.x, s.y, s.R + 2.5, 0, 7); g.stroke();   // 5 px halo
+    g.strokeStyle = rgba('#AC4FFB', .9); g.lineWidth = 1.5; g.beginPath(); g.arc(s.x, s.y, s.R, 0, 7); g.stroke();   // 1.5 px violet ring
+    if (!RM()) for (let k = 0; k < 6; k++) { const a0 = t * (.9 + k * .13) + k * 1.05, rr = s.R * (1.15 + .35 * ((t * .4 + k * .17) % 1)); g.fillStyle = rgba('#BFF3FF', .55); g.fillRect(s.x + Math.cos(a0) * rr - .5, s.y + Math.sin(a0) * rr - .5, 1, 1); }   // six ice specks drifting in
+    g.fillStyle = '#FFF4EA'; g.font = '800 15px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(left, s.x, s.y); g.textAlign = 'left';
   }
   // floating "+5" etc.
   function pop(x, y, txt, col, t) { (T.pops = T.pops || []).push({ x, y, txt, col, t0: t }); }
@@ -2399,10 +2412,10 @@
   function rrect(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
   function draw(t) {
     g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'source-over';
-    g.fillStyle = '#100122'; g.fillRect(0, 0, W, H);
-    const vg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, 'rgba(74,14,109,.35)'); vg.addColorStop(1, 'rgba(16,1,34,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
+    drawWorldBg();
+    if (G.menu) return;   // a menu is up: just the world's backdrop behind it
     if (B.on) { bDraw(t); return; }
-    if (G.on) { sprawlUnder(() => { if (!G.over) drawZone(t); drawChecker(t); drawBand(t); }); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.barrier ? drawBarrier : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); if (LASER) drawLaserFx(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
+    if (G.on) { sprawlUnder(() => { if (!G.over) drawZone(t); drawChecker(t); drawBand(t); }); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.barrier ? drawBarrier : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); if (LASER) drawLaserFx(t); drawClearFx(t, Math.min(.05, t - (G.fxLast || t))); G.fxLast = t; drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
     g.globalCompositeOperation = 'lighter';
     for (const b of T.balls) {
       if (b.inside) { const s = b.inside, act = G.on ? (t - (b.hitAt || -9) < .12 ? {} : null) : s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = G.on ? 9 : s.hold - (t - b.tin);
@@ -2761,7 +2774,7 @@
       recPush(['s', r3(t), r3(aimAng), r3(railX), lit ? 1 : 0, G.world || 0, G.lvlNow || 0, G.stacks.length, r3(low)]); }
     if (t >= REC.next) { REC.next = t + 15; recFlush(); }
   }
-  document.addEventListener('visibilitychange', () => { if (document.hidden && REC.on) recFlush(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && REC.on) recFlush(); if (document.hidden && G.on && !G.over && !G.paused && window.SF) sfEmit('autopause', {}); });
   // THUMB SUMMARY (Dec 11): the raw recording is too big to read whole, so the page boils each session down to one small doc in
   // "thumbsum" (where the aim thumb sits on the pad, how far it reaches, stroke sizes and speeds, overshoots, time to light a shape, clears/deaths).
   function thumbSummarize(docs) {
@@ -3170,7 +3183,7 @@
   // Phill (Dec 10): while the colour blast band is up, the same kind of readout as the grid's: an arc and the degrees at the bounce
   // whose light runs into the band (angle from level), mint inside the 45 degree window that charges it.
   function drawBandAngle() {   // ONE readout, on the main beam only (Phill)
-    const b = G.band; if (!LASER || !G.on || G.over || !b || b.gone) return; const sp = sightPath(), P = (sp && sp.pts) || []; if (P.length < 2) return;
+    const b = G.band; if (OPT.noAngles || !LASER || !G.on || G.over || !b || b.gone) return; const sp = sightPath(), P = (sp && sp.pts) || []; if (P.length < 2) return;
     const top = bandY(now()), tol = MIRROR_TOL * 180 / Math.PI; g.save(); g.lineCap = 'round'; g.font = '700 13px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (let i = 0; i < Math.min(P.length - 1, BAND_BEAMS); i++) {
       const A = P[i], B = P[i + 1], dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy); if (L < 30) continue;
@@ -3185,7 +3198,7 @@
     g.textAlign = 'left'; g.restore();
   }
   function drawHitAngle() {
-    if (!ckLive() || !G.on || G.over) return; const sp = sightPath(); if (!sp || sp.snapAt == null || !sp.snapSeg) return;
+    if (OPT.noAngles || !ckLive() || !G.on || G.over) return; const sp = sightPath(); if (!sp || sp.snapAt == null || !sp.snapSeg) return;
     const P = sp.pts, H0 = P[sp.snapAt], A0 = P[sp.snapAt - 1], B0 = P[sp.snapAt + 1]; if (!H0 || !A0) return;
     const sg = sp.snapSeg, lx = sg[2] - sg[0], ly = sg[3] - sg[1], lL = Math.hypot(lx, ly), bx = A0[0] - H0[0], by = A0[1] - H0[1], bL = Math.hypot(bx, by);
     if (lL < 1 || bL < 1) return;
@@ -3202,7 +3215,7 @@
   }
   function frame() {
     const tt = performance.now() / 1000, dt = Math.min(.05, tt - last); last = tt;
-    if (ctx && !B.on) { controlsStep(dt); if (G.on) { if (!G.paused) gUpdate(dt, now()); } else update(dt, now()); }
+    if (ctx && !B.on && !G.menu) { controlsStep(dt); if (G.on) { if (!G.paused) gUpdate(dt, now()); } else update(dt, now()); }
     draw(now());
     requestAnimationFrame(frame);
   }
@@ -3318,5 +3331,58 @@
     $('gExit').textContent = '✕ Build';
   }
   $('bPlay').onclick = () => bPlay();
+  // ======================================================================
+  // VIOLET SIGNAL P3 (Dot's report, Dec 20): every world gets its own background tint, accent and a faint motif in two corners.
+  // Decoration only: drawn once into a cached canvas per screen size and world, 10% alpha, at the screen edges, behind play.
+  // ======================================================================
+  const WORLD_LOOK = [
+    ['#100122', '#BFF3FF', 'M8 52H56'], ['#140622', '#AC4FFB', 'M3 20L20 3M44 61L61 44'], ['#110B23', '#7CFFCB', 'M6 8l10 15l-10 15M55 24l-10 15l10 15'],
+    ['#160623', '#FD80C3', 'M6 8l8 6l-8 6M58 38l-8 6l8 6'], ['#0A1027', '#3D9BFF', 'M4 9h56M4 14h56M4 53h56'], ['#1C0C19', '#FDC626', 'M5 5h3m4 0h3m4 0h3m20 54h3m4 0h3m4 0h3'],
+    ['#0F0926', '#B4A5FF', 'M2 30A28 28 0 0 1 30 2M34 62A28 28 0 0 0 62 34'], ['#0C1025', '#BFF3FF', 'M5 3v20M12 3v13M3 5h20M3 12h13M59 61V41M52 61V48M61 59H41M61 52H48'],
+    ['#110724', '#FEAC83', 'M2 4Q10 16 22 6M42 58q12-10 20 2M47 61q5-5 12 0'], ['#0B0118', '#AC4FFB', 'M0 24Q8 8 24 0M40 64Q56 56 64 40'],
+  ].map(([bg, accent, motif]) => ({ bg, accent, motif }));
+  const lookWorld = () => clamp((G.on && G.camp ? G.world : G.menuWorld) || 1, 1, 10);
+  let bgCache = null;
+  function drawWorldBg() {
+    const w = lookWorld(), key = `${w}|${W}|${H}|${DPR}`;
+    if (!bgCache || bgCache.key !== key) {
+      const L = WORLD_LOOK[w - 1], c = bgCache && bgCache.c || document.createElement('canvas'); c.width = Math.round(W * DPR); c.height = Math.round(H * DPR);
+      const q = c.getContext('2d'); q.setTransform(DPR, 0, 0, DPR, 0, 0); q.fillStyle = L.bg; q.fillRect(0, 0, W, H);
+      const vg = q.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, rgba(L.accent, .07)); vg.addColorStop(.55, 'rgba(74,14,109,.16)'); vg.addColorStop(1, rgba(L.bg, 0));
+      q.fillStyle = vg; q.fillRect(0, 0, W, H);
+      const S = Math.min(W, H) * .62, path = new Path2D(L.motif);   // the 64x64 motif: its top-left half in the top-left corner, its bottom-right half in the bottom-right corner
+      q.strokeStyle = rgba(L.accent, .1); q.lineCap = 'round'; q.lineJoin = 'round';
+      for (const [ox, oy, tl] of [[0, 0, true], [W - S, H - S, false]]) {
+        q.save(); q.translate(ox, oy); q.scale(S / 64, S / 64); q.beginPath(); if (tl) { q.moveTo(0, 0); q.lineTo(64, 0); q.lineTo(0, 64); } else { q.moveTo(64, 64); q.lineTo(64, 0); q.lineTo(0, 64); } q.closePath(); q.clip();
+        q.lineWidth = 1.5 * 64 / S; q.stroke(path); q.restore(); }
+      bgCache = { key, c };
+    }
+    g.drawImage(bgCache.c, 0, 0, W, H);
+  }
+  // clear sparks (Dot P3): up to eight 1-2 px sparks per clear, gone within 180 ms, 24 at most on screen; plus an 80 ms warm-white outline crest
+  const CSPARKS = [];
+  function clearFx(s, t) {
+    if (RM()) { CSPARKS.push({ crest: s, t0: t }); return; }
+    for (let j = 0; j < 8; j++) { const a = j / 8 * 6.283 + Math.random() * .5, v = 110 + Math.random() * 90; CSPARKS.push({ x: s.x, y: s.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t0: t, c: s.col || '#BFF3FF', r: 1 + Math.random() }); }
+    CSPARKS.push({ crest: s, t0: t });
+    let n = 0; for (let i = CSPARKS.length - 1; i >= 0; i--) if (!CSPARKS[i].crest && ++n > 24) CSPARKS.splice(i, 1);
+  }
+  function drawClearFx(t, dt) {
+    g.save(); g.globalCompositeOperation = 'lighter';
+    for (let i = CSPARKS.length - 1; i >= 0; i--) { const p = CSPARKS[i], e = t - p.t0;
+      if (p.crest) { if (e > .08) { CSPARKS.splice(i, 1); continue; } const s = p.crest; if (!s.verts) continue; g.strokeStyle = rgba('#FFF4EA', .9 * (1 - e / .08)); g.lineWidth = 2; g.beginPath(); s.verts.forEach(([x, y], k) => k ? g.lineTo(s.x + x, s.y + y) : g.moveTo(s.x + x, s.y + y)); g.closePath(); g.stroke(); continue; }
+      if (e > .18) { CSPARKS.splice(i, 1); continue; }
+      p.x += p.vx * dt; p.y += p.vy * dt; g.fillStyle = rgba(p.c, 1 - e / .18); g.fillRect(p.x - p.r / 2, p.y - p.r / 2, p.r, p.r); }
+    g.restore();
+  }
+  // pause (same freeze as the sound picker), quit to the menu, start a world (Dec 20 release screens)
+  function gPause(on) {
+    if (on) { if (!G.on || G.over || G.paused) return; dronesStopAll(); lzPadOff(now()); burnSound(0, null); bhDrone(0, false); G.paused = true; G.pauseAt = performance.now(); return; }
+    if (!G.paused) return; G.paused = false; const pd = (performance.now() - G.pauseAt) / 1000; G.t0 += pd; G.boostUntil += pd; G.sweetNext += pd; G.ct0 += pd; if (G.shieldUntil) G.shieldUntil += pd; if (G.shieldNext) G.shieldNext += pd;
+  }
+  function gQuit() { G.paused = false; gSoundOpen(false); burnSound(0, null); bhDrone(0, false); dronesStopAll(); lzPadOff(now()); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('gtut').hidden = true; G.menu = true; }
+  function gPlayWorld(w) { G.menu = false; window.SF_START_WORLD = w || 1; window.SF_START_LVL = 1; realign(); $('title').hidden = true; $('gExit').hidden = true; $('goToy').hidden = true; gStart(); }
+  window.SF = { on: (e, f) => (SFH[e] = SFH[e] || []).push(f), audioStart, play: gPlayWorld, pause: gPause, quit: gQuit, tut: (on) => gTut(on), G, T, WORLD_LOOK, WORLD_TITLE, WORLDS, PCN, WORLD_HOME,
+    setMenu: (on, w) => { G.menu = !!on; if (w) G.menuWorld = w; }, setVolume: (v) => { OPT.volume = v; if (master) master.gain.value = .9 * v; }, setMuted: (m) => { T.muted = !!m; }, hasAudio: () => !!ctx };
   window.__toy = { rub: () => ({ L: +rubE.L.toFixed(2), R: +rubE.R.toFixed(2), pad: !!rubPad, g: rubPad ? +rubPad.out.gain.value.toFixed(4) : null, ctx: ctx && ctx.state }), holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, aimAng: () => aimAng, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece, sweetEnd, setLevel, levelBreak, FORM2, clusterRing, colorBlast, makeBarrier, gClear, setWorld, campDeath, bandShow, campPieces, wavePieces, worldProg, worldMelody, clearable, thumbSummarize };
 })();
