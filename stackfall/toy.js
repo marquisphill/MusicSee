@@ -1461,6 +1461,7 @@
   // angle, which looked frozen, and a straight-on beam just went up and back down one line (checked in the browser), so the bent angle is
   // widened IN_GAIN x and each shape has its own small twist (IN_TWIST): a nudge of the laser swings the whole pattern, and every bounce after
   // that magnifies it. Two faint companion rays bend a little less and a little more (warm and cool), so the split shows the refraction.
+  const SURGE_SPLIT = .25;   // the split rays' strength while a surge is lighting shapes (G.wave 'surge')
   const IN_N = 1.5, IN_DISP = .06, IN_BOUNCES = 8, IN_MIN = 5, IN_GAIN = 3, IN_TWIST = [.3, .5], IN_MAX = 1.35;
   function innerBeams(s, n = IN_BOUNCES, eta = IN_N) {   // the refracted beam's path inside a shape, from where the light got in
     const walls = s.segs.concat(s.doorSeg ? [s.doorSeg] : []).map(([P, Q]) => [s.x + P[0], s.y + P[1], s.x + Q[0], s.y + Q[1]]), out = [];
@@ -1489,7 +1490,8 @@
         // the refracted beam: bends where it came in, then bounces off the inner walls (IN_MIN+ times), following the laser's real angle
         const line = (pts, col, al, w, fade) => { for (let i = 0; i < pts.length - 1; i++) { g.strokeStyle = rgba(col, al * Math.pow(fade, i)); g.lineWidth = w; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke(); } };
         const main = innerBeams(s), warm = innerBeams(s, Math.max(IN_MIN, IN_BOUNCES - 2), IN_N - IN_DISP), cool = innerBeams(s, Math.max(IN_MIN, IN_BOUNCES - 2), IN_N + IN_DISP);
-        line(warm, '#FD80C3', .3 * on * cq, 1, .84); line(cool, '#7FE3FF', .3 * on * cq, 1, .84);   // the split: a little less bent, a little more bent
+        const sk = G.wave === 'surge' ? SURGE_SPLIT : 1;   // Level Designer (Dec 20): during a surge the split rays drop back so the rainbow's lines stay neat
+        line(warm, '#FD80C3', .3 * on * cq * sk, 1, .84); line(cool, '#7FE3FF', .3 * on * cq * sk, 1, .84);   // the split: a little less bent, a little more bent
         // Dot (P1): fine ice lines with a faint shape-colour underlay; fades slowly so all the bounces stay visible
         line(main, s.col, .24 * cq, 2.6, .9); line(main, '#BFF3FF', .5 * on, CALM() ? 1 : 1.25, .9);
         for (let i = 1; i < main.length - 1; i++) glowDot(main[i][0], main[i][1], CALM() ? 1.1 : 1.7, '#BFF3FF', .6 * cq * Math.pow(.9, i));   // small ice flares where the light strikes the inner walls
