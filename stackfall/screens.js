@@ -11,7 +11,7 @@
   const WORLDS = [['First Light', 'C Ionian', '#BFF3FF'], ['Bank Shot Alley', 'D Mixolydian', '#AC4FFB'], ['Prism Garden', 'E Lydian', '#7CFFCB'],
     ['Odd Angles', 'F# Dorian', '#FD80C3'], ['Blue Hour', 'G# Major pentatonic', '#3D9BFF'], ['Welding Hall', 'Bb Phrygian', '#FDC626'],
     ['Minor Moon', 'C Aeolian', '#B4A5FF'], ['Mirror Grid', 'D Harmonic minor', '#BFF3FF'], ['Rainbow Drift', 'E Whole tone', '#FEAC83'], ['Event Horizon', 'F# Phrygian dominant', '#AC4FFB']];
-  const OPTS = { pause: true, boss: true, shortIntro: true };   // SUGGESTED items, on by default for the test link
+  const OPTS = { allWorlds: true, pause: true, boss: true, shortIntro: true };   // SUGGESTED items, on by default for the test link
   const opt = (k) => store.get('opt.' + k, OPTS[k]);
   const reduced = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   let screen = null, inGame = false, pausedByMe = false, prevScreen = null;
@@ -65,7 +65,7 @@
   function play(w) { show(null); inGame = true; const first = !store.get('tutSeen', false); store.set('tutSeen', true); SF.start(w, first); syncHud(); }
   function worlds() {
     const list = $('sfWorldList'), r = reached(), b = bests(); list.innerHTML = '';
-    WORLDS.forEach(([name, key, acc], i) => { const n = i + 1, lock = n > r, cur = n === r, el = document.createElement(lock ? 'div' : 'button');
+    WORLDS.forEach(([name, key, acc], i) => { const n = i + 1, lock = n > r && !opt('allWorlds'), cur = n === r, el = document.createElement(lock ? 'div' : 'button');
       el.className = 'sfw' + (cur ? ' cur' : '') + (lock ? ' lock' : ''); el.style.setProperty('--acc', acc);
       el.innerHTML = `<span class="bar"></span><span class="nm"><b>${n}. ${name}</b><small>${key}</small></span>` +
         (lock ? '<svg class="lk" viewBox="0 0 24 24" aria-label="Locked"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>'
