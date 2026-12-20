@@ -2412,7 +2412,9 @@
   // 'joyFine' = the reverse. The joystick never jumps on touch: thumb travel turns the aim, scaled by how far the thumb is from the pad's centre.
   // Phill (Dec 11): Sprawl is MAIN JOYSTICK 1 and the default for every world. Everyone is moved onto it once (bhd.sf.aimV); the 🔊 picker
   // still offers the test joysticks after that.
-  let aimMode = 'sprawl'; try { if (localStorage.getItem('bhd.sf.aimV') !== '1') { localStorage.setItem('bhd.sf.aimV', '1'); localStorage.setItem('bhd.sf.aimMode', 'sprawl'); } aimMode = localStorage.getItem('bhd.sf.aimMode') || 'sprawl'; } catch (e) {}
+  let aimMode = 'sprawl'; try { if (localStorage.getItem('bhd.sf.aimV') !== '1') { localStorage.setItem('bhd.sf.aimV', '1'); localStorage.setItem('bhd.sf.aimMode', 'sprawl'); } aimMode = localStorage.getItem('bhd.sf.aimMode') || 'sprawl';
+    // Dec 20 (Phill picked Glide): the page remembered his last test joystick (Laser pointer), so anyone left on B or C moves to Glide once
+    if (localStorage.getItem('bhd.sf.wfV') !== '1') { localStorage.setItem('bhd.sf.wfV', '1'); if (aimMode === 'wfStick' || aimMode === 'wfPoint') { aimMode = 'wfGlide'; localStorage.setItem('bhd.sf.aimMode', aimMode); } } } catch (e) {}
   { const se = $('gAimMode'); if (se) { se.value = aimMode; se.onchange = () => { aimMode = se.value; try { localStorage.setItem('bhd.sf.aimMode', aimMode); } catch (e) {} }; } }
   // AIM ASSIST toggle (Phill, Dec 20): on = the opening pull (light bends into openings), corner repel and the barrel magnet; off = pure
   // aim, the light goes exactly where you point it. Black holes still bend light either way (that's the hole, not an assist).
