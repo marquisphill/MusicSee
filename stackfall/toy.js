@@ -129,6 +129,11 @@
     for (let n = 1; n <= N; n++) { sw[n] = Math.exp(-n / 11) / n; if (n % 2) sq[n] = Math.exp(-n / 8) / n; }
     return (WAV = { ctx, saw: ctx.createPeriodicWave(re, sw), sq: ctx.createPeriodicWave(re, sq) });
   }
+  // VOICE BUDGET (Dec 22, Phill: crackle on his Android phone). Busy play measured up to ~180 synth oscillators at once, more than a phone's
+  // audio thread can render in time (it falls behind = crackle). Short, decorative voices (crossing chords, bounced-beam notes, sparkles,
+  // the 1/64 arp) ask for room first and are skipped when VOICE_CAP is reached; the player's own main-arp notes always play.
+  const VOICE_CAP = 48; let liveV = 0;
+  function budget(n, last) { if (liveV + n > VOICE_CAP) return false; liveV += n; last.addEventListener('ended', () => { liveV -= n; }); return true; }
   function setWave(o, type) { if (type === 'sawtooth') o.setPeriodicWave(waves().saw); else if (type === 'square') o.setPeriodicWave(waves().sq); else o.type = type; }
   const biq = (type, f, q, gain) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; if (q != null) b.Q.value = q; if (gain != null) b.gain.value = gain; return b; };
   const panner = (v) => { if (!ctx.createStereoPanner) return ctx.createGain(); const p = ctx.createStereoPanner(); p.pan.value = v; return p; };
@@ -155,7 +160,7 @@
   const sharedVerbs = {};
   function sharedVerb(kind) {
     const v = sharedVerbs[kind]; if (v && v.context === ctx) return v;
-    const sec = kind === 'long' ? 3.2 : 1.8, pw = kind === 'long' ? 2.3 : 2.6, len = Math.floor(ctx.sampleRate * sec), buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    const sec = kind === 'long' ? 2.6 : 1.4,   /* Dec 22: shorter impulses = less work per sample on phones */ pw = kind === 'long' ? 2.3 : 2.6, len = Math.floor(ctx.sampleRate * sec), buf = ctx.createBuffer(2, len, ctx.sampleRate);
     for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * .35; d[i] = lp * Math.pow(1 - i / len, pw) * 1.6; } }
     const cv = ctx.createConvolver(); cv.buffer = buf; cv.connect(verbOut()); return (sharedVerbs[kind] = cv);
   }
@@ -191,11 +196,12 @@
     for (let i = 0; i < n; i++) chime(tones[Math.min(tones.length - 1, first + i)], t + .01 + i * step, lvl * (1 - i * .06));
   }
   function chime(m, at, lvl) {   // a soft glassy bell: sine + a light, fast-fading FM shimmer, panned, into the echo and the reverb
+    if (liveV + 2 > VOICE_CAP) return;
     const f = hz(m), out = ctx.createGain(), pn = panner((Math.random() * 2 - 1) * .6), car = ctx.createOscillator(), mod = ctx.createOscillator(), mg = ctx.createGain();
     car.frequency.value = f; mod.frequency.value = f * 3.5; mg.gain.setValueAtTime(f * .6, at); mg.gain.exponentialRampToValueAtTime(f * .01, at + .25); mod.connect(mg); mg.connect(car.frequency);
     out.gain.setValueAtTime(0, at); out.gain.linearRampToValueAtTime(lvl, at + .003); out.gain.exponentialRampToValueAtTime(.0003, at + .9);
     car.connect(out); out.connect(pn); pn.connect(master); sendTo(pn, echo(), .35); sendTo(pn, verbOut(), .5);
-    car.start(at); mod.start(at); car.stop(at + 1); mod.stop(at + 1);
+    car.start(at); mod.start(at); car.stop(at + 1); mod.stop(at + 1); budget(2, car);
   }
   let relMul = 1, lastVoice = null, voiceDest = null;   // voiceDest: send the next voices somewhere other than master (reverb)   // relMul stretches/shrinks every release (the game's Sustain); lastVoice = the newest voice's gain, for choking
   function voice(sound, m, when, len) {
@@ -531,10 +537,11 @@
 
   // TEST ONLY (Phill, Dec 20: "I'll test both first"): a switch on the start card between a BIG audio buffer ('playback': fewer crackles
   // on phones, a little more delay) and the SNAPPY default ('interactive'). Picked before Start, remembered; comes out once Phill picks.
-  const bufBig = () => { try { return localStorage.getItem('sf.bufTest') === 'big'; } catch (e) { return false; } };
+  const phone = matchMedia('(pointer: coarse)').matches;   // Dec 22: phones start on the BIG buffer (crackle fix); the test switch can still flip it
+  const bufBig = () => { let v = null; try { v = localStorage.getItem('sf.bufTest'); } catch (e) {} return v ? v === 'big' : phone; };
   // On the app screens the switch floats over the Tap to start screen (#sTap, built by screens.js after this file) and hides with it.
   setTimeout(() => { const tap = $('sTap'), sb = tap || $('startBtn'); if (sb) { const bt = document.createElement('button'); bt.id = 'bufTest'; bt.className = 'pill'; bt.style.cssText = (tap ? 'position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;' : 'display:block;margin:14px auto 0;') + 'min-height:44px;padding:8px 16px;border-radius:22px;border:1px solid rgba(255,255,255,.4);background:rgba(0,0,0,.35);color:#fff;font:600 14px system-ui,sans-serif';
-      const lab = () => { bt.textContent = bufBig() ? 'Sound buffer: BIG (smoother) · tap to switch' : 'Sound buffer: SNAPPY (default) · tap to switch'; };
+      const lab = () => { bt.textContent = bufBig() ? 'Sound buffer: BIG (smoother) · tap to switch' : 'Sound buffer: SNAPPY · tap to switch'; };
       bt.onclick = (e) => { e.stopPropagation(); try { localStorage.setItem('sf.bufTest', bufBig() ? 'snappy' : 'big'); } catch (er) {} lab(); }; lab(); sb.after(bt);
       if (tap) { const sync = () => { bt.hidden = tap.hidden; }; sync(); new MutationObserver(sync).observe(tap, { attributes: true, attributeFilter: ['hidden'] }); } } }, 0);
   async function audioStart(prog) {   // the first tap: unlock sound and load the samples (prog(done, total) reports real progress)
@@ -1215,7 +1222,8 @@
     lp.connect(out); out.connect(master); wet.gain.value = .45; out.connect(wet); wet.connect(bhVerb());
     out.gain.setValueAtTime(0, when); out.gain.linearRampToValueAtTime(pk, when + SOFT_ATK); out.gain.setValueAtTime(pk, when + SOFT_ATK + SOFT_HOLD); out.gain.exponentialRampToValueAtTime(.0001, when + SOFT_ATK + SOFT_HOLD + SOFT_REL);
     const end = when + SOFT_ATK + SOFT_HOLD + SOFT_REL + .05;
-    for (const [type, det, g0] of [['sine', -6, .6], ['triangle', 6, .45], ['sawtooth', 3, .05]]) { const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; o.connect(og); og.connect(lp); o.start(when); o.stop(end); }
+    if (liveV + 2 > VOICE_CAP) return;
+    for (const [type, det, g0] of [['sine', -6, .62], ['triangle', 6, .47]]) { const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; o.connect(og); og.connect(lp); o.start(when); o.stop(end); if (type === 'triangle') budget(2, o); }   // Dec 22: 2 voices (was 3), skipped when busy
   }
   let bankVerbIn = null;
   function bankVerb() {   // the player's own sound, sent into a 2.2 s reverb
@@ -1396,7 +1404,8 @@
     out.gain.setTargetAtTime(0, end, rel / 3);
     const oscs = kind === 'lead' ? [['sawtooth', -7], ['sawtooth', 7], ['triangle', 0]] : kind === 'harm' ? [['sawtooth', -4], ['triangle', 4]] : [['square', 0]];
     const vib = ctx.createOscillator(), vg = ctx.createGain(); vib.frequency.value = 5.2; vg.gain.setValueAtTime(0, at); vg.gain.linearRampToValueAtTime(kind === 'arp' ? 0 : f * .006, at + Math.min(.35, len)); vib.connect(vg);
-    for (const [type, det] of oscs) { const o = ctx.createOscillator(); setWave(o, type); o.frequency.value = f; o.detune.value = det; vg.connect(o.frequency); o.connect(lp); o.start(at); o.stop(end + rel * 2); }
+    if (kind === 'arp' && liveV + 1 > VOICE_CAP) return;
+    oscs.forEach(([type, det], i) => { const o = ctx.createOscillator(); setWave(o, type); o.frequency.value = f; o.detune.value = det; vg.connect(o.frequency); o.connect(lp); o.start(at); o.stop(end + rel * 2); if (i === oscs.length - 1) budget(oscs.length, o); });
     vib.start(at); vib.stop(end + rel * 2);
     lp.connect(out); out.connect(kind === 'arp' ? master : wideOut()); out.connect(wet); wet.gain.value = kind === 'arp' ? .25 : .4; wet.connect(melVerb()); if (kind === 'arp') sendTo(out, echo(), .18);
   }
@@ -2151,7 +2160,8 @@
   function droneStart(s, t) {
     const out = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1200; lp.Q.value = .7; lp.connect(out); out.connect(padOut());
     out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.1 / Math.sqrt(s.notes.length), t + .6);
-    s.drone = { out, lp, oscs: s.notes.map((m) => [-8, 8].map((dt) => { const o = ctx.createOscillator(); setWave(o, 'sawtooth'); o.detune.value = dt; o.frequency.value = hz(m - gBend(s)); o.connect(lp); o.start(t); return o; })) };
+    const ng = ctx.createGain(); ng.gain.value = 1.4; ng.connect(lp);   // Dec 22: one voice per note (was 2 detuned)
+    s.drone = { out, lp, oscs: s.notes.map((m) => [0].map(() => { const o = ctx.createOscillator(); setWave(o, 'sawtooth'); o.frequency.value = hz(m - gBend(s)); o.connect(ng); o.start(t); return o; })) };
   }
   function droneStop(s, t) {
     const d = s.drone; if (!d) return; s.drone = null; t = t || now();
@@ -2174,7 +2184,7 @@
   function lzPadOn(notes, t, level) {
     const lv = (level == null ? 1 : level) * .12 / Math.sqrt(notes.length);
     if (lzPad && lzPad.n === notes.length) { hold(lzPad.out.gain, t); lzPad.out.gain.setTargetAtTime(lv, t, .08);
-      if (lzPad.key !== notes.join()) { lzPad.key = notes.join(); notes.forEach((m, i) => { for (let k = 0; k < 3; k++) lzPad.oscs[i * 3 + k].frequency.setTargetAtTime(hz(m), t, .03); }); }
+      if (lzPad.key !== notes.join()) { lzPad.key = notes.join(); notes.forEach((m, i) => lzPad.oscs[i].frequency.setTargetAtTime(hz(m), t, .03)); }
       return; }
     lzPadOff(t);
     const out = ctx.createGain(), trem = ctx.createGain(), lp = ctx.createBiquadFilter(), lfo = ctx.createOscillator(), lfoG = ctx.createGain(), lfoF = ctx.createGain();
@@ -2186,7 +2196,8 @@
     lfo.type = 'triangle'; lfo.frequency.value = T.bpm / 30; lfoG.gain.value = .5; lfoF.gain.value = 1800;
     lfo.connect(lfoG); lfoG.connect(trem.gain); lfo.connect(lfoF); lfoF.connect(lp.frequency); lfo.start(t);
     out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(lv, t, .12);   // smooth swell in, no attack click
-    const oscs = notes.flatMap((m) => [-12, 0, 12].map((dt) => { const o = ctx.createOscillator(); setWave(o, 'sawtooth'); o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); return o; }));
+    const ng = ctx.createGain(); ng.gain.value = 1.6; ng.connect(lp);   // Dec 22: one voice per note (was 3 detuned), same level
+    const oscs = notes.map((m) => { const o = ctx.createOscillator(); setWave(o, 'sawtooth'); o.frequency.value = hz(m); o.connect(ng); o.start(t); return o; });
     lzPad = { key: notes.join(), n: notes.length, out, oscs: [...oscs, lfo], bp, bpG, dry, trem, lfoG };
   }
   function lzPadMod(bow, freq, t) {   // bow 0..1 = how fast the beams are sliding over each other; freq = where they cross
@@ -2203,13 +2214,16 @@
   const inView = (a, b) => !((a[0] < 0 && b[0] < 0) || (a[0] > W && b[0] > W) || (a[1] < 0 && b[1] < 0) || (a[1] > H && b[1] > H));
   // Phill (Dec 7): the crossing sound is no longer a stab: a subtle synth chord that swells in smoothly (slow attack),
   // soft detuned saws + triangle under a mellow low-pass, a little reverb, and a gentle fade
+  let lzLast = null;
   function lzBlip(notes, t) {
-    const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); lp.type = 'lowpass'; lp.Q.value = .5;
+    if (liveV + notes.length > VOICE_CAP) return;
+    if (lzLast) { hold(lzLast.gain, t); lzLast.gain.setTargetAtTime(0, t, .06); }   // Dec 22: a new crossing chord takes over instead of stacking (was up to 72 voices)
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); lp.type = 'lowpass'; lp.Q.value = .5; lzLast = out;
     lp.frequency.setValueAtTime(900, t); lp.frequency.linearRampToValueAtTime(1700, t + .18); lp.frequency.exponentialRampToValueAtTime(800, t + 1.1);
     lp.connect(out); out.connect(wideOut()); wet.gain.value = .3; out.connect(wet); wet.connect(lzVerb());
     const pk = .075 / Math.sqrt(notes.length); out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(pk, t + .16); out.gain.setTargetAtTime(0, t + .3, .3);
-    for (const m of notes) for (const [type, dt, g0] of [['sawtooth', -7, .5], ['sawtooth', 7, .5], ['triangle', 0, .8]]) {
-      const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.detune.value = dt; o.frequency.value = hz(m); og.gain.value = g0; o.connect(og); og.connect(lp); o.start(t); o.stop(t + 1.6); }
+    const ng = ctx.createGain(); ng.gain.value = 1.05; ng.connect(lp);   // Dec 22: one soft-saw voice per note (was 3; the ensemble bus gives the width)
+    notes.forEach((m, i) => { const o = ctx.createOscillator(); setWave(o, 'sawtooth'); o.frequency.value = hz(m); o.connect(ng); o.start(t); o.stop(t + 1.6); if (i === notes.length - 1) budget(notes.length, o); });
   }
   function lzPadOff(t, tc) { const p = lzPad; if (!p) return; lzPad = null; tc = tc || .03; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, tc); for (const o of p.oscs) o.stop(t + tc * 8 + .05); }
   const LZ_BEAMS = 6;   // the beam sounds listen to the first 6 beams (the bright ones and a few faint)
@@ -2252,7 +2266,7 @@
     for (const s of G.stacks) {
       s.d = s.bumper || s.solid ? 0 : gDepth(s); if (s.d > 0) inZone++;
       const want = s.d > 0 && s.got === 0 && !T.muted && !s.bh;
-      if (want && !s.drone) { droneStart(s, t); droned.add(s); }
+      if (want && !s.drone && droned.size < 3) { droneStart(s, t); droned.add(s); }   // Dec 22: at most 3 shapes drone at once
       if (!want && s.drone) { droneStop(s, t); droned.delete(s); }
       if (s.drone) s.drone.oscs.forEach((pair, i) => { const f = hz(s.notes[i % s.notes.length] - gBend(s)); for (const o of pair) o.frequency.setTargetAtTime(f, t, .06); });
     }
