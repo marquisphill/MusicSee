@@ -1347,7 +1347,7 @@
     if (G.shieldIcon && near(G.shieldIcon.x, G.shieldIcon.y, SHIELD_R + 3)) { burst(G.shieldIcon.x, G.shieldIcon.y, '#C792FF', t, 30); G.shieldIcon = null; G.shieldUntil = t + SHIELD_SEC; G.shieldNext = t + SHIELD_SEC + 15; }
     // light inside a shape: its timer runs down and it plays its chord notes on the 8th notes
     if (clearable(goal) && sp.entry) {
-      goal.lightAt = t; goal.entry = { x: sp.entry.x - goal.x, y: sp.entry.y - goal.y, dx: sp.entry.dx, dy: sp.entry.dy }; goal.lightLeft -= dt * P * bounceW(sp.goalK) * (sprawlOn() ? 1 - SPRAWL_SLOW * (goal.swE || 0) : 1);   // Sprawl: harder to clear while it's being engulfed
+      goal.lightAt = goal.beamAt = t; goal.entry = { x: sp.entry.x - goal.x, y: sp.entry.y - goal.y, dx: sp.entry.dx, dy: sp.entry.dy }; goal.lightLeft -= dt * P * bounceW(sp.goalK) * (sprawlOn() ? 1 - SPRAWL_SLOW * (goal.swE || 0) : 1);   // Sprawl: harder to clear while it's being engulfed
       if (t >= (goal.noteAt || 0)) { goal.noteAt = t + 30 / T.bpm; (sp.goalK > 0 ? gSoftHit(goal, t, sp.goalK) : gHit(goal, { banked: false }, t)); goal.flash = t; }
       if (goal.lightLeft <= 0) { goal.lightLeft = 0; gClear(goal, t); }
     }
@@ -3183,10 +3183,14 @@
   // does. A shape sinking into the blocks gets engulfed in a bubble of empty space, and little thruster lasers on the bubble's rim spray
   // well-aimed sparks at its walls: support welders working on holes that never open, but every spark adds to the clear (SPRAWL_RATE of
   // the laser's power at full engulf). Claude's numbers: bubble = R + SPRAWL_PAD, 3-5 welders per shape, rate .3.
-  const PLOOP_T = .55, SPRAWL_PAD = 16, SPRAWL_RATE = .3, SPRAWL_SLOW = .5, SPRAWL_FULL = .97, sprawlOn = () => aimMode === 'sprawl' && foldMode() && LASER;
+  const PLOOP_T = .55, SPRAWL_PAD = 16, SPRAWL_RATE = .3, SPRAWL_LIT = 1, SPRAWL_SLOW = .5, SPRAWL_FULL = .97, sprawlOn = () => aimMode === 'sprawl' && foldMode() && LASER;
   const sprawlEng = (s) => clearable(s) ? clamp((s.y + s.R - blockTop()) / (s.R * 2), 0, 1) : 0;
   function sprawlStep(dt, t) {
     for (const s of [...G.stacks]) { const e = sprawlEng(s); s.swE = (s.swE || 0) + (e - (s.swE || 0)) * Math.min(1, dt * 6); if (e <= 0 || !G.stacks.includes(s)) continue;
+      // Phill (Dec 22, his card: "welders only help lit shapes"): with no input you could never die, because the welders burned off every
+      // shape that sank into the blocks. Now they only add to a shape your laser (main beam or a diamond's rainbow) is lighting, or lit
+      // within the last SPRAWL_LIT seconds.
+      if (!(s.litOn || t - (s.beamAt == null ? -99 : s.beamAt) < SPRAWL_LIT)) continue;
       s.lightLeft -= dt * SPRAWL_RATE * e; s.lightAt = t; if (s.lightLeft <= 0) { s.lightLeft = 0; gClear(s, t); } }
   }
   const sprawlRb = (s, e) => s.R + 6 + (SPRAWL_PAD - 6) * e;   // always clear of the shape: the blocks form AROUND it, never over it
