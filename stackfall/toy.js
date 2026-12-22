@@ -540,10 +540,11 @@
   const phone = matchMedia('(pointer: coarse)').matches;   // Dec 22: phones start on the BIG buffer (crackle fix); the test switch can still flip it
   const bufBig = () => { let v = null; try { v = localStorage.getItem('sf.bufTest'); } catch (e) {} return v ? v === 'big' : phone; };
   // On the app screens the switch floats over the Tap to start screen (#sTap, built by screens.js after this file) and hides with it.
-  setTimeout(() => { const tap = $('sTap'), sb = tap || $('startBtn'); if (sb) { const bt = document.createElement('button'); bt.id = 'bufTest'; bt.className = 'pill'; bt.style.cssText = (tap ? 'position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;' : 'display:block;margin:14px auto 0;') + 'min-height:44px;padding:8px 16px;border-radius:22px;border:1px solid rgba(255,255,255,.4);background:rgba(0,0,0,.35);color:#fff;font:600 14px system-ui,sans-serif';
+  const bufMount = (f) => (document.readyState === 'loading' ? addEventListener('DOMContentLoaded', f, { once: true }) : setTimeout(f, 0));   // after screens.js has built #sTap
+  bufMount(() => { const tap = $('sTap'), sb = tap || $('startBtn'); if (sb) { const bt = document.createElement('button'); bt.id = 'bufTest'; bt.className = 'pill'; bt.style.cssText = (tap ? 'position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;' : 'display:block;margin:14px auto 0;') + 'min-height:44px;padding:8px 16px;border-radius:22px;border:1px solid rgba(255,255,255,.4);background:rgba(0,0,0,.35);color:#fff;font:600 14px system-ui,sans-serif';
       const lab = () => { bt.textContent = bufBig() ? 'Sound buffer: BIG (smoother) · tap to switch' : 'Sound buffer: SNAPPY · tap to switch'; };
       bt.onclick = (e) => { e.stopPropagation(); try { localStorage.setItem('sf.bufTest', bufBig() ? 'snappy' : 'big'); } catch (er) {} lab(); }; lab(); sb.after(bt);
-      if (tap) { const sync = () => { bt.hidden = tap.hidden; }; sync(); new MutationObserver(sync).observe(tap, { attributes: true, attributeFilter: ['hidden'] }); } } }, 0);
+      if (tap) { const sync = () => { bt.hidden = tap.hidden; }; sync(); new MutationObserver(sync).observe(tap, { attributes: true, attributeFilter: ['hidden'] }); } } });
   async function audioStart(prog) {   // the first tap: unlock sound and load the samples (prog(done, total) reports real progress)
     if (ctx) return; { const bt = $('bufTest'); if (bt) bt.remove(); }   // the test switch goes once sound starts
     const step = (k) => { try { prog && prog(k, 3); } catch (e) {} };
