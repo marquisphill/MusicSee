@@ -1,0 +1,181 @@
+Object: [NEEDS INPUT: the one thing you want to see on the Moon, from a coin to a star]
+
+Make a data file for that object. An app will draw it at true scale on a photo of the Moon, next to things like Texas and a football stadium. The drawing can be simple, but its size and overall shape must be accurate.
+
+HOW TO WORK
+1. Find the object's real size. If you can search the web, look it up and use reliable sources. If you can't, use figures you are confident in and say so under "guesses". Never invent a source.
+   If the object is an amount, such as all the coffee you drink in a lifetime, work it out: the amount, then its volume, then a simple shape with that volume.
+   If it is made up, such as a movie monster, use the size its makers gave it.
+2. If the name could mean several things, pick the best-known one and name your choice in subtitle. Don't ask me questions.
+3. Pick a kind:
+   - "area" for places seen from above: countries, states, cities, islands, lakes, parks, craters.
+   - "structure" for things that stand up: buildings, bridges, ships, vehicles, animals, people, objects. Moons, planets and stars are structures too.
+4. Use the size to decide where it goes (see WHERE IT GOES).
+5. Draw it, write the description with the math, and check both. Then reply with the finished file.
+
+WHERE IT GOES
+The app starts far out and zooms in to tiny things. The size decides where your object shows and which view matters most. Don't write any code for this. The app does it.
+- Up to 100 km long: "zoomable": true. Buildings, bridges, ships, vehicles, animals, people, objects, cities, parks, small islands and lakes. They stand in a row and get a close look, so include the parts people would recognize up close. Most views look from the ground, so put your best work in "side". Flat places only show from above, so put it in "top".
+- More than 100 km long: "zoomable": false.
+  - An area, such as a country, a state or an ocean, lies on the Moon. A big one wraps around it, and part of it may be out of sight round the back. That is fine. Draw the whole place. "top" is what people see.
+  - A structure up to 3,000 km long, such as a small moon, lies on the Moon. "top" is what people see.
+  - A structure more than 3,000 km long, such as a planet, a star or a very tall stack, is too big for the Moon. It stands beside a small, round Moon. "side" is what people see.
+
+VERY LARGE OBJECTS
+- Write sizes in metres in full, and count the zeros. 1 km is 1000. Jupiter is about 140,000 km wide, so its width is 140000000. The Sun is about 1.4 million km wide, so its width is 1400000000.
+- A planet, moon or star is a ball. Give it the same width, depth and height. In "top", center it on 0, 0. In "side", rest it on the ground: "cy" is the radius, so the bottom is at y = 0.
+- Rings and other parts that stick out count towards width and depth.
+- Scale the details too. A stripe on Jupiter is thousands of km thick. Give lines a "stroke_width" of at least 0.5% of the object's width, or they won't be seen.
+- Don't leave out or shrink anything because the Moon will look tiny. That is the point.
+
+FILE RULES
+- One JSON object. No comments, no trailing commas, no code. Under 400 KB.
+- All lengths are in metres, as plain numbers.
+- The longest side must be at least 1 cm (0.01). A structure can be up to 3 billion km (3000000000000), and an area up to 26,000 km (26000000). If the object is outside those limits, say so instead of making a file. Never change its size to make it fit.
+- size_m: width is left to right, depth is front to back (or south to north), height is ground to top. Use height 0 for an area.
+- Colors are six-digit hex, like "#8cd9ff". Use the object's real colors where it has them. Avoid very dark colors, because the background is nearly black.
+- name: 24 characters or fewer. subtitle: 28 or fewer, or "".
+- sources: a list of {"title", "url"} for the pages you really used. url must start with https:// or be "".
+- zoomable: true or false, without quotes. Always include it.
+- published_area_km2: the official area for an area object. Use null for a structure.
+
+DESCRIPTION (required)
+People read this in the app. It shows them why the size is right, so they can check it themselves.
+"description": {"summary": "...", "math": [{"title": "...", "text": "..."}], "guesses": [{"title": "...", "text": "..."}]}
+- summary: one or two short sentences on what it is. 240 characters or fewer.
+- math: 2 to 6 steps, in order, from the real numbers to the size you drew. Show the sums with their units, like "0.128 kg × 365.25 days × 73.3 years = 3,427 kg". Say where each number comes from. The last step must give the size in size_m.
+- guesses: 1 to 5 points on what is estimated, simplified or a choice you made, and what would change if it were different.
+- title: 1 to 3 words. text: 400 characters or fewer. Use plain, everyday words and plain text only: no links, no Markdown. Links go in "sources".
+- Do every sum again before you reply. The numbers here must match size_m and the drawing.
+- Don't work out the share of the Moon. The app does that.
+
+TOP VIEW (required): "top" is a list of shapes seen from straight above. x goes east or right, y goes north or up. Center it on 0, 0.
+SIDE VIEW: "side" is a list of shapes seen from ground level, showing the most recognizable side. y = 0 is the ground and y goes up. Center it left to right on x = 0. Required for a structure. Use [] for an area.
+Shapes are painted in order, so put backgrounds first.
+
+SHAPES
+{"type":"geo_polygon","lonlat":[[lon,lat],...],"fill":"#rrggbb"}   top view only, best for real places; the app converts it to metres. For a place that crosses the 180 degree line, keep counting past 180 (190, not -170)
+{"type":"polygon","points":[[x,y],...],"fill":"#rrggbb"}
+{"type":"rect","x":left,"y":bottom,"width":w,"height":h,"radius":0,"fill":"#rrggbb"}
+{"type":"ellipse","cx":x,"cy":y,"rx":r,"ry":r,"fill":"#rrggbb"}
+{"type":"line","points":[[x,y],...],"stroke":"#rrggbb","stroke_width":w}
+Optional on any shape: "stroke" with "stroke_width" in metres. Polygons can also have "holes": a list of rings.
+
+HOW MUCH DETAIL
+- An area: trace the real outline with 40 to 200 points as geo_polygon, longitude first. Use more points where the coast or border is complicated. Include main islands as extra shapes. Don't use a box or a circle unless the place really is one.
+- A structure: 10 to 80 shapes per view. Get the outline right first, then add the few details that make it recognizable.
+
+CHECK BEFORE YOU REPLY
+- The top drawing's width and depth, and the side drawing's width and height, match size_m within 5%.
+- An area's outline is within 5% of published_area_km2.
+- Every polygon goes around in order and doesn't cross itself.
+- The longest side is within the limits above.
+- "zoomable" is true or false and matches the size rule.
+- "description" has a summary, math and guesses, and its numbers match size_m.
+- The JSON is valid.
+
+EXAMPLE OF AN AREA (Moon only)
+{
+  "format": "moon-zoom-object",
+  "version": 1,
+  "id": "colorado",
+  "name": "Colorado",
+  "subtitle": "US state",
+  "color": "#8cd9ff",
+  "kind": "area",
+  "zoomable": false,
+  "size_m": {"width": 622000, "depth": 450000, "height": 0},
+  "published_area_km2": 269601,
+  "top": [
+    {"type": "geo_polygon", "lonlat": [[-109.05, 41], [-107, 41], [-105, 41], [-103, 41], [-102.05, 41], [-102.05, 39], [-102.05, 37], [-103, 37], [-105, 37], [-107, 37], [-109.05, 37], [-109.05, 39]], "fill": "#8cd9ff"}
+  ],
+  "side": [],
+  "sources": [{"title": "US Census Bureau: state area measurements", "url": "https://www.census.gov/geographies/reference-files/2010/geo/state-area.html"}],
+  "description": {
+    "summary": "The US state that looks like a rectangle.",
+    "math": [
+      {"title": "Borders", "text": "It runs from 37 to 41 degrees north and from 102.05 to 109.05 degrees west."},
+      {"title": "South to north", "text": "4 degrees × 111.2 km per degree = 445 km. The borders curve, which adds about 5 km."},
+      {"title": "West to east", "text": "A degree of longitude is 88.8 km along the south border. 7 × 88.8 = 622 km, its widest part."},
+      {"title": "Check", "text": "The published area is 269,601 square km. The drawing is within 1%."}
+    ],
+    "guesses": [
+      {"title": "Border", "text": "The real border has small kinks from old surveys. They are left out."}
+    ]
+  }
+}
+
+EXAMPLE OF A STRUCTURE (zoomable)
+{
+  "format": "moon-zoom-object",
+  "version": 1,
+  "id": "shipping-container",
+  "name": "Shipping container",
+  "subtitle": "40 ft standard",
+  "color": "#e07a3f",
+  "kind": "structure",
+  "zoomable": true,
+  "size_m": {"width": 12.19, "depth": 2.44, "height": 2.59},
+  "published_area_km2": null,
+  "top": [
+    {"type": "rect", "x": -6.095, "y": -1.22, "width": 12.19, "height": 2.44, "fill": "#e07a3f"}
+  ],
+  "side": [
+    {"type": "rect", "x": -6.095, "y": 0, "width": 12.19, "height": 2.59, "fill": "#e07a3f"},
+    {"type": "line", "points": [[-3, 0.15], [-3, 2.45]], "stroke": "#a8552a", "stroke_width": 0.08},
+    {"type": "line", "points": [[0, 0.15], [0, 2.45]], "stroke": "#a8552a", "stroke_width": 0.08},
+    {"type": "line", "points": [[3, 0.15], [3, 2.45]], "stroke": "#a8552a", "stroke_width": 0.08}
+  ],
+  "sources": [{"title": "ISO 668 standard container dimensions", "url": ""}],
+  "description": {
+    "summary": "The steel box that carries most of the world's goods.",
+    "math": [
+      {"title": "Length", "text": "40 ft × 0.3048 = 12.19 m."},
+      {"title": "Width", "text": "8 ft × 0.3048 = 2.44 m."},
+      {"title": "Height", "text": "8.5 ft × 0.3048 = 2.59 m."}
+    ],
+    "guesses": [
+      {"title": "Walls", "text": "Real walls have many small ridges. Only three lines are drawn."},
+      {"title": "Type", "text": "This is the standard height. A high-cube container is 1 ft taller."}
+    ]
+  }
+}
+
+EXAMPLE OF A VERY LARGE STRUCTURE (beside the Moon)
+{
+  "format": "moon-zoom-object",
+  "version": 1,
+  "id": "earth",
+  "name": "Earth",
+  "subtitle": "our planet",
+  "color": "#4a7fc8",
+  "kind": "structure",
+  "zoomable": false,
+  "size_m": {"width": 12756000, "depth": 12756000, "height": 12756000},
+  "published_area_km2": null,
+  "top": [
+    {"type": "ellipse", "cx": 0, "cy": 0, "rx": 6378000, "ry": 6378000, "fill": "#4a7fc8"},
+    {"type": "ellipse", "cx": 0, "cy": 0, "rx": 1500000, "ry": 1500000, "fill": "#eef4fa"}
+  ],
+  "side": [
+    {"type": "ellipse", "cx": 0, "cy": 6378000, "rx": 6378000, "ry": 6378000, "fill": "#4a7fc8"},
+    {"type": "polygon", "points": [[-3900000, 9900000], [-1200000, 10300000], [-700000, 8700000], [-1900000, 7300000], [-3300000, 8000000]], "fill": "#5f9a58"},
+    {"type": "polygon", "points": [[-1500000, 6500000], [100000, 5700000], [-900000, 3300000], [-1500000, 2100000], [-1900000, 5000000]], "fill": "#5f9a58"},
+    {"type": "ellipse", "cx": 0, "cy": 12350000, "rx": 2100000, "ry": 330000, "fill": "#eef4fa"}
+  ],
+  "sources": [{"title": "NASA: Earth facts", "url": "https://science.nasa.gov/earth/facts/"}],
+  "description": {
+    "summary": "Our home planet, standing next to the Moon.",
+    "math": [
+      {"title": "Width", "text": "NASA gives 12,756 km across at the equator."},
+      {"title": "In metres", "text": "12,756 km × 1,000 = 12,756,000 m. It is drawn as a ball, so width, depth and height are all the same."}
+    ],
+    "guesses": [
+      {"title": "Shape", "text": "The real Earth is about 43 km shorter from pole to pole than it is wide. That is too little to see here."},
+      {"title": "Land", "text": "The land is a rough sketch of the Americas."}
+    ]
+  }
+}
+
+YOUR REPLY
+If you can create files, make one named after the object, ending in .json. Otherwise put the whole file in one code block. After it, add one short sentence saying where the size came from. I'll load the file into the app.

@@ -1,0 +1,14 @@
+[
+ { "id": "countries", "name": "Countries", "blurb": "Real borders, laid on the Moon at true size." },
+ { "id": "places", "name": "States, cities and lakes", "blurb": "Smaller places you may know." },
+ { "id": "animals", "name": "Animals", "blurb": "Living and long gone." },
+ { "id": "household", "name": "Household objects", "blurb": "Things you have at home." },
+ { "id": "space", "name": "Space objects", "blurb": "Moons, rocks, planets and the things we sent up." },
+ { "id": "landmarks", "name": "Landmarks", "blurb": "Famous buildings and bridges." },
+ { "id": "vehicles", "name": "Ships and planes", "blurb": "Big machines that carry people." },
+ { "id": "about-you", "name": "All about you", "blurb": "What you owe, use up and leave behind." },
+ { "id": "one-pile", "name": "All of it in one pile", "blurb": "Everything of one kind, stacked together." },
+ { "id": "sayings", "name": "Figures of speech", "blurb": "Sayings, taken literally." },
+ { "id": "monsters", "name": "Movie and myth monsters", "blurb": "Made-up creatures at their made-up sizes." },
+ { "id": "silly", "name": "World's largest silly things", "blurb": "Records nobody needed." }
+]
