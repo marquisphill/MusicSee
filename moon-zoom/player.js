@@ -1,5 +1,5 @@
 // The zoom: starts on the whole Moon and glides through all 41 views in one frame that never changes size.
-import { makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, el } from './render.js?v=903c440d';
+import { makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, el } from './render.js?v=ec3cc70f';
 
 const $ = id => document.getElementById(id);
 let push = 0; // views a second from the zoom lever, minus for out
@@ -16,11 +16,17 @@ function measure(force) {
   if (old) pos = samePlace(old, cam, pos); // same view, new screen shape
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   $('lever').style.height = Math.min(330, Math.max(170, H - Math.min(.82 * H, .5 * H + .12 * W) + 6)) + 'px'; // it sits on the ground, below the objects
-  const at = $('lever').getBoundingClientRect(); // names stay clear of the lever
-  names = moonLabels(model, cam, [{ x0: at.left - r.left, x1: at.right - r.left, y0: at.top - r.top, y1: at.bottom - r.top }]);
+  names = moonLabels(model, cam, leverBoxes(r));
   box?.remove(); box = null;
   if (model.plan) shapes.append(box = frameOnMoon(model, W, H));
   shownView = null; draw();
+}
+/** The parts of the frame the zoom lever really covers: its curve in short pieces, its knob and its words. Names stay clear of these. */
+function leverBoxes(r) {
+  const track = $('lever').querySelector('.track'), m = track.getScreenCTM(), L = track.getTotalLength(), pieces = 10, pad = 14;
+  const p = Array.from({ length: pieces + 1 }, (_, i) => { const q = track.getPointAtLength(L * i / pieces).matrixTransform(m); return [q.x - r.left, q.y - r.top]; });
+  const curve = p.slice(1).map((q, i) => ({ x0: Math.min(q[0], p[i][0]) - pad, x1: Math.max(q[0], p[i][0]) + pad, y0: Math.min(q[1], p[i][1]) - pad, y1: Math.max(q[1], p[i][1]) + pad }));
+  return [...curve, ...[$('knob'), ...$('lever').querySelectorAll('text')].map(e => { const b = e.getBoundingClientRect(); return { x0: b.left - r.left, x1: b.right - r.left, y0: b.top - r.top, y1: b.bottom - r.top }; })];
 }
 /** Where a position on one camera lands on another: beside the Moon, on the photo, or in the views. */
 function samePlace(a, b, p) {
