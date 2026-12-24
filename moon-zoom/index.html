@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Moon Zoom</title>
+<meta name="description" content="See how big real things are next to the Moon, all at one true scale. Add your own objects.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a1f14'/%3E%3Ccircle cx='16' cy='16' r='10' fill='%23c9d1cc'/%3E%3Ccircle cx='13' cy='13' r='2.4' fill='%238fa898'/%3E%3Ccircle cx='19' cy='19' r='3' fill='%238fa898'/%3E%3C/svg%3E">
+<link rel="preload" href="assets/moon-sans-bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/moon.jpg" as="image">
+<link rel="stylesheet" href="style.css?v=903c440d">
+<script type="module" src="app.js?v=903c440d"></script>
+</head>
+<body>
+<h1 class="sr">Moon Zoom</h1>
+<main id="player">
+  <div id="frame"><img id="frame-moon" src="assets/moon.jpg" alt=""><img id="frame-disc" alt=""><div id="frame-svg"></div>
+    <div id="caption" aria-live="polite"><p id="cap-count">Loading the Moon&hellip;</p><p id="cap-width"></p><p id="cap-see"></p><p id="cap-compare"></p><p id="cap-zoom"></p></div>
+    <div id="tools"><button class="wbtn default" id="open-add" aria-expanded="false" aria-controls="add" disabled>Add object</button><button class="wbtn" id="open-objects" aria-expanded="false" aria-controls="objects" disabled>Objects</button></div>
+    <svg id="lever" viewBox="-40 -40 300 350" role="slider" tabindex="0" aria-label="Zoom lever. Hold right to zoom in, left to zoom out." aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Stopped">
+      <path class="edge" d="M0 262Q102 58 209 0"/><path class="track" d="M0 262Q102 58 209 0"/><path class="hit" d="M0 262Q102 58 209 0"/>
+      <text x="58" y="290">Zoom out</text><text x="256" y="50" style="text-anchor:end">Zoom in</text>
+      <g id="knob"><circle r="27"/><path d="M-9 -6L-17 0L-9 6M9 -6L17 0L9 6"/></g>
+    </svg></div>
+  <div class="vplay" id="player-bar"><button class="wbtn" id="p-up" aria-pressed="false">&#9650;&#xFE0E; Thrusters up</button><button class="wbtn" id="p-pause">&#10074;&#10074; Pause</button><button class="wbtn" id="p-down" aria-pressed="false">&#9660;&#xFE0E; Thrusters down</button>
+    <fieldset><legend>Views a second</legend><label><input type="radio" name="speed" value="1"><span>1</span></label><label><input type="radio" name="speed" value="2" checked><span>2</span></label><label><input type="radio" name="speed" value="5"><span>5</span></label><label><input type="radio" name="speed" value="10"><span>10</span></label></fieldset></div>
+</main>
+<noscript><p>This page needs JavaScript to draw the Moon.</p></noscript>
+
+<aside class="window" id="objects" role="dialog" aria-labelledby="objects-title" hidden>
+  <div class="titlebar"><h2 class="ttl" id="objects-title" tabindex="-1">Objects</h2><button class="close" aria-label="Close"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 1l8 8M9 1l-8 8" stroke="#fff" stroke-width="1.8"/></svg></button></div>
+  <div class="win-inner">
+    <section>
+      <fieldset class="pick"><legend>Scene on screen</legend><label><input type="radio" name="scene" value="default" checked><span>Default scene</span></label><label><input type="radio" name="scene" value="mine"><span id="mine-label">My scene</span></label></fieldset>
+      <p id="counts"></p><p class="msg" id="misfit" hidden></p>
+      <button class="wbtn" id="reset" hidden>Reset the default scene</button>
+    </section>
+    <section>
+      <div class="pick" role="tablist" aria-label="Lists"><button role="tab" id="tab-full" aria-controls="list" aria-selected="true"></button><button role="tab" id="tab-own" aria-controls="list" aria-selected="false" tabindex="-1"></button></div>
+      <input type="search" id="find" placeholder="Find an object" aria-label="Find an object" autocomplete="off">
+      <div id="list" role="tabpanel" aria-labelledby="tab-full"></div>
+    </section>
+    <section>
+      <details><summary>Credits</summary>
+      <ul class="credits">
+        <li><b>Photo:</b> NASA, Artemis II crew, April 2026. The exact image ID was not confirmed. NASA does not endorse this app.</li>
+        <li><b>Round Moon:</b> the same photo, cut out. It doesn't show the bottom of the Moon, so that part is filled in with plain grey.</li>
+        <li><b>Camera distance:</b> NASA's published closest approach, 6,545 km (4,067 mi). No published distance was found for this exact photo.</li>
+        <li><b>Portugal, Sicily, Iceland, France, Egypt, Mongolia and Kazakhstan:</b> Natural Earth (public domain), through the world-atlas package.</li>
+        <li><b>Japan, Italy, the United Kingdom, the United States, Russia, China, Canada, Brazil and Australia, and the land on Earth:</b> Natural Earth (public domain).</li>
+        <li><b>Vatican City, and its hole in Italy:</b> border © OpenStreetMap contributors (ODbL), through the @geo-maps package.</li>
+        <li><b>Texas, Hawaii and Colorado:</b> US Census Bureau (public domain), through the us-atlas package.</li>
+        <li><b>New York City:</b> borough boundaries from github.com/dwillis/nyc-maps.</li>
+        <li><b>Lake Okeechobee and Lake Superior:</b> GSHHG shoreline by Paul Wessel and Walter Smith (LGPL). Okeechobee is extended to the Herbert Hoover Dike; the dike edge is approximate.</li>
+        <li><b>Stadium:</b> MetLife Stadium, 277 x 225 m (Institution of Civil Engineers), 177 ft roof height (SkyscraperPage). Simplified drawing.</li>
+        <li><b>Flag:</b> Apollo 11, 3 x 5 ft (Smithsonian) on an 8 ft staff (1969 press report).</li>
+        <li><b>Everything else:</b> drawn for this app from published sizes. Each object's sources are in its math.</li>
+        <li><b>Moon share:</b> ground covered, divided by the Moon's whole surface, 37.93 million square km (from its 1,737.4 km radius).</li>
+        <li><b>Lettering:</b> DejaVu Sans Bold (Bitstream Vera license).</li>
+      </ul>
+      <p class="hint">The zoom objects stand side by side so the zoom works. Those are not real locations.</p></details>
+      <details><summary>About Moon Zoom</summary>
+      <p>Real things on the Moon at one true scale, from giant stars down to a coin. Some objects are made up or estimated, and their math says so.</p></details>
+    </section>
+  </div>
+</aside>
+
+<aside class="window" id="add" role="dialog" aria-labelledby="add-title" hidden>
+  <div class="titlebar"><h2 class="ttl" id="add-title" tabindex="-1">Add object</h2><button class="close" aria-label="Close"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 1l8 8M9 1l-8 8" stroke="#fff" stroke-width="1.8"/></svg></button></div>
+  <div class="win-inner"><section>
+    <p><b>1. Copy the prompt.</b> Give it to your own AI, and replace the <b>NEEDS INPUT</b> part with your object. It can be anything from a coin to a star. Your AI also writes a description with the math.</p>
+    <div class="btns"><button class="wbtn default" id="copy-prompt">Copy the prompt</button></div>
+    <details><summary>Read the prompt</summary><textarea id="prompt-text" readonly rows="10" aria-label="The prompt"></textarea></details>
+    <p class="step"><b>2. Bring back the file.</b> Paste the whole reply, or choose or drop the .json file.</p>
+    <div id="drop">
+      <textarea id="paste" rows="4" aria-label="Paste your AI's reply" placeholder="Paste your AI's reply here" spellcheck="false" autocomplete="off"></textarea>
+      <div class="btns"><button class="wbtn default" id="read-paste">Check it</button><button class="wbtn" id="choose-file">Choose a file</button><input type="file" id="file" accept=".json,.txt,application/json,text/plain" hidden></div>
+    </div>
+    <div id="result" tabindex="-1"></div>
+    <p class="hint step">Your object goes into My objects and My scene.</p>
+  </section></div>
+</aside>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

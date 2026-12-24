@@ -1,0 +1,592 @@
+{
+ "format": "moon-zoom-object",
+ "version": 1,
+ "id": "apollo-flag",
+ "name": "Flag",
+ "subtitle": "Apollo 11 flag",
+ "category": "space",
+ "color": "#ffffff",
+ "kind": "structure",
+ "size_m": {
+  "width": 1.5462,
+  "depth": 0.0222,
+  "height": 2.438
+ },
+ "published_area_km2": null,
+ "top": [
+  {
+   "type": "rect",
+   "x": -0.7731,
+   "y": -0.0111,
+   "width": 1.5462,
+   "height": 0.0222,
+   "fill": "#ffffff"
+  }
+ ],
+ "side": [
+  {
+   "type": "rect",
+   "x": -0.7731,
+   "y": 0,
+   "width": 0.0222,
+   "height": 2.438,
+   "fill": "#e0cc8c"
+  },
+  {
+   "type": "rect",
+   "x": -0.7509,
+   "y": 2.36766,
+   "width": 1.524,
+   "height": 0.07034,
+   "fill": "#b22133"
+  },
+  {
+   "type": "rect",
+   "x": -0.7509,
+   "y": 2.29732,
+   "width": 1.524,
+   "height": 0.07034,
+   "fill": "#ffffff"
+  },
+  {
+   "type": "rect",
+   "x": -0.7509,
+   "y": 2.22698,
+   "width": 1.524,
+   "height": 0.07034,
+   "fill": "#b22133"
+  },
+  {
+   "type": "rect",
+   "x": -0.7509,
+   "y": 2.15665,
+   "width": 1.524,
+   "height": 0.07034,
+   "fill": "#ffffff"
+  },
+  {
+   "type": "rect",
+   "x": -0.7509,
+   "y": 2.08631,
+   "width": 1.524,
+   "height": 0.07034,
+   "fill": "#b22133"
+  },
+  {
+   "type": "rect",
+   "x": -0.7509,
+   "y": 2.01597,
+   "width": 1.524,
+   "height": 0.07034,
+   "fill": "#ffffff"
+  },
+  {
+   "type": "rect",
+   "x": -0.7509,
+   "y": 1.94563,
+   "width": 1.524,
+   "height": 0.07034,
+   "fill": "#b22133"
+  },
+  {
+   "type": "rect",
+   "x": -0.7509,
+   "y": 1.87529,
+   "width": 1.524,
+   "height": 0.07034,
+   "fill": "#ffffff"
+  },
+  {
+   "type": "rect",
+   "x": -0.7509,
+   "y": 1.80495,
+   "width": 1.524,
+   "height": 0.07034,
+   "fill": "#b22133"
+  },
+  {
+   "type": "rect",
+   "x": -0.7509,
+   "y": 1.73462,
+   "width": 1.524,
+   "height": 0.07034,
+   "fill": "#ffffff"
+  },
+  {
+   "type": "rect",
+   "x": -0.7509,
+   "y": 1.66428,
+   "width": 1.524,
+   "height": 0.07034,
+   "fill": "#b22133"
+  },
+  {
+   "type": "rect",
+   "x": -0.7509,
+   "y": 1.59394,
+   "width": 1.524,
+   "height": 0.07034,
+   "fill": "#ffffff"
+  },
+  {
+   "type": "rect",
+   "x": -0.7509,
+   "y": 1.5236,
+   "width": 1.524,
+   "height": 0.07034,
+   "fill": "#b22133"
+  },
+  {
+   "type": "rect",
+   "x": -0.7509,
+   "y": 1.94563,
+   "width": 0.6096,
+   "height": 0.49237,
+   "fill": "#3b3b6e"
+  },
+  {
+   "type": "star",
+   "cx": -0.7001,
+   "cy": 2.38876,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.5985,
+   "cy": 2.38876,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.4969,
+   "cy": 2.38876,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.3953,
+   "cy": 2.38876,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.2937,
+   "cy": 2.38876,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.1921,
+   "cy": 2.38876,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.6493,
+   "cy": 2.33953,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.5477,
+   "cy": 2.33953,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.4461,
+   "cy": 2.33953,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.3445,
+   "cy": 2.33953,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.2429,
+   "cy": 2.33953,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.7001,
+   "cy": 2.29029,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.5985,
+   "cy": 2.29029,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.4969,
+   "cy": 2.29029,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.3953,
+   "cy": 2.29029,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.2937,
+   "cy": 2.29029,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.1921,
+   "cy": 2.29029,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.6493,
+   "cy": 2.24105,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.5477,
+   "cy": 2.24105,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.4461,
+   "cy": 2.24105,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.3445,
+   "cy": 2.24105,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.2429,
+   "cy": 2.24105,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.7001,
+   "cy": 2.19182,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.5985,
+   "cy": 2.19182,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.4969,
+   "cy": 2.19182,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.3953,
+   "cy": 2.19182,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.2937,
+   "cy": 2.19182,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.1921,
+   "cy": 2.19182,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.6493,
+   "cy": 2.14258,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.5477,
+   "cy": 2.14258,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.4461,
+   "cy": 2.14258,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.3445,
+   "cy": 2.14258,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.2429,
+   "cy": 2.14258,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.7001,
+   "cy": 2.09334,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.5985,
+   "cy": 2.09334,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.4969,
+   "cy": 2.09334,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.3953,
+   "cy": 2.09334,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.2937,
+   "cy": 2.09334,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.1921,
+   "cy": 2.09334,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.6493,
+   "cy": 2.0441,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.5477,
+   "cy": 2.0441,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.4461,
+   "cy": 2.0441,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.3445,
+   "cy": 2.0441,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.2429,
+   "cy": 2.0441,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.7001,
+   "cy": 1.99487,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.5985,
+   "cy": 1.99487,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.4969,
+   "cy": 1.99487,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.3953,
+   "cy": 1.99487,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.2937,
+   "cy": 1.99487,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "star",
+   "cx": -0.1921,
+   "cy": 1.99487,
+   "radius": 0.02816,
+   "fill": "#ffffff",
+   "min_px_per_m": 20
+  },
+  {
+   "type": "line",
+   "points": [
+    [
+     -0.7731,
+     2.438
+    ],
+    [
+     0.7731,
+     2.438
+    ]
+   ],
+   "stroke": "#e0cc8c",
+   "stroke_width": 0.0222
+  }
+ ],
+ "sources": [
+  {
+   "title": "Smithsonian: 3 x 5 ft Apollo flag",
+   "url": "https://si.edu/object/flag-us-lunar:nasm_A19711514000"
+  },
+  {
+   "title": "1969 press report: 8 ft staff",
+   "url": "https://paperspast.natlib.govt.nz/newspapers/CHP19690708.2.117"
+  }
+ ],
+ "description": {
+  "summary": "The flag from the first Moon landing.",
+  "math": [
+   {
+    "title": "Flag",
+    "text": "3 × 5 ft. 5 ft × 0.3048 = 1.52 m wide."
+   },
+   {
+    "title": "Pole",
+    "text": "8 ft. 8 × 0.3048 = 2.44 m tall."
+   }
+  ],
+  "guesses": [
+   {
+    "title": "Pole",
+    "text": "All 8 ft is shown. The real pole was pushed partly into the ground, so it stood lower."
+   }
+  ]
+ }
+}

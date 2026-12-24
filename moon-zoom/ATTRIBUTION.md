@@ -1,0 +1,24 @@
+# Credits
+
+Show these in the app under Sources.
+
+- **Photo:** NASA, Artemis II crew, April 2026. The exact image ID was not confirmed. Credit NASA, and don't suggest NASA endorses the app.
+- **Round Moon** (`assets/moon-round.webp`): the same photo, cut out. The bottom isn't in the photo, so it is filled in with plain grey.
+- **Camera distance:** NASA's published closest approach, 6,545 km (4,067 mi). No published distance was found for this exact photo.
+- **Portugal, Sicily, Iceland, France, Egypt, Mongolia and Kazakhstan:** Natural Earth (public domain), through the world-atlas package.
+- **Japan, Italy, the United Kingdom, the United States, Russia, China, Canada, Brazil and Australia, and the land on Earth:** Natural Earth (public domain).
+- **Vatican City, and its hole in Italy:** border © OpenStreetMap contributors (ODbL), through the @geo-maps package.
+- **Texas, Hawaii and Colorado:** US Census Bureau (public domain), through the us-atlas package.
+- **New York City:** borough boundaries from github.com/dwillis/nyc-maps.
+- **Lake Okeechobee:** GSHHG shoreline (LGPL), extended to the Herbert Hoover Dike. The dike edge is approximate.
+- **Lake Superior:** GSHHG shoreline by Paul Wessel and Walter Smith (LGPL), cut at the mouth of the St Marys River and simplified.
+- **Golden Gate Bridge:** Golden Gate Bridge District statistics. Simplified drawing.
+- **Blue whale:** 30 m adult. Proportions are estimated.
+- **Phobos, the asteroid, Central Park, buildings, vehicles, animals, astronaut, ball, card and coin:** drawn for this app from published sizes. Sources and estimates are in each object file.
+- **Lettering:** a subset of DejaVu Sans Bold. License in `assets/moon-sans-LICENSE.txt`.
+- **Stadium:** MetLife Stadium, 277 x 225 m (Institution of Civil Engineers), 177 ft roof height (SkyscraperPage). Simplified drawing.
+- **Flag:** Apollo 11, 3 x 5 ft (Smithsonian) on an 8 ft staff (1969 press report).
+
+The zoom objects stand side by side so the zoom works. Those are not real locations.
+
+Check the New York City, GSHHG and OpenStreetMap license terms before offering these files as a download.
