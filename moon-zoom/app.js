@@ -1,13 +1,13 @@
 // The page: what is on the Moon, the Library, adding your own objects, and which buttons show when.
-import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=fe5214bb';
-import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=fe5214bb';
-import { bbox } from './engine/geometry.mjs?v=fe5214bb';
-import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=fe5214bb';
-import { buildModel, drawShapes, dim, el as svgEl } from './render.js?v=fe5214bb';
-import { playIntro } from './intro.js?v=fe5214bb';
-import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=fe5214bb';
-import { makeDeck } from './deck.js?v=fe5214bb';
-import { setUpPlayer, forward, show as showPicture, pause } from './player.js?v=fe5214bb';
+import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=b8f8dc38';
+import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=b8f8dc38';
+import { bbox } from './engine/geometry.mjs?v=b8f8dc38';
+import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=b8f8dc38';
+import { buildModel, drawShapes, dim, el as svgEl } from './render.js?v=b8f8dc38';
+import { playIntro } from './intro.js?v=b8f8dc38';
+import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=b8f8dc38';
+import { makeDeck } from './deck.js?v=b8f8dc38';
+import { setUpPlayer, forward, show as showPicture, pause } from './player.js?v=b8f8dc38';
 
 const KEY = 'moon-zoom', OLD_KEY = 'moon-scale-2', V = new URL(import.meta.url).search; // V: this build's version, so data files are never out of date. OLD_KEY: where scenes were saved before the app was called Moon Zoom
 const $ = id => document.getElementById(id);
@@ -131,8 +131,8 @@ function fillCard(card, o) {
   const id = o.id, on = picked.has(id), full = mathOpen.has(id), acts = [], keep = card.querySelector('.inside')?.scrollTop ?? 0;
   const button = (key, text, look, act, props = {}) => { const b = h('button', { className: 'pill ' + look, id: `${key}-${id}`, 'aria-label': `${text}: ${o.name}`, ...props }, h('span', {}, text)); b.onclick = () => act(b); acts.push(b); return b; };
   button('put', on ? 'Take off' : 'Add to Moon', on ? 'dark' : '', () => {
-    if (on) { takeOff(id); if (view.id === 'moon') return picked.size ? show(view) : back(); } else { const no = add(id); if (no) return say(no); }
-    deck.refill(); offerKinds(); wobble($('put-' + id)); if (!on) wobble($('objects').querySelector('.close'));
+    if (on) { takeOff(id); if (view.id === 'moon') return picked.size ? show(view) : back(); } else { const no = add(id); if (no) return say(no); (view.added ??= new Set()).add(id); }
+    deck.refill(); offerKinds(); wobble($('put-' + id));
     $('put-' + id).focus({ preventScroll: true });
   });
   button('details', 'Details', 'line', b => { full ? mathOpen.delete(id) : mathOpen.add(id); deck.refill(); $('details-' + id).focus({ preventScroll: true }); if (!full) $('math-' + id).scrollIntoView({ block: 'start', behavior: still() ? 'auto' : 'smooth' }); }, { 'aria-expanded': full, 'aria-controls': 'math-' + id });
@@ -177,18 +177,19 @@ function renderKinds() {
     return b;
   }));
 }
-/** Once something is on the Moon, the cards offer a way to more kinds of objects. */
+/** Go to scene fills the bar on its own. Once an object is added from these cards, Object Categories swells out of its left side. */
 function offerKinds() {
-  const on = view.at === 'cards' && picked.size > 0, was = !$('offer').hidden;
-  $('offer').hidden = !on; $('objects').classList.toggle('offers', on);
-  if (on && !was) pop($('open-kinds'));
+  const bar = $('objects').querySelector('.bar'), on = !!view.added && [...view.added].some(id => picked.has(id)), was = bar.classList.contains('two');
+  if (on === was) return;
+  bar.classList.toggle('two', on); $('open-kinds').inert = !on;
+  if (!still()) { clearTimeout(bar.timer); bar.classList.add('goo'); bar.timer = setTimeout(() => bar.classList.remove('goo'), 520); }
 }
-/** Show a screen of the Library: { at: 'home' }, { at: 'choose' }, { at: 'kind', id }, or { at: 'cards', id, front }. 'own' and 'moon' are the visitor's objects and everything on the Moon. */
+/** Show a screen of the Library: { at: 'home' }, { at: 'choose' }, { at: 'kind', id }, or { at: 'cards', id, front, added }, where `added` is what was put on the Moon from there. 'own' and 'moon' are the visitor's objects and everything on the Moon. */
 function show(next) {
   const { at, id } = view = next, cards = at === 'cards';
   armed = null; debtDraft = null; deck = null; $('deck').replaceChildren();
   $('shelf').hidden = at !== 'home' && at !== 'kind'; $('kinds').hidden = at !== 'choose'; $('deck').hidden = $('place').hidden = !cards;
-  $('find').hidden = $('about').hidden = at !== 'home'; $('cat-back').hidden = at === 'home';
+  $('find').hidden = $('about').hidden = $('sub').hidden = at !== 'home'; $('cat-back').hidden = at === 'home';
   $('objects').classList.toggle('asks', at === 'choose');
   $('objects-title').textContent = at === 'home' ? 'Library' : at === 'choose' ? 'What can go into perspective?' : at === 'kind' ? KINDS.find(k => k.id === id).name : id === 'moon' ? 'On the Moon' : id === 'own' ? 'My objects' : categories.find(c => c.id === id).name;
   if (at === 'choose') { renderKinds(); const all = [...$('kinds').children]; spill($('kinds'), all, $('objects-title')); }

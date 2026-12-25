@@ -11,8 +11,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9'/%3E%3Ccircle cx='16' cy='16' r='7.5' fill='none' stroke='%23ffd52e' stroke-width='5'/%3E%3C/svg%3E">
 <link rel="preload" href="assets/quicksand.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/moon.jpg" as="image">
-<link rel="stylesheet" href="style.css?v=fe5214bb">
-<script type="module" src="app.js?v=fe5214bb"></script>
+<link rel="stylesheet" href="style.css?v=b8f8dc38">
+<script type="module" src="app.js?v=b8f8dc38"></script>
 </head>
 <body>
 <h1 class="sr">Moon Zoom</h1>
@@ -41,7 +41,7 @@
 <noscript><style>#intro{display:none}</style><p>This page needs JavaScript to draw the Moon.</p></noscript>
 
 <section class="window" id="objects" role="dialog" aria-labelledby="objects-title" hidden>
-  <header><button class="round dark" id="cat-back" aria-label="Back" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg></button><h2 id="objects-title" tabindex="-1">Library</h2><p id="place" aria-live="polite"></p></header>
+  <header><button class="round dark" id="cat-back" aria-label="Back" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg></button><div class="titles"><h2 id="objects-title" tabindex="-1">Library</h2><p id="sub">Add objects of different sizes</p></div><p id="place" aria-live="polite"></p></header>
   <div id="deck" hidden></div>
   <div id="kinds" hidden></div>
   <div id="shelf">
@@ -70,8 +70,7 @@
       <p>Real things on the Moon at one true scale, from giant stars down to a coin. Some objects are made up or estimated, and their math says so.</p></details>
     </div>
   </div>
-  <div id="offer" hidden><button class="pill" id="open-kinds" aria-describedby="offer-hint"><span>Object Categories</span></button><small id="offer-hint">add objects of different sizes</small></div>
-  <button class="close pill white"><span>Go to scene</span></button>
+  <div class="bar"><button class="pill" id="open-kinds" inert><span>Object Categories</span></button><button class="close pill white"><span>Go to scene</span></button></div>
 </section>
 
 <section class="window" id="add" role="dialog" aria-labelledby="add-title" hidden>
@@ -92,7 +91,7 @@
     </div>
     <div id="result" tabindex="-1"></div>
   </div>
-  <button class="close pill white"><span>Go to scene</span></button>
+  <div class="bar"><button class="close pill white"><span>Go to scene</span></button></div>
 </section>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </body>
