@@ -742,5 +742,31 @@
       "url": "https://ergocenter.ncsu.edu/wp-content/uploads/sites/358/2026/02/01-Anthropometry-Summary-Tables.pdf#page=1"
     }
   ],
-  "description": {"summary":"A woman of middle height in the US, not any real mom.","math":[{"title":"Height","text":"64.02 in × 2.54 = 162.6 cm (5 ft 4 in)."},{"title":"Shoulders","text":"17.72 in × 2.54 = 45 cm wide."},{"title":"Chest","text":"9.65 in × 2.54 = 24.5 cm deep."}],"guesses":[{"title":"Middle values","text":"Half of women are above each number and half are below. One person rarely matches all three."},{"title":"Look","text":"The pose and clothes are a sketch."}]}
+  "description": {
+    "summary": "A US woman of middle height, not your actual mom. Is she taller than a fridge?",
+    "math": [
+      {
+        "title": "Height",
+        "text": "64.02 in × 2.54 = 162.6 cm (5 ft 4 in), the middle height for US women."
+      },
+      {
+        "title": "Shoulders and chest",
+        "text": "17.72 in × 2.54 = 45 cm wide. 9.65 in × 2.54 = 24.5 cm deep."
+      },
+      {
+        "title": "Size",
+        "text": "45 cm wide, 24.5 cm deep and 162.6 cm tall."
+      }
+    ],
+    "guesses": [
+      {
+        "title": "Drawing",
+        "text": "The face, pose and clothes are made up. She is no real person."
+      },
+      {
+        "title": "Middle values",
+        "text": "Half of women are above each number and half below. Few people match all three."
+      }
+    ]
+  }
 }
