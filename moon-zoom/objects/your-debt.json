@@ -1723,37 +1723,33 @@
     }
   ],
   "description": {
-    "summary": "The average total debt of US consumers in 2025, as one stack of $1 bills. From above, the same bills lie side by side.",
+    "summary": "What the average US consumer owes, in $1 bills. The stack is taller than two giraffes.",
     "math": [
       {
-        "title": "Amount",
-        "text": "$105,444 is the average total debt in Experian's 2025 review."
-      },
-      {
         "title": "Bills",
-        "text": "$105,444 ÷ $1 = 105,444 bills."
+        "text": "Experian's 2025 review: $105,444, so 105,444 bills."
       },
       {
         "title": "One bill",
-        "text": "6.14 × 2.61 × 0.0043 inches. The thickness is 0.0043 × 25.4 = 0.10922 mm."
-      },
-      {
-        "title": "Height",
-        "text": "105,444 × 0.10922 mm = 11.52 m."
+        "text": "6.14 × 2.61 × 0.0043 inches, so 0.10922 mm thick."
       },
       {
         "title": "Laid flat",
-        "text": "202 across × 522 down: 31.5 m × 34.61 m. One bill covers 0.155956 × 0.066294 m, so all of them cover 1,090 m²."
+        "text": "202 across × 522 down: 31.5 m × 34.61 m, or 1,090 m²."
+      },
+      {
+        "title": "Size",
+        "text": "105,444 × 0.10922 mm = a stack 11.52 m tall."
       }
     ],
     "guesses": [
       {
-        "title": "Air",
-        "text": "None is counted. Used bills are wrinkled, so a real stack would be a little taller."
+        "title": "Drawing",
+        "text": "The face of the bill is simplified. From above, the same bills lie side by side."
       },
       {
-        "title": "Drawing",
-        "text": "The face of the bill is simplified."
+        "title": "Air",
+        "text": "None is counted. A real stack of used bills would be a little taller."
       }
     ]
   }

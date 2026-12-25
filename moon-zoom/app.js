@@ -1,17 +1,17 @@
 // The page: what is on the Moon, the Library, adding your own objects, and which buttons show when.
-import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=984e11c0';
-import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=984e11c0';
-import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE } from './engine/score.mjs?v=984e11c0';
-import { bbox } from './engine/geometry.mjs?v=984e11c0';
-import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=984e11c0';
-import { buildModel, drawShapes, zoomStrip, dim, el as svgEl } from './render.js?v=984e11c0';
-import { playIntro } from './intro.js?v=984e11c0';
-import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=984e11c0';
-import { makeDeck } from './deck.js?v=984e11c0';
-import { makeQuick } from './quick.js?v=984e11c0';
-import { makeNudge } from './idle.js?v=984e11c0';
-import { makeGame } from './game.js?v=984e11c0';
-import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot, showFlick } from './player.js?v=984e11c0';
+import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=de587f65';
+import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=de587f65';
+import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE } from './engine/score.mjs?v=de587f65';
+import { bbox } from './engine/geometry.mjs?v=de587f65';
+import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=de587f65';
+import { buildModel, drawShapes, zoomStrip, dim, el as svgEl } from './render.js?v=de587f65';
+import { playIntro } from './intro.js?v=de587f65';
+import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=de587f65';
+import { makeDeck } from './deck.js?v=de587f65';
+import { makeQuick } from './quick.js?v=de587f65';
+import { makeNudge } from './idle.js?v=de587f65';
+import { makeGame } from './game.js?v=de587f65';
+import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot, showFlick } from './player.js?v=de587f65';
 
 const KEY = 'moon-zoom', OLD_KEY = 'moon-scale-2', V = new URL(import.meta.url).search; // V: this build's version, so data files are never out of date. OLD_KEY: where scenes were saved before the app was called Moon Zoom
 const $ = id => document.getElementById(id);
@@ -153,12 +153,13 @@ function debtForm() {
   return form;
 }
 const steps = list => list.map(s => h('li', {}, h('b', {}, s.title + ': '), s.text));
-/** The math, the guesses and the sources behind an object. */
-function breakdown(o) {
+/** Everything behind an object: its size, the math, how it was made and the sources. */
+function breakdown(o, size = true) {
   const d = o.description, links = o.sources.map(s => h('li', {}, s.url ? h('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer' }, s.title) : s.title));
   return [
+    size && h('p', { className: 'size' }, `${o.id === DEBT_ID ? o.subtitle + ' \u00b7 ' : ''}${sizeText(o)}`), size && h('p', { className: 'size' }, beside(o) ? moonsAcross(o) : moonShare(o) + ' of the Moon'),
     ...(d?.math.length ? [h('h5', {}, 'The math'), h('ol', { className: 'list' }, steps(d.math))] : []),
-    ...(d?.guesses.length ? [h('h5', {}, "Where it's a guess"), h('ul', { className: 'list' }, steps(d.guesses))] : []),
+    ...(d?.guesses.length ? [h('h5', {}, 'How it was made'), h('ul', { className: 'list' }, steps(d.guesses))] : []),
     !d && o.accuracy_note && h('p', {}, o.accuracy_note),
     h('h5', {}, 'Sources'), links.length ? h('ul', { className: 'list' }, links) : h('p', {}, 'None listed.'),
   ].filter(Boolean);
@@ -166,7 +167,7 @@ function breakdown(o) {
 let armed = null; // what a "tap again" button is waiting for
 /** Tap twice to do something that can't be undone. */
 function twice(key, act) { if (armed === key) { armed = null; act(); } else { armed = key; deck.refill(); } }
-/** Put an object on its card: picture, name and summary, with its buttons under them. */
+/** Put an object on its card: picture, name and a short description, with its buttons under them. Details adds the rest. */
 function fillCard(card, o) {
   o = get(o.id) ?? o; // Your Debt may have changed
   const id = o.id, on = picked.has(id), full = mathOpen.has(id), acts = [], keep = card.querySelector('.inside')?.scrollTop ?? 0;
@@ -181,10 +182,9 @@ function fillCard(card, o) {
   if (id === TRASH) button('play', 'Make your own trash', 'dark', b => openWindow('game', centre(b)));
   if (id === DEBT_ID && debtDraft === null) button('edit', 'Edit amount', 'dark', () => { debtDraft = debt.toLocaleString('en-US'); deck.refill(); $('debt-amount').focus(); $('debt-amount').select(); });
   if (own.has(id)) button('delete', armed === id ? 'Tap again' : 'Delete', 'dark', () => twice(id, () => { own.delete(id); save(); if (picked.has(id)) takeOff(id); bySizeIn(view.id).length ? show(view) : back(); say(`${o.name} was deleted.`); }));
-  const inside = h('div', { className: 'inside' }, photo(o), h('h3', {}, o.name), h('p', { className: 'size' }, `${id === DEBT_ID ? o.subtitle + ' \u00b7 ' : ''}${sizeText(o)}`), h('p', { className: 'size' }, beside(o) ? moonsAcross(o) : moonShare(o) + ' of the Moon'), chip([o], () => showScore([o])),
-    id === DEBT_ID && debtDraft !== null ? debtForm() : h('p', {}, o.description?.summary || 'This object was made before descriptions were added.'), full ? h('div', { className: 'math', id: 'math-' + id }, breakdown(o)) : '');
+  const inside = h('div', { className: 'inside' }, photo(o), h('h3', {}, o.name), id === DEBT_ID && debtDraft !== null ? debtForm() : h('p', { className: 'says' }, o.description?.summary || 'This object was made before descriptions were added.'), chip([o], () => showScore([o])), full ? h('div', { className: 'math', id: 'math-' + id }, breakdown(o)) : '');
   card.setAttribute('aria-label', o.name); card.classList.toggle('on', on);
-  card.replaceChildren(inside, h('div', { className: 'acts' }, acts));
+  card.replaceChildren(inside, id === DEBT_ID && debtDraft !== null ? '' : h('div', { className: 'acts' }, acts)); // the amount box has its own buttons
   inside.scrollTop = keep;
 }
 const bySizeIn = id => (id === 'own' ? [...own.values()] : [...full.values()].filter(o => o.category === id)).sort((a, b) => (b.id === leads(id)) - (a.id === leads(id)) || bySize(a, b));
@@ -439,9 +439,11 @@ function showInfo(o, x, y) {
   const box = $('info');
   if (!o) { box.hidden = true; return; }
   o = get(o.id) ?? o; closeSpeeds(); $('toast').textContent = '';
-  box.querySelector('.what').replaceChildren(thumb(o).cloneNode(true), h('span', {}, h('h3', { id: 'info-title' }, o.name), h('small', {}, `${sizeText(o)} \u00b7 Compare score ${points(score(o))}`)));
+  box.querySelector('.what').replaceChildren(thumb(o).cloneNode(true), h('span', {}, h('h3', { id: 'info-title' }, o.name), h('small', {}, `Compare score ${points(score(o))}`)));
   const text = box.querySelector('.math');
-  text.replaceChildren(h('p', {}, o.description?.summary ?? ''), ...breakdown(o)); box.classList.toggle('left', x > innerWidth / 2); box.hidden = false; text.scrollTop = 0;
+  const more = h('button', { className: 'pill line', id: 'info-more' }, h('span', {}, 'Details'));
+  more.onclick = () => { more.replaceWith(...breakdown(o)); text.focus({ preventScroll: true }); };
+  text.replaceChildren(h('p', {}, o.description?.summary ?? ''), more); box.classList.toggle('left', x > innerWidth / 2); box.hidden = false; text.scrollTop = 0;
   text.focus({ preventScroll: true });
   const r = box.getBoundingClientRect(); box.style.transformOrigin = `${x - r.left}px ${y - r.top}px`;
   if (!still()) box.animate([{ transform: 'scale(.1)', opacity: 0 }, { opacity: 1, offset: .4 }, { transform: 'none', opacity: 1 }], { duration: 380, easing: 'cubic-bezier(.3,1.3,.5,1)' });
@@ -537,7 +539,7 @@ function showPreview(o, warnings) {
     b.onclick = () => { showPreview(scaleToPublishedArea(o), warnings.filter(w => !w.includes('published area'))); say('The outline now matches the published area.'); box.focus(); };
     kids.push(h('div', { className: 'btns' }, b));
   }
-  kids.push(h('p', {}, o.description.summary), ...breakdown(o));
+  kids.push(h('p', {}, o.description.summary), ...breakdown(o, false));
   const yes = h('button', { className: 'pill big' }, h('span', {}, 'Add to Moon')), no = h('button', { className: 'pill dark' }, h('span', {}, 'Cancel'));
   no.onclick = () => { showStep(2); $('paste').focus(); };
   yes.onclick = () => {

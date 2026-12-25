@@ -1,7 +1,9 @@
 // The zoom: starts on the whole Moon and glides through every view in one frame that never changes size.
-import { still } from './gloop.js?v=984e11c0';
-import { longest } from './engine/plan.mjs?v=984e11c0';
-import { buildModel, makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, realGaps, el, DOCK, aim, inRow, width } from './render.js?v=984e11c0';
+import { still } from './gloop.js?v=de587f65';
+import { longest } from './engine/plan.mjs?v=de587f65';
+import { buildModel, makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, realGaps, el, DOCK, aim, inRow, width, globeShapes, globeNames } from './render.js?v=de587f65';
+import { DISC } from './engine/geometry.mjs?v=de587f65';
+import { makeBall, NO_TURN, after, follow, angle, part, matrix } from './spin.js?v=de587f65';
 
 const $ = id => document.getElementById(id);
 let push = 0; // views a second from the zoom dot, minus for out
@@ -33,6 +35,7 @@ function draw() {
   img.style.visibility = f.photo && f.sky !== 0 ? '' : 'hidden'; img.style.opacity = f.sky ?? 1;
   disc.style.visibility = f.photo && model.round ? 'visible' : 'hidden';
   if (model.round && !disc.src) disc.src = 'assets/moon-round.webp';
+  if (turned && !f.space) stopSpin(); // the Moon is too close to turn
   let label;
   if (f.photo) {
     const t = `matrix(${f.photo.map(v => +v.toFixed(5)).join(' ')})`;
@@ -41,15 +44,104 @@ function draw() {
     shapes.setAttribute('transform', t);
     label = names.findLast(n => n.from <= f.photo[0] * 1.001).node; label.setAttribute('transform', t); label.setAttribute('opacity', f.names);
   }
-  const views = f.scenes.map(s => drawFrame(model, s, cam.W, cam.H, cam.top));
+  const ball = turned && showBall(f), views = f.scenes.map(s => drawFrame(model, s, cam.W, cam.H, cam.top));
   quiet = f.photo ? 0 : Math.min(...views.map(v => v.quiet));
-  shot.replaceChildren(...(f.space ? [drawBeside(model, f.space, cam.W, cam.H, cam.top)] : []), ...(f.photo ? [shapes, ...(f.names ? [label] : [])] : []), ...views);
+  shot.replaceChildren(...(f.space ? [drawBeside(model, f.space, cam.W, cam.H, cam.top)] : []), ...(ball ?? (f.photo ? [shapes, ...(f.names ? [label] : [])] : [])), ...views);
+  $('frame').classList.toggle('spins', !!moonAt(f));
   showGaps(f.space && f.space.op > .5 ? realGaps(model, f.space, cam.W) : null);
   if (f.view !== shownView) {
     shownView = f.view;
     const c = caption(model, f.view, cam);
     for (const k of ['width', 'see']) { $('cap-' + k).textContent = c[k]; $('cap-' + k).hidden = !c[k]; }
   }
+}
+/* ---------- turning the whole Moon ---------- */
+let turned = null, whirl = null, spinRaf = 0, ball, globe = null, onBall = []; // turned: how far the Moon is turned, or null. whirl: its speed, or its way back. globe: what lies on it. onBall: what shows of that
+/** The Moon on the screen when all of it can be seen and nothing is moving the zoom: { x, y, r }. Otherwise null. */
+function moonAt(f = cam?.at(pos)) {
+  if (!model?.round || !f?.space || dir || held || flight) return null;
+  const [k, , , , x, y] = f.photo, r = DISC.width * k / 2, m = { x: DISC.cx * k + x, y: DISC.cy * k + y, r }, slack = .06 * r;
+  return r > 20 && m.x - r > -slack && m.x + r < cam.W + slack && m.y - r > -slack && m.y + r < cam.H + slack ? m : null;
+}
+/** Draw the turned Moon. Near where it started, it blends with the photo. Returns what goes over it. */
+function showBall(f) {
+  const canvas = $('frame-ball'), op = Math.min(1, angle(turned) / .2), rotation = matrix(turned), t = f.photo;
+  const ready = ball?.draw(rotation);
+  canvas.style.visibility = ready ? 'visible' : 'hidden'; canvas.style.opacity = op;
+  canvas.style.transform = `matrix(${t.join(',')}) translate(${DISC.x0}px,${DISC.y0}px)`;
+  const { node, seen } = (globe ??= globeShapes(model))(rotation), names = globeNames(seen, t, cam.W);
+  node.setAttribute('transform', `matrix(${t.join(' ')})`);
+  names.setAttribute('opacity', f.space.named === undefined ? op : op * Math.max(f.names, .001));
+  onBall = seen.map(({ o, box: b }) => ({ object: o, box: b }));
+  return [node, names];
+}
+/** Get the ball ready as soon as there is a whole Moon to turn, so the first turn doesn't wait for its map. */
+function readyBall() {
+  if (!model.round || (ball !== undefined && !ball?.lost())) return;
+  const canvas = $('frame-ball'), fresh = canvas.cloneNode(); canvas.replaceWith(fresh); // a canvas that lost its picture can't be used again
+  fresh.style.width = `${DISC.width}px`; fresh.style.height = `${DISC.height}px`;
+  ball = makeBall(fresh, 'assets/moon-map.webp', () => { if (turned) draw(); });
+}
+function turnBy(dx, dy) { turned = after(follow(dx, dy), turned ?? NO_TURN); $('recenter').hidden = false; draw(); }
+function stopSpin() { cancelAnimationFrame(spinRaf); turned = whirl = null; $('frame-ball').style.visibility = 'hidden'; $('recenter').hidden = true; }
+/** Turn the Moon back to where it started. */
+export function recenter() {
+  $('recenter').hidden = true;
+  if (!turned) return;
+  if (still()) { stopSpin(); return draw(); }
+  whirl = { from: turned, at: 0 }; whirling();
+}
+function whirling() {
+  cancelAnimationFrame(spinRaf);
+  let was = performance.now();
+  const next = now => {
+    const dt = Math.min(.05, Math.max(0, (now - was) / 1000)); was = now;
+    if (!whirl || !turned) return;
+    if (whirl.from) { // back, a little too far, and settle
+      whirl.at = Math.min(1, whirl.at + dt / .75);
+      const u = whirl.at - 1;
+      if (u >= 0) { stopSpin(); return draw(); }
+      turned = part(whirl.from, -(2.1 * u * u * u + 1.1 * u * u)); draw();
+    } else {
+      const slow = Math.exp(-dt / .55); whirl.x *= slow; whirl.y *= slow;
+      if (Math.hypot(whirl.x, whirl.y) < .03) { whirl = null; return; }
+      turnBy(whirl.x * dt, whirl.y * dt);
+    }
+    spinRaf = requestAnimationFrame(next);
+  };
+  spinRaf = requestAnimationFrame(next);
+}
+let dragged = false; // the finger that just left was turning the Moon, so it was not a tap
+function setUpSpin(onTouch) {
+  const frame = $('frame');
+  let from = null;
+  frame.addEventListener('pointerdown', e => {
+    dragged = false;
+    const m = !e.button && !from && moonAt();
+    if (!m || Math.hypot(e.clientX - m.x, e.clientY - m.y) > m.r) return;
+    if (whirl) { whirl = null; if (turned) $('recenter').hidden = false; dragged = true; } // a touch stops it
+    from = { id: e.pointerId, x: e.clientX, y: e.clientY, r: m.r, time: e.timeStamp, vx: 0, vy: 0 };
+  });
+  frame.addEventListener('pointermove', e => {
+    if (e.pointerId !== from?.id) return;
+    const dx = (e.clientX - from.x) / from.r, dy = (e.clientY - from.y) / from.r;
+    if (!from.on) {
+      if (Math.hypot(dx, dy) * from.r < 6) return;
+      from.on = dragged = true; frame.setPointerCapture(e.pointerId); frame.classList.add('spinning'); onTouch(null);
+      ball?.size(Math.min(1024, Math.ceil(from.r * 2 * Math.min(3, devicePixelRatio))));
+    }
+    const dt = Math.max(.004, (e.timeStamp - from.time) / 1000), k = Math.min(1, dt / .05);
+    Object.assign(from, { x: e.clientX, y: e.clientY, time: e.timeStamp, vx: from.vx + (dx / dt - from.vx) * k, vy: from.vy + (dy / dt - from.vy) * k });
+    if (moonAt()) turnBy(dx, dy);
+  });
+  const end = e => {
+    if (e.pointerId !== from?.id) return;
+    const { on, vx, vy, time } = from; from = null; frame.classList.remove('spinning');
+    if (!on || still() || e.type === 'pointercancel' || e.timeStamp - time > 80 || Math.hypot(vx, vy) < .3) return;
+    const most = Math.min(1, 9 / Math.hypot(vx, vy)); whirl = { x: vx * most, y: vy * most }; whirling();
+  };
+  frame.addEventListener('pointerup', end); frame.addEventListener('pointercancel', end);
+  $('recenter').onclick = recenter;
 }
 /** The note next to things bigger than the Moon: they stand close together here, and this is how far apart they really are. */
 function showGaps(gaps) {
@@ -71,7 +163,7 @@ function buttons() {
 }
 /** d: 1 zooms in, -1 zooms out, 0 stops. */
 function run(d) {
-  dir = d; push = 0; flight = null; cancelAnimationFrame(raf); swing();
+  dir = d; push = 0; flight = null; cancelAnimationFrame(raf); swing(); if (d) recenter();
   if (d) go(); else settle();
   buttons();
 }
@@ -102,7 +194,7 @@ function tick(now) {
 }
 export function forward() { if (!cam?.end) return; if (pos >= cam.end) { pos = 0; draw(); } run(1); }
 /** Stop on the next whole view in that direction. */
-function step(d) { run(0); pos = Math.min(cam.end, Math.max(0, d > 0 ? Math.floor(pos + 1.001) : Math.ceil(pos - 1.001))); draw(); buttons(); }
+function step(d) { run(0); recenter(); pos = Math.min(cam.end, Math.max(0, d > 0 ? Math.floor(pos + 1.001) : Math.ceil(pos - 1.001))); draw(); buttons(); }
 export const pause = () => { letGo(); if (dir) run(0); };
 
 /** Show a picture, from the whole Moon. With `stay`, the view keeps the width it had. */
@@ -110,7 +202,8 @@ export function show(m, stay) {
   if (cam) { letGo(); if (dir || push || !stay) run(0); }
   const k = stay && cam?.deep && pos > 0 ? aim(model, cam, pos).k : 0;
   pos = 0; if (k) cam = null;
-  model = m; shapes = moonShapes(m); box = null;
+  stopSpin(); globe = null;
+  model = m; shapes = moonShapes(m); box = null; readyBall();
   measure(true);
   if (k && cam?.deep) { // the same width is at another position now
     let a = 0, b = cam.end;
@@ -126,10 +219,10 @@ function objectAt(px, py) {
   if (s) for (const { o, seen: b } of inRow(model, s.v, [0, 0, cam.W, cam.H])) put(o, b.x0, b.y0, b.x1, b.y1);
   if (f.photo) {
     const [k, , , d, x, y] = f.photo;
-    for (const { object, box: b } of model.placed) put(object, b.x0 * k + x, b.y0 * d + y, b.x1 * k + x, b.y1 * d + y);
+    for (const { object, box: b } of turned ? onBall : model.placed) put(object, b.x0 * k + x, b.y0 * d + y, b.x1 * k + x, b.y1 * d + y);
     if (f.space) for (const g of model.giants.row) { const w = g.o.size_m.width * f.space.k / 2, h = g.o.size_m.height * f.space.k / 2, cx = f.space.x + g.x * f.space.k; put(g.o, cx - w, f.space.y - h, cx + w, f.space.y + h); }
   }
-  for (const t of shot.querySelectorAll('text[data-id]')) { const r = t.getBoundingClientRect(); if (px > r.left - 6 && px < r.right + 6 && py > r.top - 4 && py < r.bottom + 4) return model.all.find(o => o.id === t.dataset.id); }
+  for (const t of shot.querySelectorAll('text[data-id]')) { const r = t.getBoundingClientRect(); if (px > r.left - 6 && px < r.right + 6 && py > r.top - 4 && py < r.bottom + 4) return [...model.all, ...onBall.map(b => b.object)].find(o => o.id === t.dataset.id); }
   for (const b of spots) b.off = Math.hypot(Math.max(b.x0 - px, 0, px - b.x1), Math.max(b.y0 - py, 0, py - b.y1)); // 0 inside the box
   return spots.filter(b => b.off < 24).sort((a, b) => a.off - b.off || a.area - b.area)[0]?.o ?? null;
 }
@@ -150,7 +243,7 @@ function bestFor(ids) {
 /** Fly straight to the best view of these objects. */
 export function flyTo(ids) {
   if (!cam) return;
-  letGo(); run(0);
+  letGo(); run(0); recenter();
   const to = bestFor(ids);
   if (still()) { pos = to; draw(); return buttons(); }
   if (Math.abs(to - pos) < .05) return;
@@ -206,7 +299,7 @@ export function showFlick() {
   spring = requestAnimationFrame(out);
 }
 function pushTo(x) {
-  if (!held) { held = true; run(0); $('lever').classList.add('held'); buttons(); }
+  if (!held) { held = true; run(0); recenter(); $('lever').classList.add('held'); buttons(); }
   cancelAnimationFrame(spring); moveKnob(x);
   const force = Math.max(0, Math.abs(x) - .08) / .92, was = push;
   push = Math.sign(x) * force ** 1.7 * MAX_PUSH;
@@ -249,13 +342,14 @@ export function setUpPlayer(getSpeed, onChange, onTap, onFlick, onTouch) {
   svg = el('svg', { 'aria-hidden': 'true' }); shot = el('g'); svg.append(shot); $('frame-svg').replaceChildren(svg);
   $('p-down').onclick = () => dir > 0 ? run(0) : forward();
   $('p-up').onclick = () => { if (dir < 0) run(0); else if (pos > 0) run(-1); };
-  $('frame').addEventListener('click', e => { if (dir) run(0); else if (cam) onTouch(objectAt(e.clientX, e.clientY), e.clientX, e.clientY); });
-  setUpLever(onTap, onFlick);
+  $('frame').addEventListener('click', e => { if (dragged) { dragged = false; return; } if (dir) run(0); else if (cam) onTouch(objectAt(e.clientX, e.clientY), e.clientX, e.clientY); });
+  setUpLever(onTap, onFlick); setUpSpin(onTouch);
   new ResizeObserver(() => { if (cam) { measure(); buttons(); } }).observe($('frame'));
   document.addEventListener('visibilitychange', () => { if (document.hidden && cam) { letGo(); run(0); } });
   document.addEventListener('keydown', e => {
     if (!cam || e.ctrlKey || e.metaKey || e.altKey || $('player').inert || e.target.closest?.('.window, input, textarea')) return;
     if (e.key === ' ' && !e.target.closest('button')) { e.preventDefault(); return dir ? run(0) : forward(); }
+    if (e.shiftKey && e.key.startsWith('Arrow') && moonAt()) { e.preventDefault(); whirl = null; ball?.size(1024); return turnBy(...{ ArrowLeft: [-.25, 0], ArrowRight: [.25, 0], ArrowUp: [0, -.25], ArrowDown: [0, .25] }[e.key]); }
     if (e.target.id !== 'lever' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); }
   });
 }

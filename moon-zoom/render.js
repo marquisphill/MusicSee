@@ -1,8 +1,8 @@
 // Draws the picture as SVG: the objects and names on the Moon, and every view of the zoom.
-import { LAYOUT, MAX_MOON, MAX_ZOOM, planZoom, planMoon, planWrap, planBeside, hasSide, longest } from './engine/plan.mjs?v=984e11c0';
-import { placeOnMoon, wrapRing, LIMB, DISC, MOON_R, bbox } from './engine/geometry.mjs?v=984e11c0';
-import { apart, distanceText } from './engine/distance.mjs?v=984e11c0';
-import { extent, moonShare, beside, LIMITS } from './engine/object-format.mjs?v=984e11c0';
+import { LAYOUT, MAX_MOON, MAX_ZOOM, planZoom, planMoon, planWrap, planBeside, samples, hasSide, longest } from './engine/plan.mjs?v=de587f65';
+import { placeOnMoon, wrapRing, onGlobe, turnRing, turnPoints, LIMB, DISC, MOON_R, bbox } from './engine/geometry.mjs?v=de587f65';
+import { apart, distanceText } from './engine/distance.mjs?v=de587f65';
+import { extent, moonShare, beside, LIMITS } from './engine/object-format.mjs?v=de587f65';
 
 const NS = 'http://www.w3.org/2000/svg';
 const OR = '#ffd52e', WH = '#ffffff';
@@ -13,8 +13,8 @@ const barY = (W, H) => W < 640 ? H - DOCK + 14 : H - 14; // the ruler: in the co
 const TX = LAYOUT.lineX, P = LAYOUT.panel;
 
 /* ---------- wording for the built-in objects ---------- */
-const SHORT = { 'new-york-city': 'NYC', 'metlife-stadium': 'Stadium', 'apollo-flag': 'Flag' };
-const THE_ONES = ['metlife-stadium', 'apollo-flag', 'golden-gate-bridge', 'blue-whale', 'dinosaur-asteroid', 'burj-khalifa', 'eiffel-tower', 'titanic', 'saturn-v', 'boeing-747', 't-rex', 'lunar-module', 'giraffe', 'astronaut', 'cat', 'basketball', 'bank-card', 'us-quarter'];
+const SHORT = { 'new-york-city': 'NYC', 'apollo-flag': 'Flag' };
+const THE_ONES = ['apollo-flag', 'golden-gate-bridge', 'blue-whale', 'dinosaur-asteroid', 'burj-khalifa', 'eiffel-tower', 'titanic', 'saturn-v', 'boeing-747', 't-rex', 'lunar-module', 'giraffe', 'astronaut', 'cat', 'basketball', 'bank-card', 'us-quarter'];
 const LOWER = ['blue-whale', 'dinosaur-asteroid', 'giraffe', 'astronaut', 'cat', 'basketball', 'bank-card'];
 const INSIDE = { texas: [46, 15, 25] }; // size and nudge for a name written on its object
 const short = o => SHORT[o.id] ?? o.name;
@@ -121,32 +121,73 @@ export function drawShapes(shapes, { ox, oy, k, win, recolor }) {
   return g;
 }
 
+const turnWay = (r, ccw) => (r.reduce((s, [x, y], i) => { const [u, v] = r[(i + 1) % r.length]; return s + x * v - u * y; }, 0) > 0) === ccw ? r : [...r].reverse();
+/** The closed rings of a shape, in metres. The first is the outline, the rest are holes. */
+const ringsOf = s => s.type === 'polygon' ? [s.points, ...s.holes] : s.type === 'star' ? [starPts(s)]
+  : s.type === 'rect' ? [[[s.x, s.y], [s.x + s.width, s.y], [s.x + s.width, s.y + s.height], [s.x, s.y + s.height]]]
+  : [Array.from({ length: 72 }, (_, i) => [s.cx + s.rx * Math.cos(i * Math.PI / 36), s.cy + s.ry * Math.sin(i * Math.PI / 36)])];
+/** Metres to km, with extra points on long straight edges so they can follow the Moon's curve. */
+const bend = (r, closed, at) => r.flatMap((p, i) => {
+  const q = r[(i + 1) % r.length], n = closed || i < r.length - 1 ? Math.min(60, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 40000)) || 1 : 1;
+  return Array.from({ length: n }, (_, j) => [(p[0] + (q[0] - p[0]) * j / n) / 1000 + at[0], (p[1] + (q[1] - p[1]) * j / n) / 1000 + at[1]]);
+});
 /** Outline of any object's top view, projected onto the photo. `at` is an offset in km from `normal`. */
 function moonShape(o, normal, at, sw, alpha, wrapped) {
   let d = '', lines = '', visible = true;
   const proj = (r, closed) => {
-    const pts = [];
-    r.forEach((p, i) => { // long straight edges need extra points to follow the Moon's curve
-      const q = r[(i + 1) % r.length], n = closed || i < r.length - 1 ? Math.min(60, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 40000)) || 1 : 1;
-      for (let j = 0; j < n; j++) pts.push([(p[0] + (q[0] - p[0]) * j / n) / 1000 + at[0], (p[1] + (q[1] - p[1]) * j / n) / 1000 + at[1]]);
-    });
+    const pts = bend(r, closed, at);
     if (wrapped) { const w = wrapRing(pts, normal); if (w.fix) d += pathOf(w.fix); return thin(w.px, .25); }
     const out = placeOnMoon(pts, normal);
     visible &&= out.visible;
     return thin(out.px, .25);
   };
-  const turn = (r, ccw) => (r.reduce((s, [x, y], i) => { const [u, v] = r[(i + 1) % r.length]; return s + x * v - u * y; }, 0) > 0) === ccw ? r : [...r].reverse();
   for (const s of o.top) {
     if (s.type === 'line') { if (!wrapped) lines += pathOf(proj(s.points, false), false); continue; }
-    const rings = s.type === 'polygon' ? [s.points, ...s.holes] : s.type === 'star' ? [starPts(s)]
-      : s.type === 'rect' ? [[[s.x, s.y], [s.x + s.width, s.y], [s.x + s.width, s.y + s.height], [s.x, s.y + s.height]]]
-      : [Array.from({ length: 72 }, (_, i) => [s.cx + s.rx * Math.cos(i * Math.PI / 36), s.cy + s.ry * Math.sin(i * Math.PI / 36)])];
-    rings.forEach((r, i) => { const q = proj(turn(r, !i), true); if (q.length > 2) d += pathOf(q); });
+    ringsOf(s).forEach((r, i) => { const q = proj(turnWay(r, !i), true); if (q.length > 2) d += pathOf(q); });
   }
   const col = o.color, g = el('g', { 'clip-path': wrapped ? 'url(#moon-edge)' : null, stroke: col, 'stroke-width': sw, 'stroke-linejoin': 'round' });
   if (d) g.append(el('path', { d, fill: col, 'fill-opacity': alpha }));
   if (lines) g.append(el('path', { d: lines, fill: 'none' }));
   return { node: g, visible };
+}
+
+/** Everything on the round Moon, ready to be turned. Returns turn(rotation), which gives { node, seen: [{ o, box, mid }] } in photo pixels, where mid is a point well inside the part that shows. */
+export function globeShapes(m) {
+  const list = [...m.placed.map(p => ({ o: p.object, normal: p.normal })), ...(m.largeFits ? [{ o: m.large, normal: m.plan.normal }] : [])];
+  const items = list.map(({ o, normal }) => ({ o, inner: onGlobe(samples(o, 16), normal), rings: o.top.filter(s => s.type !== 'line').flatMap(s => ringsOf(s).map((r, i) => onGlobe(thin(bend(turnWay(r, !i), true, [0, 0]), r.length > 60 ? 3 : 0), normal)).filter(g => g.points.length > 2)) }));
+  const start = m.plan && onGlobe(frameRing(m.plan, 1, 1.4), m.plan.normal); // where the zoom goes
+  return rotation => {
+    const node = el('g', {}, el('clipPath', { id: 'ball-edge' }, el('path', { d: pathOf(LIMB) }))), seen = [];
+    for (const { o, rings, inner } of items) {
+      let d = '', box = null;
+      for (const g of rings) {
+        const w = turnRing(g, rotation);
+        if (w.fix) d += pathOf(w.fix);
+        if (w.seen) box = box ? { x0: Math.min(box.x0, w.seen.x0), x1: Math.max(box.x1, w.seen.x1), y0: Math.min(box.y0, w.seen.y0), y1: Math.max(box.y1, w.seen.y1) } : w.seen;
+        d += pathOf(thin(w.px, .5));
+      }
+      if (!box) continue;
+      const pts = turnPoints(inner, rotation), all = pts.reduce((a, p) => a + p[2], 0), at = [0, 1].map(i => pts.reduce((a, p) => a + p[i] * p[2], 0) / all), off = p => Math.hypot(p[0] - at[0], p[1] - at[1]);
+      seen.push({ o, box, mid: pts.length ? pts.reduce((a, p) => off(p) < off(a) ? p : a) : [(box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2] });
+      node.append(el('g', { 'clip-path': 'url(#ball-edge)' }, el('path', { d, fill: o.color, 'fill-opacity': .6, stroke: o.color, 'stroke-width': 1.2, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' })));
+    }
+    const s = start && turnRing(start, rotation);
+    if (s?.seen && !s.px.some(p => Math.hypot(p[0] - DISC.cx, p[1] - DISC.cy) > DISC.width * .52)) node.append(el('path', { d: pathOf(s.px), fill: 'none', stroke: OR, 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' }));
+    return { node, seen };
+  };
+}
+/** The names while the Moon turns, on the screen: each in the middle of the part that shows, and higher when it would touch another. `space` is where the Moon is. */
+export function globeNames(seen, [a, , , d, x, y], W) {
+  const taken = [], g = el('g'), fs = clamp(W * .019, 15, 26);
+  for (const { o, box, mid: at } of [...seen].sort((p, q) => q.box.y1 - p.box.y1)) {
+    const s = short(o), z = fitSize(s, W * .4, fs, 9), w = textWidth(s, z), mid = [at[0] * a + x, at[1] * d + y], big = Math.max(box.x1 - box.x0, box.y1 - box.y0) * a, cx = clamp(mid[0], w / 2 + 12, W - w / 2 - 12);
+    let ty = big > 40 ? mid[1] + z * .3 : mid[1] - big / 2 - 14;
+    for (const t of taken) if (cx + w / 2 + 6 > t.x0 && cx - w / 2 - 6 < t.x1 && Math.abs(ty - t.y) < z * 1.2) ty = t.y - z * 1.2;
+    taken.push({ x0: cx - w / 2, x1: cx + w / 2, y: ty });
+    if (big <= 40 || mid[1] - ty > z) g.append(line([mid, [cx, ty + 4]], 1.2, WH, .9));
+    const t = text(s, cx, ty, r2(z), readable(o.color), 'middle'); t.dataset.id = o.id; g.append(t);
+  }
+  return g;
 }
 
 /* ---------- the plan for a picture ---------- */
@@ -512,9 +553,13 @@ function photoCamera(m, W, H, top, low) {
 }
 /** View 1's frame, drawn on the photo at the start so people can see where the zoom is headed. */
 export function frameOnMoon(m, W, H) {
-  const { plan } = m, w = plan.views[0].widthM / 1000, h = Math.min(w * H / W, 1200), x = plan.targetX - P.lineFrac * w, t = plan.anchorY + h / 2, y = t - h, r = [];
+  const { plan } = m;
+  return el('path', { d: pathOf(placeOnMoon(frameRing(plan, W, H), plan.normal).px), fill: 'none', stroke: OR, 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' });
+}
+function frameRing(plan, W, H) {
+  const w = plan.views[0].widthM / 1000, h = Math.min(w * H / W, 1200), x = plan.targetX - P.lineFrac * w, t = plan.anchorY + h / 2, y = t - h, r = [];
   for (const [a, b] of [[[x, t], [x + w, t]], [[x + w, t], [x + w, y]], [[x + w, y], [x, y]], [[x, y], [x, t]]]) for (let i = 0; i < 8; i++) r.push([mix(a[0], b[0], i / 8), mix(a[1], b[1], i / 8)]);
-  return el('path', { d: pathOf(placeOnMoon(r, plan.normal).px), fill: 'none', stroke: OR, 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' });
+  return r;
 }
 /** One flat scene with its names, in screen pixels. Names keep one size and glide with their objects. `top` is the room the caption and buttons need. */
 export function drawFrame(m, { v, kind, op }, W, H, top, ruler = true) {

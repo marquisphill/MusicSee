@@ -38,17 +38,16 @@ export function makeDebt(base, amount) {
     top: [{ type: 'polygon', points: outline, holes: [], fill: '#c3d0b6' }], zoom_anchor_y_m: 0, flat: { ...flat, count, covers, bill: { width, depth: base.size_m.depth, face: base.top } },
     sources: base.sources.filter(s => amount === DEBT_START || !s.title.startsWith('Experian')),
     description: {
-      summary: amount === DEBT_START ? 'The average total debt of US consumers in 2025, as one stack of $1 bills. From above, the same bills lie side by side.' : 'The amount you typed in, as one stack of $1 bills. From above, the same bills lie side by side.',
+      summary: amount === DEBT_START ? "What the average US consumer owes, in $1 bills. The stack is taller than two giraffes." : 'What you owe, in $1 bills. What would you have to put beside it to beat the stack?',
       math: [
-        { title: 'Amount', text: amount === DEBT_START ? `${dollars(amount)} is the average total debt in Experian's 2025 review.` : `${dollars(amount)}, the amount you typed in.` },
-        { title: 'Bills', text: `${dollars(amount)} ÷ $1 = ${count.toLocaleString('en-US')} ${count === 1 ? 'bill' : 'bills'}.` },
-        { title: 'One bill', text: '6.14 × 2.61 × 0.0043 inches. The thickness is 0.0043 × 25.4 = 0.10922 mm.' },
-        { title: 'Height', text: `${count.toLocaleString('en-US')} × 0.10922 mm = ${tall(height)}.` },
-        { title: 'Laid flat', text: `${n(cols)} across × ${n(rows)} down${last < cols ? `, with ${n(last)} in the last row` : ''}: ${size}. One bill covers 0.155956 × 0.066294 m, so all of them cover ${covers}.` },
+        { title: 'Bills', text: amount === DEBT_START ? `Experian's 2025 review: ${dollars(amount)}, so ${n(count)} bills.` : `You typed ${dollars(amount)}, so ${n(count)} ${count === 1 ? 'bill' : 'bills'}.` },
+        { title: 'One bill', text: '6.14 × 2.61 × 0.0043 inches, so 0.10922 mm thick.' },
+        { title: 'Laid flat', text: `${n(cols)} across × ${n(rows)} down${last < cols ? ` (${n(last)} in the last row)` : ''}: ${size}, or ${covers}.` },
+        { title: 'Size', text: `${n(count)} × 0.10922 mm = a stack ${tall(height)} tall.` },
       ],
       guesses: [
-        { title: 'Air', text: 'None is counted. Used bills are wrinkled, so a real stack would be a little taller.' },
-        { title: 'Drawing', text: 'The face of the bill is simplified.' },
+        { title: 'Drawing', text: 'The face of the bill is simplified. From above, the same bills lie side by side.' },
+        { title: 'Air', text: 'None is counted. A real stack of used bills would be a little taller.' },
       ],
     } };
 }

@@ -37,7 +37,7 @@ All of them count towards the limit of 5. Longitudes can go past 180 for places 
 
 ## The description
 
-Every object explains its own size: what it is (`summary`), the steps from the real numbers to `size_m` (`math`), and what is estimated or a choice (`guesses`). The app shows it in the lists and before an object is added. `readObject(file, { describe: true })` refuses a file without all three. The build and the Add object window use it. Objects already saved in a browser still open without one.
+A card shows only the name and the `summary`: what it is, then a true hook that makes people want to compare it, in two short sentences (120 characters). Details shows the rest: 2 to 4 one-line steps from the real numbers to `size_m` (`math`), then how it was made (`guesses`): how it was drawn, and what is estimated. `readObject(file, { describe: true })` refuses a file without all three. The build and the Add object window use it. Objects already saved in a browser still open without one.
 
 Your Debt's description is written by `engine/debt.mjs`, because the amount can change. `objects/your-debt.json` holds the same words for the starting amount.
 
