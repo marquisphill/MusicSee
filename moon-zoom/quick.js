@@ -1,11 +1,11 @@
 // Quick add: a small reel of objects over the zoom, and a second reel of categories that slides out of it.
-import { makeDeck } from './deck.js?v=8bc9f285';
-import { still, wobble, centre } from './gloop.js?v=8bc9f285';
+import { makeDeck } from './deck.js?v=24eceba6';
+import { still, wobble, centre } from './gloop.js?v=24eceba6';
 
 const make = (tag, className, ...kids) => { const e = document.createElement(tag); e.className = className; e.append(...kids); return e; };
 /**
  * box: the element that holds both reels. groups(): [{ id, name }], and the first one shows first. items(id): the objects in a group. picture(object): its small picture.
- * has(object): is it on the Moon? find(text): the objects with that name. all(id, point): the last card of a group was tapped, to see it in the Library. toggle(object): put it there or take it off. Returns false when it can't. changed(): the reel opened or closed.
+ * has(object): is it on the Moon? find(text): the categories, as { group, name, sample }, and the objects with that name. all(id, point): the last card of a group was tapped, to see it in the Library. toggle(object): put it there or take it off. Returns false when it can't. changed(): the reel opened or closed.
  */
 const ALL = { name: 'See all' }; // the last card of every group
 export function makeQuick(box, { groups, items, picture, has, find, toggle, all, changed }) {
@@ -15,6 +15,11 @@ export function makeQuick(box, { groups, items, picture, has, find, toggle, all,
     if (o === ALL) {
       const b = make('button', 'item all', make('span', '', '\u2192'), make('b', '', ALL.name)), g = group;
       b.setAttribute('aria-label', 'See all in the Library'); b.onclick = () => all(g.id, centre(b));
+      return card.replaceChildren(b);
+    }
+    if (o.group) { // a category that a search found: a tap shows what is in it
+      const b = make('button', 'item kind-card', make('span', '', ...o.sample.map(x => picture(x).cloneNode(true))), make('b', '', o.name), make('small', '', 'Category'));
+      b.setAttribute('aria-label', `Open the category ${o.name}`); b.onclick = () => { group = groups().find(g => g.id === o.group) ?? group; search(false); };
       return card.replaceChildren(b);
     }
     const on = has(o), b = make('button', 'item', picture(o).cloneNode(true), make('b', '', o.name), make('i', '', on ? '\u2713' : '+'));
