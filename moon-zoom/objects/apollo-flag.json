@@ -2,7 +2,7 @@
  "format": "moon-zoom-object",
  "version": 1,
  "id": "apollo-flag",
- "name": "Flag",
+ "name": "Moon flag",
  "subtitle": "Apollo 11 flag",
  "category": "space",
  "color": "#ffffff",
@@ -571,22 +571,31 @@
   }
  ],
  "description": {
-  "summary": "The flag from the first Moon landing.",
+  "summary": "The flag from the first Moon landing. An ostrich stands about as tall as its pole.",
   "math": [
    {
     "title": "Flag",
-    "text": "3 × 5 ft. 5 ft × 0.3048 = 1.52 m wide."
+    "text": "5 ft × 0.3048 = 1.524 m wide and 3 ft × 0.3048 = 0.914 m tall."
    },
    {
     "title": "Pole",
-    "text": "8 ft. 8 × 0.3048 = 2.44 m tall."
+    "text": "8 ft × 0.3048 = 2.438 m tall."
+   },
+   {
+    "title": "Size",
+    "text": "1.524 m of flag + 0.022 m of pole = 1.546 m wide, and 2.438 m tall."
    }
   ],
   "guesses": [
    {
+    "title": "Drawing",
+    "text": "The flag is drawn flat. The real one had ripples."
+   },
+   {
     "title": "Pole",
-    "text": "All 8 ft is shown. The real pole was pushed partly into the ground, so it stood lower."
+    "text": "The whole pole is shown. The real one was pushed partly into the ground, so it stood lower."
    }
   ]
- }
+ },
+ "zoomable": true
 }
