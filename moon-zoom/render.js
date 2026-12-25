@@ -1,8 +1,8 @@
 // Draws the picture as SVG: the objects and names on the Moon, and every view of the zoom.
-import { LAYOUT, MAX_MOON, MAX_ZOOM, NOTHING, planZoom, planMoon, planWrap, planBeside, samples, hasSide, longest } from './engine/plan.mjs?v=e94ba9cb';
-import { placeOnMoon, wrapRing, onGlobe, turnRing, turnPoints, LIMB, DISC, MOON_R, bbox } from './engine/geometry.mjs?v=e94ba9cb';
-import { apart, distanceText } from './engine/distance.mjs?v=e94ba9cb';
-import { extent, moonShare, beside, LIMITS } from './engine/object-format.mjs?v=e94ba9cb';
+import { LAYOUT, MAX_MOON, MAX_ZOOM, NOTHING, planZoom, planMoon, planWrap, planBeside, samples, hasSide, longest } from './engine/plan.mjs?v=d05a275a';
+import { placeOnMoon, wrapRing, onGlobe, turnRing, turnPoints, LIMB, DISC, MOON_R, bbox } from './engine/geometry.mjs?v=d05a275a';
+import { apart, distanceText } from './engine/distance.mjs?v=d05a275a';
+import { extent, moonShare, beside, LIMITS } from './engine/object-format.mjs?v=d05a275a';
 
 const NS = 'http://www.w3.org/2000/svg';
 const OR = '#ffd52e', WH = '#ffffff';
@@ -462,10 +462,11 @@ const SPACE_STEP = .45; // how much closer each view gets on the way in to the M
 export function makeCamera(m, W, H, top = 0, low = DOCK) {
   const inner = photoCamera(m, W, H, top, low), { s0, p0 } = inner;
   const whole = { s: s0, x: p0[0], y: p0[1] };
-  if (!m.round) return { ...inner, pre: 0, nameViews: [whole] };
   const { x0, x1, height, row } = m.giants, D = 2 * MOON_R * 1000, small = W < 640, fs = clamp(W * .019, 15, 26);
   const l = small ? 14 : 24, r = W - l, t = top + fs + 14, b = Math.max(t + 60, small ? H - low - (row.length ? 38 + 18 * Math.max(1, row.filter(r => apart('moon', r.o.id)).length) : 0) : H - low + 24); // clear of the caption, the note about distances and the buttons
   const near = Math.min(s0, (r - l) / DISC.width, (b - t) / DISC.height); // the whole round Moon fills the space
+  const fit = [near, 0, 0, near, (l + r) / 2 - DISC.cx * near, (t + b) / 2 - DISC.cy * near]; // the photo, moved so that the whole Moon would show. For turning it.
+  if (!m.round) return { ...inner, pre: 0, nameViews: [whole], fit };
   const k0 = Math.min((r - l) / (x1 - x0), (b - t) / height), sA = Math.min(k0 * D / DISC.width, s0 * .97);
   const pre = clamp(Math.round(Math.log(s0 / sA) / SPACE_STEP), 2, 60);
   const from = [(l + r) / 2 - (x0 + x1) / 2 * k0, (t + b) / 2], to = [p0[0] + DISC.cx * s0, p0[1] + DISC.cy * s0];
@@ -475,7 +476,7 @@ export function makeCamera(m, W, H, top = 0, low = DOCK) {
   };
   const sets = Math.ceil(Math.log(s0 / near) / Math.log(1.25)); // the Moon grows on the way in, so the names are laid out again each time it is a quarter bigger
   const nameViews = Array.from({ length: sets }, (_, i) => space(pre * Math.log(near * (s0 / near) ** (i / sets) / sA) / Math.log(s0 / sA))).map(v => ({ s: v.s, x: v.x - DISC.cx * v.s, y: v.y - DISC.cy * v.s }));
-  return { ...inner, pre, nameViews: [...nameViews, whole], start: inner.start + pre, end: inner.end + pre, space, at(pos) {
+  return { ...inner, pre, fit, nameViews: [...nameViews, whole], start: inner.start + pre, end: inner.end + pre, space, at(pos) {
     if (pos >= pre) return { ...inner.at(pos - pre), sky: 1 };
     const v = space(pos), names = row.length ? clamp((v.s / near - .9) / .1) : 1;
     v.named = names;
