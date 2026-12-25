@@ -1,10 +1,10 @@
 // The page: which objects show in each scene, the two lists, and adding your own objects.
-import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=6b63c217';
-import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=6b63c217';
-import { bbox } from './engine/geometry.mjs?v=6b63c217';
-import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=6b63c217';
-import { buildModel, drawShapes, dim, el as svgEl } from './render.js?v=6b63c217';
-import { setUpPlayer, show as showPicture, pause } from './player.js?v=6b63c217';
+import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=62b0b6d7';
+import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=62b0b6d7';
+import { bbox } from './engine/geometry.mjs?v=62b0b6d7';
+import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=62b0b6d7';
+import { buildModel, drawShapes, dim, el as svgEl } from './render.js?v=62b0b6d7';
+import { setUpPlayer, show as showPicture, pause } from './player.js?v=62b0b6d7';
 
 const KEY = 'moon-zoom', OLD_KEY = 'moon-scale-2', V = new URL(import.meta.url).search; // V: this build's version, so data files are never out of date. OLD_KEY: where scenes were saved before the app was called Moon Zoom
 const $ = id => document.getElementById(id);
@@ -17,7 +17,7 @@ const state = { scene: 'default', changed: new Map(), mine: new Set(), hidden: n
 let debt = DEBT_START, debtBase = null, debtDraft = null; // dollars; the object as it came; what is typed while editing, or null
 let startSet = new Set(), startMine = [], model, tab = 'full';
 let categories = [], open = null; // the Library's categories, and the id of the open one. 'showing' is everything on screen.
-const mathOpen = new Set(); // objects whose math is unfolded
+const mathOpen = new Set(); // objects whose Details are open
 
 /** Build an HTML element. Strings become text, never markup. */
 function h(tag, props = {}, ...kids) {
@@ -146,21 +146,21 @@ function breakdown(o) {
     h('h5', {}, 'Sources'), links.length ? h('ul', { className: 'list' }, links) : h('p', {}, 'None listed.'),
   ].filter(Boolean);
 }
-/** The words under an object's name in the lists. The math unfolds. */
-function about(o) {
-  const d = h('details', { className: 'math', open: mathOpen.has(o.id) }), s = h('summary', { id: 'math-' + o.id, 'aria-label': `The math behind ${o.name}` }, 'See the math');
-  const fill = () => { if (d.open && d.children.length === 1) d.append(...breakdown(o)); };
-  d.append(s); fill();
-  d.ontoggle = () => { fill(); d.open ? mathOpen.add(o.id) : mathOpen.delete(o.id); };
-  return h('div', { className: 'about' }, h('p', {}, o.description?.summary || 'This object was made before descriptions were added.'), d);
+/** The Details button at the bottom of a card, and what it opens: the math, the guesses and the sources. */
+function details(o) {
+  const box = h('div', { className: 'math', id: 'math-' + o.id }), b = h('button', { className: 'more', id: 'details-' + o.id, 'aria-controls': box.id, 'aria-label': `Details: ${o.name}` }, 'Details');
+  const set = open => { b.setAttribute('aria-expanded', open); box.hidden = !open; if (open && !box.children.length) box.append(...breakdown(o)); };
+  set(mathOpen.has(o.id));
+  b.onclick = () => { const open = box.hidden; open ? mathOpen.add(o.id) : mathOpen.delete(o.id); set(open); };
+  return [b, box];
 }
 let armed = null; // the object whose Delete button was tapped once
 function row(o) {
   const id = o.id, member = inScene(id), on = showing(id), acts = [];
-  const button = (key, text, label, act) => { const b = h('button', { className: 'wbtn', id: `${key}-${id}`, 'aria-label': `${label}: ${o.name}` }, text); b.onclick = act; acts.push(b); };
+  const button = (key, text, label, act, main) => { const b = h('button', { className: main ? 'wbtn default' : 'wbtn', id: `${key}-${id}`, 'aria-label': `${label}: ${o.name}` }, text); b.onclick = act; acts.push(b); };
   if (member) button('show', on ? 'Hide' : 'Show', on ? 'Hide' : 'Show', () => toggle(id));
   if (state.mine.has(id)) button('mine', isMine() ? 'Take out' : 'Take out of My scene', 'Take out of My scene', () => { state.mine.delete(id); state.hidden.delete(id); isMine() ? refresh(false) : (renderList(), save()); say(`${o.name} is out of My scene.`); });
-  else button('mine', 'Add to My scene', 'Add to My scene', () => { const note = addToMine(id); isMine() ? refresh(false) : (renderList(), save()); say(isMine() && !note && misfit(o) ? misfitText(o) : `${o.name} is in My scene.${note}`); });
+  else button('mine', 'Add to My scene', 'Add to My scene', () => { const note = addToMine(id); isMine() ? refresh(false) : (renderList(), save()); say(isMine() && !note && misfit(o) ? misfitText(o) : `${o.name} is in My scene.${note}`); }, true);
   if (id === DEBT_ID && debtDraft === null) button('edit', 'Edit amount', 'Edit amount', () => { debtDraft = debt.toLocaleString('en-US'); renderList(); $('debt-amount').focus(); $('debt-amount').select(); });
   if (own.has(id)) button('delete', armed === id ? 'Tap again to delete' : 'Delete', armed === id ? 'Tap again to delete' : 'Delete', () => {
     if (armed !== id) { armed = id; return renderList(); }
@@ -168,7 +168,7 @@ function row(o) {
     was ? refresh(false) : (renderList(), save()); say(`${o.name} was deleted.`);
   });
   const note = !member ? '' : !on ? 'Hidden' : misfit(o) ? "Doesn't fit" : 'Showing';
-  return h('li', { className: on ? '' : 'off' }, photo(o), h('div', { className: 'name' }, h('b', {}, o.name), h('span', { className: 'hint' }, `${id === DEBT_ID ? o.subtitle + ' \u00b7 ' : ''}${sizeText(o)} \u00b7 ${beside(o) ? moonsAcross(o) : moonShare(o) + ' of the Moon'}`, note && h('span', { className: 'state' }, ` \u00b7 ${note}`))), about(o), h('div', { className: 'acts' }, acts), id === DEBT_ID && debtDraft !== null ? debtForm() : '');
+  return h('li', { className: on ? '' : 'off' }, photo(o), h('div', { className: 'name' }, h('b', {}, o.name), h('span', { className: 'hint' }, `${id === DEBT_ID ? o.subtitle + ' \u00b7 ' : ''}${sizeText(o)} \u00b7 ${beside(o) ? moonsAcross(o) : moonShare(o) + ' of the Moon'}`, note && h('span', { className: 'state' }, ` \u00b7 ${note}`))), h('p', {}, o.description?.summary || 'This object was made before descriptions were added.'), h('div', { className: 'acts' }, acts), id === DEBT_ID && debtDraft !== null ? debtForm() : '', details(o));
 }
 function renderList() {
   const focus = document.activeElement?.id, scroller = $('objects').querySelector('.win-inner'), top = scroller.scrollTop;

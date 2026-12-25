@@ -94,18 +94,22 @@ h1,h2,h3,h4,p,ul{margin:0}
 #counts{margin-top:10px;font-size:13px;color:var(--ink-soft)}
 #reset{margin-top:10px}
 #find{width:100%;min-height:44px;margin-top:10px;padding:4px 10px;font:inherit;font-size:16px;color:var(--ink);background:var(--desk);border:1px solid #22402e;border-radius:4px}
-.rows{list-style:none;padding:0;margin-top:6px}
-.rows>li{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:14px 0 18px;border-top:1px solid var(--pane-line);content-visibility:auto;contain-intrinsic-size:auto 400px}
-.rows .photo{display:block;width:100%;height:auto;background:#333336;border-radius:6px}
+.rows{list-style:none;padding:0;margin-top:12px;display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+.rows>li{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:12px;border:1px solid #2f5a41;border-radius:16px;background:#15241b;box-shadow:0 6px 16px rgba(0,0,0,.45);content-visibility:auto;contain-intrinsic-size:auto 440px}
+.rows .photo{display:block;width:100%;height:auto;background:#333336;border-radius:10px}
 .rows .name{text-align:center}
 .rows .name b{display:block;font-size:18px;line-height:1.3;overflow-wrap:anywhere}
 .rows .state{font-weight:600;color:var(--ink)}
 .rows .acts{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+.rows .wbtn:not(.default){background:var(--pane)}
 .rows .acts .wbtn{min-width:72px;padding:6px 10px;white-space:nowrap}
 .rows>li.off .photo{opacity:.7}
-.rows .about{font-size:13px}
-.rows .about>p,.rows .math>summary{text-align:center}
-.math summary{padding:8px 0}
+.rows>li>p{font-size:14px;text-align:center}
+.more{min-height:44px;margin-top:2px;border:1px solid var(--select-edge);border-radius:22px;color:var(--accent);font-weight:600} /* a pill, so it never looks like the buttons that change a scene */
+.more::after{content:"";display:inline-block;width:7px;height:7px;margin:0 0 3px 10px;border:solid;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.more[aria-expanded=true]::after{margin-bottom:-1px;transform:rotate(225deg)}
+.more:hover,.more:focus-visible{background:var(--select)}
+.math{font-size:13px}
 .math h5,#result h5{margin:10px 0 0;font-size:13px}
 .math .list li,#result .list li{margin-bottom:5px}
 .math a,#result a{overflow-wrap:anywhere}
