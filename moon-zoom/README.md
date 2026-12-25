@@ -10,12 +10,12 @@ See how big real things are next to the Moon, all at one true scale, from giant 
 |---|---|
 | `index.html`, `style.css`, `app.js` | The page, what is on the Moon, the Library, adding objects, saved scenes, and which buttons show (`dock`) |
 | `deck.js` | A category's cards: swipe through them like a Rolodex |
-| `quick.js` | Quick add: the small reels of objects and categories over the zoom. A flick of the zoom dot opens it. |
+| `quick.js` | Quick add: the small reels of objects and categories over the zoom. A flick of the zoom dot opens it, also on an empty Moon, where the zoom first stops at a view 1 km wide. |
 | `spin.js` | Turning the round Moon: NASA's map of it on a ball (WebGL), and the turns |
 | `game.js` | The trash game: throwing floating things into a bag on the Moon |
 | `engine/score.mjs` | The compare score, and how varied the sizes on the Moon are |
 | `engine/distance.mjs` | How far apart the Moon, planets and stars really are. A new one in the Library needs a line here. |
-| `idle.js` | Shows the name of the Compare button when nothing has been touched for a while |
+| `idle.js` | Shows the name of the Scenes button: always until a scene has been opened, then only when nothing has been touched for a while |
 | `gloop.js` | The gloopy button motion |
 | `intro.js` | The opening: photo, dot, the word MoonZoom and the two buttons. `T` holds the timing. |
 | `player.js` | The zoom: its buttons and the yellow zoom dot |
@@ -23,7 +23,7 @@ See how big real things are next to the Moon, all at one true scale, from giant 
 | `engine/` | Scale math, the zoom plan and file checks |
 | `objects/` | The Library. One file per object, each with its math. |
 | `categories.json` | The Library's categories, in the order they show. `concept` marks the ones under Concept objects; the rest are Single objects. `first` is the object a category opens with; the others follow by size. |
-| `scenes.json` | The ready-made scenes on the Compare page. `kind` is `human` or `natural`. Each needs at least 8 objects. Its picture is drawn from the zoom itself (`zoomStrip` in `render.js`), so it always matches. |
+| `scenes.json` | The ready-made scenes, shown under Scenes. `kind` is `human` or `natural`. Each needs at least 8 objects. Its picture is drawn from the zoom itself (`zoomStrip` in `render.js`), so it always matches. |
 | `library.json` | All of `objects/` in one file. Made by `build.mjs`, so don't edit it. |
 | `prompt/object-prompt.txt` | What visitors give their own AI |
 | `docs/OBJECT-FORMAT.md` | The object file, and what the browser saves |

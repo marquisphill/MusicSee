@@ -1,8 +1,8 @@
 // Draws the picture as SVG: the objects and names on the Moon, and every view of the zoom.
-import { LAYOUT, MAX_MOON, MAX_ZOOM, planZoom, planMoon, planWrap, planBeside, samples, hasSide, longest } from './engine/plan.mjs?v=e13e292b';
-import { placeOnMoon, wrapRing, onGlobe, turnRing, turnPoints, LIMB, DISC, MOON_R, bbox } from './engine/geometry.mjs?v=e13e292b';
-import { apart, distanceText } from './engine/distance.mjs?v=e13e292b';
-import { extent, moonShare, beside, LIMITS } from './engine/object-format.mjs?v=e13e292b';
+import { LAYOUT, MAX_MOON, MAX_ZOOM, NOTHING, planZoom, planMoon, planWrap, planBeside, samples, hasSide, longest } from './engine/plan.mjs?v=282ac042';
+import { placeOnMoon, wrapRing, onGlobe, turnRing, turnPoints, LIMB, DISC, MOON_R, bbox } from './engine/geometry.mjs?v=282ac042';
+import { apart, distanceText } from './engine/distance.mjs?v=282ac042';
+import { extent, moonShare, beside, LIMITS } from './engine/object-format.mjs?v=282ac042';
 
 const NS = 'http://www.w3.org/2000/svg';
 const OR = '#ffd52e', WH = '#ffffff';
@@ -13,12 +13,17 @@ const barY = (W, H) => W < 640 ? H - DOCK + 14 : H - 14; // the ruler: in the co
 const TX = LAYOUT.lineX, P = LAYOUT.panel;
 
 /* ---------- wording for the built-in objects ---------- */
-const SHORT = { 'new-york-city': 'NYC', 'apollo-flag': 'Flag' };
-const THE_ONES = ['apollo-flag', 'golden-gate-bridge', 'blue-whale', 'dinosaur-asteroid', 'burj-khalifa', 'eiffel-tower', 'titanic', 'saturn-v', 'boeing-747', 't-rex', 'lunar-module', 'giraffe', 'astronaut', 'cat', 'basketball', 'bank-card', 'us-quarter'];
-const LOWER = ['blue-whale', 'dinosaur-asteroid', 'giraffe', 'astronaut', 'cat', 'basketball', 'bank-card'];
+const SHORT = { 'new-york-city': 'NYC' };
+const THE = ['animals', 'household', 'silly', 'vehicles', 'landmarks', 'monsters', 'nature', 'space']; // categories whose names need "the" in a sentence, except these:
+const BARE = ['bigfoot', 'big-ben', 'stonehenge', 'christ-the-redeemer', 'metlife-stadium', 'mount-everest', 'uluru', 'angel-falls', 'betelgeuse', 'ceres', 'earth', 'halleys-comet', 'jupiter', 'saturn', 'phobos', 'perseverance-rover'];
+const PROPER = /^(African|T\.|Labrador|Goliath|US|TV|AA|Apollo|Hubble|Moon|Saturn|Boeing|Titanic|Kraken|Loch|Trojan|World|Colossus)/;
 const INSIDE = { texas: [46, 15, 25] }; // size and nudge for a name written on its object
 const short = o => SHORT[o.id] ?? o.name;
-const inWords = o => THE_ONES.includes(o.id) ? 'the ' + (LOWER.includes(o.id) ? o.name.toLowerCase() : o.name) : o.name; // for the middle of a sentence
+/** A name for the middle of a sentence, such as "the blue whale", "the Eiffel Tower" or "Texas". */
+export const inWords = o => {
+  const the = THE.includes(o.category) && !BARE.includes(o.id) && !o.id.startsWith('my-') && !/^the /i.test(o.name), low = the && o.category !== 'landmarks' && !PROPER.test(o.name);
+  return the ? 'the ' + (low ? o.name[0].toLowerCase() + o.name.slice(1) : o.name) : o.name.replace(/^The /, 'the ');
+};
 
 /* ---------- small helpers ---------- */
 export function el(tag, attrs = {}, ...kids) {
@@ -56,9 +61,10 @@ function readable(hex) {
 const two = v => +v.toPrecision(2);
 const commas = v => v.toLocaleString('en-US', { maximumFractionDigits: 20 });
 const millions = m => m >= 1e12 ? commas(+(m / 1e12).toPrecision(3)) + ' billion km' : commas(+(m / 1e9).toPrecision(3)) + ' million km';
-export const width = m => m >= 1e9 ? millions(m) : m >= 1e4 ? commas(Math.round(m / 1e3)) + ' km' : m >= 1e3 ? r1(m / 1e3) + ' km' : m >= 10 ? Math.round(m) + ' m' : m >= 1 ? r1(m) + ' m' : m >= .1 ? Math.round(m * 100) + ' cm' : r1(m * 100) + ' cm';
+export const width = m => m >= 1e9 ? millions(m) : m >= 1e4 ? commas(Math.round(m / 1e3)) + ' km' : m >= 999.5 ? r1(m / 1e3) + ' km' : m >= 10 ? Math.round(m) + ' m' : m >= 1 ? r1(m) + ' m' : m >= .1 ? Math.round(m * 100) + ' cm' : r1(m * 100) + ' cm';
 /** A length to three digits, for real sizes: 1.75 m, 828 m, 2.74 km. */
 export const dim = m => { if (m >= 1e9) return millions(m); const [v, u] = m >= 1e3 ? [m / 1e3, 'km'] : m >= 1 ? [m, 'm'] : m >= .01 ? [m * 100, 'cm'] : [m * 1000, 'mm']; return `${commas(v >= 100 ? Math.round(v) : +v.toPrecision(3))} ${u}`; };
+export const capital = t => t[0].toUpperCase() + t.slice(1);
 const r1 = v => Math.round(v * 10) / 10;
 
 /* ---------- shapes ---------- */
@@ -191,10 +197,10 @@ export function globeNames(seen, [a, , , d, x, y], W) {
 }
 
 /* ---------- the plan for a picture ---------- */
-/** moon: up to five big objects. Those bigger than the Moon stand beside it, the rest lie on it. zoom: up to 30 that also show in the zoom. Any order, and either can be empty. */
+/** moon: up to five big objects. Those bigger than the Moon stand beside it, the rest lie on it. zoom: up to 30 that also show in the zoom. Any order, and either can be empty: people can zoom into an empty Moon too. */
 export function buildModel({ moon, zoom }) {
   if (moon.length > MAX_MOON || zoom.length > MAX_ZOOM) throw new Error('Too many objects at once.');
-  const plan = zoom.length ? planZoom(zoom) : null, all = plan?.list ?? [], large = all[0] ?? null, small = all.at(-1) ?? null;
+  const plan = zoom.length ? planZoom(zoom) : planZoom([NOTHING], 1500), all = zoom.length ? plan.list : [], large = all[0] ?? null, small = all.at(-1) ?? null;
   let largeFits = false, largeBox = null;
   if (large) {
     const on = placeOnMoon(extent(large.top).map(([x, y]) => [x / 1000, y / 1000]), plan.normal);
@@ -202,7 +208,7 @@ export function buildModel({ moon, zoom }) {
   }
   const giants = moon.filter(beside), flat = moon.filter(o => !beside(o));
   // The usual spots on the photo first. When something is too big for them, use the whole round Moon.
-  let fit = flat.some(o => longest(o) > LIMITS.moonMetres) || flat.reduce((a, o) => a + o.size_m.width, 0) > 1.5 * LIMITS.moonMetres ? null : planMoon(flat, large, plan?.center);
+  let fit = flat.some(o => longest(o) > LIMITS.moonMetres) || flat.reduce((a, o) => a + o.size_m.width, 0) > 1.5 * LIMITS.moonMetres ? null : planMoon(flat, large, large ? plan.center : undefined);
   if (!fit || fit.overflow.length) { const w = planWrap(flat, largeFits ? largeBox : null); if (!fit || w.overflow.length < fit.overflow.length) fit = w; }
   const { placed, overflow } = fit;
   return { all, large, small, plan, placed, giants: planBeside(giants), round: giants.length > 0 || placed.some(p => p.wrapped), largeFits, largeBox, overflow: [...overflow, ...(large && !largeFits ? [large] : [])] };
@@ -410,8 +416,9 @@ export function caption(m, i, cam) {
   const n = m.all.length + m.placed.length + m.giants.row.length;
   if (i < 0) return { width: '', see: !n ? 'What would you put on the Moon?' : `${n === 1 ? 'One object' : n + ' objects'}, true to scale` };
   const v = cam.view(i), row = inRow(m, v, [0, 0, cam.W, cam.H]), across = width(cam.W / v.pxPerM) + ' wide', top = v.kind === 'top';
+  if (!m.all.length) return { width: across, see: 'What would you put here?' };
   const most = list => list.reduce((a, r) => !a || Math.max(r.w, r.h) > Math.max(a.w, a.h) ? r : a, null);
-  if (i === cam.last) return { width: across, see: inWords(m.small).replace(/^t/, 'T') };
+  if (i === cam.last) return { width: across, see: capital(inWords(m.small)) };
   const whole = most(row.filter(r => r.whole)), part = most(row.filter(r => !r.whole && r.shows > .25)), all = whole && (Math.max(whole.w, whole.h) >= .3 || !part) ? whole : null, hero = all ?? part;
   if (top && hero?.o.flat && Math.max(hero.w, hero.h) >= .08) return { width: across, see: `${hero.o.flat.count > 1 ? `${all ? 'All' : 'Some of'} ${hero.o.flat.count.toLocaleString('en-US')} bills laid flat` : 'One bill'}: ${hero.o.flat.covers.replace(' ', '\u00a0')}${all ? '' : ' in all'}` };
   const see = !top && plan.views[i - 1]?.kind === 'top' ? 'Now seen from the ground' : !hero || Math.max(hero.w, hero.h) < .08 ? top ? 'Looking straight down' : 'Looking from the ground' : all ? `All of ${inWords(all.o)}` : `Right beside ${inWords(part.o)}`;
@@ -455,7 +462,7 @@ const SPACE_STEP = .45; // how much closer each view gets on the way in to the M
 export function makeCamera(m, W, H, top = 0, low = DOCK) {
   const inner = photoCamera(m, W, H, top, low), { s0, p0 } = inner;
   const whole = { s: s0, x: p0[0], y: p0[1] };
-  if (!m.round) return { ...inner, pre: 0, deep: !!m.plan, nameViews: [whole] };
+  if (!m.round) return { ...inner, pre: 0, nameViews: [whole] };
   const { x0, x1, height, row } = m.giants, D = 2 * MOON_R * 1000, small = W < 640, fs = clamp(W * .019, 15, 26);
   const l = small ? 14 : 24, r = W - l, t = top + fs + 14, b = Math.max(t + 60, small ? H - low - (row.length ? 38 + 18 * Math.max(1, row.filter(r => apart('moon', r.o.id)).length) : 0) : H - low + 24); // clear of the caption, the note about distances and the buttons
   const near = Math.min(s0, (r - l) / DISC.width, (b - t) / DISC.height); // the whole round Moon fills the space
@@ -468,7 +475,7 @@ export function makeCamera(m, W, H, top = 0, low = DOCK) {
   };
   const sets = Math.ceil(Math.log(s0 / near) / Math.log(1.25)); // the Moon grows on the way in, so the names are laid out again each time it is a quarter bigger
   const nameViews = Array.from({ length: sets }, (_, i) => space(pre * Math.log(near * (s0 / near) ** (i / sets) / sA) / Math.log(s0 / sA))).map(v => ({ s: v.s, x: v.x - DISC.cx * v.s, y: v.y - DISC.cy * v.s }));
-  return { ...inner, pre, deep: !!m.plan, nameViews: [...nameViews, whole], start: inner.start + pre, end: inner.end + pre, space, at(pos) {
+  return { ...inner, pre, nameViews: [...nameViews, whole], start: inner.start + pre, end: inner.end + pre, space, at(pos) {
     if (pos >= pre) return { ...inner.at(pos - pre), sky: 1 };
     const v = space(pos), names = row.length ? clamp((v.s / near - .9) / .1) : 1;
     v.named = names;
@@ -523,10 +530,9 @@ function spaceCaption(m, cam, pos) {
 function photoCamera(m, W, H, top, low) {
   const { plan } = m;
   const s0 = Math.min(W / 1920, H / 1280), p0 = [(W - 1920 * s0) / 2, Math.max(0, Math.min((H - 1280 * s0) / 2, H - 1280 * s0 - low))]; // in the middle, but above the buttons when there is room
-  if (!plan) return { W, H, s0, p0, top, start: 0, end: 0, at: () => ({ photo: [s0, 0, 0, s0, ...p0], names: 1, scenes: [], view: -1 }) }; // nothing to zoom in on
   const floor = Math.min(.82 * H, .5 * H + .16 * W, H - low - 10);
   // The planned views, then as many more as it takes to end on the smallest object, large and in the middle.
-  const { width: sw, height: sh, depth: sd } = m.small.size_m, isSide = plan.mode === 'turn', end = plan.views.at(-1), room = Math.max(Math.min(80, .45 * H), isSide ? floor - top - 40 : H - top - low);
+  const { width: sw, height: sh, depth: sd } = plan.list.at(-1).size_m, isSide = plan.mode === 'turn', end = plan.views.at(-1), room = Math.max(Math.min(80, .45 * H), isSide ? floor - top - 40 : H - top - low);
   const close = Math.min(end.widthM, Math.max(sw / .55, (isSide ? sh : sd) * W / room)), more = Math.max(1, Math.ceil(Math.log(end.widthM / close) / .3)), middle = .5 - sw / 2 / close;
   const views = [...plan.views, ...Array.from({ length: more }, (_, i) => ({ kind: end.kind, widthM: end.widthM * (close / end.widthM) ** ((i + 1) / more) }))], L = views.length - 1, kOf = v => W / v.widthM;
   const at = placeOnMoon([[plan.targetX, plan.anchorY], [plan.targetX + 1, plan.anchorY], [plan.targetX, plan.anchorY + 1]], plan.normal).px;
@@ -584,7 +590,7 @@ export function drawFrame(m, { v, kind, op }, W, H, top, ruler = true) {
   const lead = row.reduce((a, r) => !a || r.big > a.big ? r : a, null), faint = lead ? clamp((.05 * W - lead.big) / (.02 * W)) : 0;
   if (faint) { const x = clamp((lead.box.x0 + lead.box.x1) / 2, 14, W - 14), c = ring(x, (lead.box.y0 + lead.box.y1) / 2, Math.max(12, lead.big / 2 + 8), OR, 2.5); c.setAttribute('opacity', r2(faint)); g.append(c); say(`${short(lead.o)} is here`, x, (lead.box.y0 + lead.box.y1) / 2 - Math.max(12, lead.big / 2 + 8) - 10, faint, W - 24, OR); }
   if (ruler) g.append(scaleBar(16, barY(W, H), k).node);
-  g.quiet = faint; // nothing to look at yet, so the player hurries on
+  g.quiet = m.all.length ? faint : 1; // nothing to look at yet, so the player hurries on
   return g;
 }
 

@@ -1,7 +1,7 @@
 // Works out where everything goes: the line-up on the Moon and the 41 zoom views.
 // Positions on the photo are fixed; only the objects and the zoom widths change.
-import { pixelToNormal, placeOnMoon, pxPerKm, bbox, wrapper, inRing, DISC, MOON_R } from './geometry.mjs?v=e13e292b';
-import { extent } from './object-format.mjs?v=e13e292b';
+import { pixelToNormal, placeOnMoon, pxPerKm, bbox, wrapper, inRing, DISC, MOON_R } from './geometry.mjs?v=282ac042';
+import { extent } from './object-format.mjs?v=282ac042';
 
 export const LAYOUT = {
   slots: [[505, 800], [1010, 745], [1235, 770], [1412, 800], [1524, 832]], // centres in photo pixels, biggest object first
@@ -18,6 +18,8 @@ const spread = o => o.flat ?? o.size_m, reach = o => Math.max(longest(o), spread
 const topPointsKm = o => extent(o.top).map(([x, y]) => [x / 1000, y / 1000]);
 
 export const MAX_MOON = 5, MAX_ZOOM = 30; // how many can show at a time
+/** Stands in for the smallest object while the Moon has none, so people can still zoom, all the way down to a coin. It is never drawn. */
+export const NOTHING = { id: 'nothing', name: '', size_m: { width: .02, depth: .02, height: .02 }, ...Object.fromEntries(['top', 'side'].map(v => [v, [{ type: 'rect', x: -.01, y: v === 'top' ? -.01 : 0, width: .02, height: .02 }]])) };
 
 /** Easternmost x (km) of the object's outline where it crosses height y (km). */
 function eastEdgeAt(o, y) {
@@ -49,8 +51,9 @@ function anchor(large, depth) {
  * An object that is laid out flat from above takes more room there, so `groundSpots` has its own middles for the views from the ground.
  * mode "turn": the first views look straight down, the rest look from the ground.
  * mode "top": everything looks straight down (used when the smallest object has no side view).
+ * `groundFrom`: look from the ground once a view is this many metres tall, or earlier when the objects ask for it.
  */
-export function planZoom(objects) {
+export function planZoom(objects, groundFrom = 0) {
   const list = [...objects].sort((a, b) => reach(b) - reach(a)), large = list[0], small = list.at(-1), sw = small.size_m.width, laid = list.find(o => o.flat);
   // The smallest object starts at the target. One that is laid out flat ends where its stack ends, and lies to the left.
   const spots = new Map([[small.id, sw - spread(small).width / 2]]);
@@ -70,6 +73,7 @@ export function planZoom(objects) {
   if (mode === 'turn') turnTop = Math.max(1.11 * tall.size_m.depth, 1.25 * tall.size_m.height, 1.02 * (tall.size_m.width / 2 - groundSpots.get(tall.id)) / roomLeft, 8 * longest(small));
   if (flat) turnTop = Math.min(turnTop, .5 * Math.max(flat.size_m.depth, flat.size_m.width / 3));
   if (laid) turnTop = Math.min(turnTop, ASPECT * Math.max(1.45 * laid.flat.width, 5.4 * laid.size_m.height)); // until the bills fill most of the view, or their stack fits on the screen
+  turnTop = Math.max(turnTop, groundFrom);
   const topPanels = (start, turn, last) => Math.min(N - 2, Math.max(2, 1 + Math.round((N - 1) * Math.log(start / turn) / Math.log(start / last))));
   return track({ mode, large, small, first, turnTop, y, edge, targetX, topPanels, laid, more: { spots, groundSpots, list } });
 }

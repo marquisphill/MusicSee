@@ -210,3 +210,8 @@ test('real distances: averages both ways round, and none for made-up things', ()
   assert.ok(apart('earth', 'jupiter') > 588e6 && apart('earth', 'jupiter') < 968e6); // between NASA's nearest and furthest
   for (const id of ['lifetime-steps', 'world-serpent', 'my-planet']) { assert.equal(apart('moon', id), null); assert.equal(apart(id, 'betelgeuse'), null); }
 });
+
+test('an empty Moon can be zoomed, and is seen from the ground where the first trip ends', () => {
+  const p = Z.planZoom([Z.NOTHING], 1500), at = p.views.filter(v => v.widthM <= 1000);
+  assert.equal(p.views.length, 40); assert.ok(p.finale.widthM < .5); assert.ok(at.length && at.every(v => v.kind === 'side'));
+});
