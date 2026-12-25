@@ -260,6 +260,63 @@ textarea{padding:16px 20px;font-size:16px;resize:vertical}
 #scene-list .pill:not(:last-child){flex:1 0 auto}
 #scene-list .pill{padding:0 16px}
 
+/* ---------- the compare score ---------- */
+.variety{position:relative;display:flex;align-items:center;gap:10px;min-height:44px;font-size:13px;font-weight:700;color:var(--soft)}
+#variety{position:absolute;left:calc(16px + var(--left));right:calc(74px + var(--right));top:calc(2px + var(--high));text-shadow:0 0 6px #000}
+.variety .line{position:relative;flex:1;height:10px;border-radius:5px;background:#ffffff2e}
+.variety .line i{position:absolute;top:0;height:100%;width:6.667%;translate:-50%;border-radius:5px;background:var(--yellow);animation:swell .55s var(--spring)}
+.variety .line .moon{width:14px;height:14px;top:-2px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px #000;animation:none}
+.variety .line .next{background:none;box-shadow:inset 0 0 0 2px #fff;height:18px;top:-4px;border-radius:9px;animation:none;transition:left .35s var(--spring)}
+.variety b{color:#fff;font-size:14px;min-width:34px;text-align:right}
+#variety-cards{flex:none;margin:-6px calc(20px + var(--right)) 0 calc(20px + var(--left));max-width:480px}
+@media (min-width:560px){#variety-cards{width:480px;margin-inline:auto}}
+@keyframes swell{from{scale:0 .4}}
+@media (max-width:639px) and (min-height:461px){.varied #caption{top:calc(40px + var(--high))}}
+@media (min-width:640px),(max-height:460px){#variety{right:auto;width:min(230px,28vw)}}
+@media (max-height:460px){#variety-cards{position:absolute;right:120px;top:4px;width:200px;margin:0}}
+.chip{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin:2px 0 -6px;font-size:14px;font-weight:700}
+.chip b{min-width:38px;padding:3px 9px;border-radius:14px;background:#fff;color:#000;font-size:15px;line-height:1.35}
+@media (min-height:461px){.card:has(.acts .pill:nth-child(4)) .photo{max-height:15vh}} /* room for more buttons */
+@media (max-height:640px) and (min-height:461px){.photo{max-height:20vh}.card h3{margin-top:8px}}
+#score{position:fixed;z-index:35;inset:0;display:grid;place-items:end center;padding:12px;background:rgba(0,0,0,.72);animation:appear .2s}
+.sheet{display:flex;flex-direction:column;width:min(100%,460px);max-height:min(86vh,100%);border-radius:32px;background:var(--card);box-shadow:0 0 0 1.5px #3a3a40;overflow:hidden}
+.sheet header{display:flex;align-items:center;gap:8px;padding:14px 10px 0 22px}
+.sheet h2{flex:1;font-size:24px;line-height:1.2;outline:none}
+.sheet .body{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:8px 22px 20px;outline-offset:-3px}
+.sheet .body:focus{outline:none}
+.sheet .body>p{margin-top:10px}
+.sheet .big{display:flex;align-items:center;gap:16px;margin-top:4px;line-height:1.35}
+.sheet .big b{flex:none;font-size:64px;line-height:1;color:var(--yellow)}
+.sheet .btns{margin:0;padding:12px 16px 16px}
+.sheet .btns:empty{display:none}
+.sheet .btns .pill{flex:1 0 auto}
+.ladder{list-style:none;padding:0;margin:14px 0}
+.ladder li{display:flex;align-items:center;gap:12px;padding:6px 0;font-size:15px;line-height:1.25}
+.ladder li>b{flex:none;width:50px;text-align:right;font-size:18px;color:var(--soft)}
+.ladder li>i{flex:none;width:12px;height:12px;border-radius:50%;background:#4a4a50}
+.ladder .you>i{background:var(--yellow)}.ladder .you>b{color:var(--yellow)}
+.ladder .moon>i{background:#fff}.ladder .moon>b{color:#fff}
+.ladder small{display:block;font-size:13px;color:var(--soft)}
+.sheet h3{margin-top:18px;font-size:17px}
+@media (min-width:640px){#score{place-items:center}}
+
+/* ---------- the trash game ---------- */
+#game{background:none;touch-action:none;user-select:none;-webkit-user-select:none}
+.gaming>:not(#frame){display:none!important}
+#game header{position:relative;z-index:3;pointer-events:none}
+#game .leave{pointer-events:auto}
+#game h2{text-align:center;padding-right:64px;font-size:min(22px,5.6vw);text-shadow:0 0 12px #000;text-wrap:balance}
+#game h2 small{display:block;font-size:15px;font-weight:600;color:#d6d6da}
+.space{position:absolute;inset:0;z-index:2}
+.float{position:absolute;left:0;top:0;touch-action:none;cursor:grab;will-change:transform}
+.float.held{cursor:grabbing;z-index:1}
+.float svg{display:block;width:100%;height:100%;background:none;filter:drop-shadow(0 0 1px #fff9);pointer-events:none}
+.bag{position:absolute;z-index:1;transform-origin:50% 96%;transition:scale .4s var(--spring)}
+.bag svg{display:block;width:100%;overflow:visible;transform-origin:50% 96%;filter:drop-shadow(0 6px 10px #000)}
+.knot,.tied .mouth{display:none}.tied .knot{display:inline}
+#game .bar{z-index:3;transition:opacity .2s}
+#game .bar .pill:disabled{opacity:0;pointer-events:none}
+
 .toast{position:fixed;z-index:40;left:50%;bottom:calc(108px + var(--low));translate:-50%;pointer-events:none;width:max-content;max-width:min(460px,calc(100% - 32px));padding:14px 22px;border-radius:28px;background:#fff;color:#000;font-weight:700;line-height:1.3;text-align:center;animation:rise .4s var(--spring)}
 .toast:empty{display:none}
 #player.reeling~.toast{top:calc(84px + var(--high));bottom:auto}

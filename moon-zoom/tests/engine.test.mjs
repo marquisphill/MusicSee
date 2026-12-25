@@ -1,6 +1,7 @@
 // Run: node --test tests/
 import test from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync, readdirSync } from 'node:fs';
 import * as G from '../engine/geometry.mjs'; import * as O from '../engine/object-format.mjs'; import * as Z from '../engine/plan.mjs'; import * as D from '../engine/debt.mjs';
+import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, SMALLEST, LARGEST } from '../engine/score.mjs';
 const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
 const DESCRIBE = { describe: true }, load = id => { const r = O.readObject(read(`../objects/${id}.json`), DESCRIBE); assert.deepEqual(r.errors, []); return r.object; };
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} got ${a}, want ${b}`);
@@ -168,4 +169,17 @@ test('every ready-made scene has 8 objects or more, of very different sizes, and
     const flat = list.filter(o => !o.zoomable && !O.beside(o)), plan = Z.planZoom(zoom), byShape = Z.planMoon(flat, plan.list[0], plan.center);
     assert.ok(!byShape.overflow.length || !Z.planWrap(flat).overflow.length, s.id);
   }
+});
+test('the compare score: 10 points for every 10 times, 0 in the middle of everything, and variety only grows with a new size', () => {
+  const thing = m => ({ size_m: { width: m, depth: m / 2, height: m / 3 } }), close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+  close(score(thing(50)) - score(thing(5)), 10);
+  close(scoreAt(LARGEST), -scoreAt(SMALLEST));
+  assert.equal(Math.round(scoreAt(MOON_WIDE)), 105);
+  close(average([thing(1), thing(100)]), score(thing(10)));
+  close(sizeOf(score(thing(7))), 7);
+  assert.equal(variety([]), 0);
+  const one = variety([thing(1)]);
+  close(variety([thing(1), thing(1)]), one);
+  assert.ok(variety([thing(1), thing(2)]) > one && variety([thing(1), thing(1000)]) > variety([thing(1), thing(2)]));
+  assert.ok(variety(Array.from({ length: 200 }, (_, i) => thing(1e-3 * 10 ** (i / 12)))) <= 1);
 });

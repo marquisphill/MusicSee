@@ -1,15 +1,17 @@
 // The page: what is on the Moon, the Library, adding your own objects, and which buttons show when.
-import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=35344086';
-import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=35344086';
-import { bbox } from './engine/geometry.mjs?v=35344086';
-import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=35344086';
-import { buildModel, drawShapes, zoomStrip, dim, el as svgEl } from './render.js?v=35344086';
-import { playIntro } from './intro.js?v=35344086';
-import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=35344086';
-import { makeDeck } from './deck.js?v=35344086';
-import { makeQuick } from './quick.js?v=35344086';
-import { makeNudge } from './idle.js?v=35344086';
-import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo } from './player.js?v=35344086';
+import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=30d7f960';
+import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=30d7f960';
+import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE } from './engine/score.mjs?v=30d7f960';
+import { bbox } from './engine/geometry.mjs?v=30d7f960';
+import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=30d7f960';
+import { buildModel, drawShapes, zoomStrip, dim, el as svgEl } from './render.js?v=30d7f960';
+import { playIntro } from './intro.js?v=30d7f960';
+import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=30d7f960';
+import { makeDeck } from './deck.js?v=30d7f960';
+import { makeQuick } from './quick.js?v=30d7f960';
+import { makeNudge } from './idle.js?v=30d7f960';
+import { makeGame } from './game.js?v=30d7f960';
+import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot } from './player.js?v=30d7f960';
 
 const KEY = 'moon-zoom', OLD_KEY = 'moon-scale-2', V = new URL(import.meta.url).search; // V: this build's version, so data files are never out of date. OLD_KEY: where scenes were saved before the app was called Moon Zoom
 const $ = id => document.getElementById(id);
@@ -49,7 +51,8 @@ const misfit = o => model.overflow.includes(o);
 function refresh(stay) {
   const list = onMoon();
   model = buildModel({ moon: list.filter(o => !o.zoomable), zoom: list.filter(o => o.zoomable) });
-  showPicture(model, stay);
+  $('player').classList.toggle('varied', list.length > 0);
+  showPicture(model, stay); showVariety();
 }
 /** Put an object on the Moon. Returns why not when it can't go there. */
 function add(id, stay) {
@@ -101,7 +104,7 @@ function renderScenes() {
     const items = inside(scene), key = 'scene-' + i, button = (text, look, act) => { const b = h('button', { className: 'pill ' + look, 'aria-label': `${text}: ${scene.name}` }, h('span', {}, text)); b.onclick = act; return b; };
     const again = key => armed === key, ask = (key, act) => () => { if (again(key)) { armed = null; act(); } else { armed = key; renderScenes(); } }; // tap twice, when something would be lost
     const go = () => openScene(scene), fly = () => openScene(scene, true), risky = picked.size && !isSaved();
-    return h('li', {}, h('b', {}, scene.name), h('span', { className: 'pics' }, few(items).map(o => thumb(o).cloneNode(true)), h('span', { className: 'n' }, `${items.length} object${items.length === 1 ? '' : 's'}`)),
+    return h('li', {}, h('b', {}, scene.name), h('span', { className: 'pics' }, few(items).map(o => thumb(o).cloneNode(true)), h('span', { className: 'n' }, `${items.length} object${items.length === 1 ? '' : 's'}`)), chip(items, () => showScore(items, { title: scene.name })),
       h('div', { className: 'btns' }, button(again(key) ? 'Tap to replace' : 'Open', '', risky ? ask(key, go) : go), button(again('z' + key) ? 'Tap to replace' : 'Instant zoom', 'instant', risky ? ask('z' + key, fly) : fly), button(again('x' + key) ? 'Tap again' : 'Delete', 'dark', ask('x' + key, () => { scenes.splice(i, 1); save(); renderScenes(); say(`${scene.name} was deleted.`); }))));
   });
   $('save-form').hidden = !picked.size || isSaved();
@@ -127,7 +130,7 @@ const pictures = (kind, w, hgt, pad, made = new WeakMap()) => o => {
   if (!made.has(o)) { const t = picture(o, o.kind === 'structure' ? 'side' : 'top', w, hgt, pad); t.setAttribute('class', kind); made.set(o, t); }
   return made.get(o);
 };
-const thumb = pictures('thumb', 48, 48, 9), photo = pictures('photo', 320, 220, 22); // the small ones on the category cards, and the large one on each object's card
+const thumb = pictures('thumb', 48, 48, 9), photo = pictures('photo', 320, 220, 22), toy = pictures('toy', 64, 64, 4); // the small ones on the category cards, the large one on each object's card, and the ones that float in the trash game
 /** The amount box on the Your Debt card. No other object can be changed. */
 function debtForm() {
   const box = h('input', { id: 'debt-amount', type: 'text', inputMode: 'decimal', autocomplete: 'off', value: debtDraft, 'aria-describedby': 'debt-help' }), form = h('form', { className: 'edit' });
@@ -175,9 +178,10 @@ function fillCard(card, o) {
   });
   button('details', 'Details', 'line', b => { full ? mathOpen.delete(id) : mathOpen.add(id); deck.refill(); $('details-' + id).focus({ preventScroll: true }); if (!full) $('math-' + id).scrollIntoView({ block: 'start', behavior: still() ? 'auto' : 'smooth' }); }, { 'aria-expanded': full, 'aria-controls': 'math-' + id });
   button('instant', 'Instant zoom', 'instant', () => { if (!on) { const no = add(id); if (no) return say(no); } instantZoom([id]); });
+  if (id === TRASH) button('play', 'Make your own trash', 'dark', b => openWindow('game', centre(b)));
   if (id === DEBT_ID && debtDraft === null) button('edit', 'Edit amount', 'dark', () => { debtDraft = debt.toLocaleString('en-US'); deck.refill(); $('debt-amount').focus(); $('debt-amount').select(); });
   if (own.has(id)) button('delete', armed === id ? 'Tap again' : 'Delete', 'dark', () => twice(id, () => { own.delete(id); save(); if (picked.has(id)) takeOff(id); bySizeIn(view.id).length ? show(view) : back(); say(`${o.name} was deleted.`); }));
-  const inside = h('div', { className: 'inside' }, photo(o), h('h3', {}, o.name), h('p', { className: 'size' }, `${id === DEBT_ID ? o.subtitle + ' \u00b7 ' : ''}${sizeText(o)}`), h('p', { className: 'size' }, beside(o) ? moonsAcross(o) : moonShare(o) + ' of the Moon'),
+  const inside = h('div', { className: 'inside' }, photo(o), h('h3', {}, o.name), h('p', { className: 'size' }, `${id === DEBT_ID ? o.subtitle + ' \u00b7 ' : ''}${sizeText(o)}`), h('p', { className: 'size' }, beside(o) ? moonsAcross(o) : moonShare(o) + ' of the Moon'), chip([o], () => showScore([o])),
     id === DEBT_ID && debtDraft !== null ? debtForm() : h('p', {}, o.description?.summary || 'This object was made before descriptions were added.'), full ? h('div', { className: 'math', id: 'math-' + id }, breakdown(o)) : '');
   card.setAttribute('aria-label', o.name); card.classList.toggle('on', on);
   card.replaceChildren(inside, h('div', { className: 'acts' }, acts));
@@ -228,7 +232,7 @@ function fillScene(card, scene) {
     b.onclick = risky ? () => { twice(id + key, act); $(b.id)?.focus({ preventScroll: true }); } : act;
     return b;
   };
-  const box = h('div', { className: 'strip', tabIndex: 0 }, h('h3', {}, scene.name), h('p', {}, scene.blurb), h('p', { className: 'size' }, `${items.length} objects, biggest to smallest`), strips.get(scene.id) ?? h('p', { className: 'wait' }, 'Drawing the zoom\u2026'),
+  const box = h('div', { className: 'strip', tabIndex: 0 }, h('h3', {}, scene.name), h('p', {}, scene.blurb), h('p', { className: 'size' }, `${items.length} objects, biggest to smallest`), chip(items, () => showScore(items, { title: scene.name })), strips.get(scene.id) ?? h('p', { className: 'wait' }, 'Drawing the zoom\u2026'),
     h('ol', { className: 'names' }, items.map(o => h('li', {}, thumb(o).cloneNode(true), h('span', {}, h('b', {}, o.name), ` ${dim(longest(o))}`)))));
   box.classList.add('inside');
   card.setAttribute('aria-label', scene.name); card.classList.toggle('on', here);
@@ -260,10 +264,10 @@ function show(next) {
     const list = readyMade.filter(s => s.kind === id), place = i => { view.front = list[i].id; $('place').textContent = `${i + 1} of ${list.length}`; if (deck) drawStrips(list, i); }, start = Math.max(0, list.findIndex(s => s.id === next.front));
     deck = makeDeck(list, fillScene, start, place); $('deck').replaceChildren(deck.node); place(start);
   } else if (cards) {
-    const items = bySizeIn(id), place = i => { view.front = items[i].id; $('place').textContent = `${i + 1} of ${items.length}`; }, start = Math.max(0, items.findIndex(o => o.id === next.front));
+    const items = bySizeIn(id), place = i => { view.front = items[i].id; $('place').textContent = `${i + 1} of ${items.length}`; showVariety(); }, start = Math.max(0, items.findIndex(o => o.id === next.front));
     deck = makeDeck(items, fillCard, start, place); place(start); $('deck').replaceChildren(deck.node);
   } else { if (at === 'kind') $('find').value = ''; renderShelf(); $('shelf').scrollTop = 0; }
-  offerKinds(); $('objects-title').focus({ preventScroll: true });
+  showVariety(); offerKinds(); $('objects-title').focus({ preventScroll: true });
 }
 function visit(next) { trail.push(view); show(next); }
 const openCategory = (id, front) => visit({ at: 'cards', id, front });
@@ -277,16 +281,17 @@ function back() {
   if (b?.checkVisibility()) { b.scrollIntoView({ block: 'center' }); b.focus({ preventScroll: true }); }
 }
 /** Open a window out of a point on the screen, or close them with null. */
-const WINDOWS = ['objects', 'add', 'scenes'];
+const WINDOWS = ['objects', 'add', 'scenes', 'game'];
 let windowOpen = null, cameFrom = [0, 0];
 async function openWindow(id, at = [innerWidth / 2, innerHeight], first = HOME) {
   const was = windowOpen;
+  if (was === 'game' && id !== 'game') endGame();
   windowOpen = id; pause(); quick.close(); showInfo(null); $('toast').textContent = ''; armed = null; debtDraft = null; $('player').inert = !!id;
   if (id) {
     cameFrom = at;
     for (const w of WINDOWS) $(w).hidden = w !== id;
     $(id).getAnimations().forEach(a => a.cancel());
-    if (id === 'objects') { $('find').value = ''; trail = []; asked ||= picked.size > 0; show(first); } else if (id === 'add') showStep(1); else showScenes();
+    if (id === 'objects') { $('find').value = ''; trail = []; asked ||= picked.size > 0; show(first); } else if (id === 'add') showStep(1); else if (id === 'game') startGame(); else showScenes();
     $(id + '-title').focus({ preventScroll: true });
     pop($(id).querySelector('.close')); iris($(id), at);
   } else if (was) {
@@ -313,6 +318,90 @@ function answer(to) {
   if (!to) $('objects').hidden = true;
   if (to) $('objects-title').focus({ preventScroll: true }); else openWindow(null);
   if (still()) box.hidden = true; else box.animate({ opacity: [1, 0] }, { duration: 220, easing: 'ease-in' }).finished.then(() => { box.hidden = true; });
+}
+
+/* ---------- the compare score ---------- */
+const points = s => String(Math.round(s)).replace('-', '\u2212');
+/** A big number in words, such as "2.4 million". */
+function count(n) {
+  for (const [v, word] of [[1e12, 'trillion'], [1e9, 'billion'], [1e6, 'million']]) if (n >= v) return `${+(n / v).toPrecision(2)} ${word}`.replace(/^\d{4,}/, x => (+x).toLocaleString('en-US'));
+  return n >= 10 ? Math.round(+n.toPrecision(2)).toLocaleString('en-US') : String(+n.toPrecision(2));
+}
+/** The score of an object, or the average of several, as a small button that explains it. */
+function chip(items, act) {
+  const b = h('button', { className: 'chip', type: 'button' }, items.length > 1 ? 'Average compare score' : 'Compare score', h('b', {}, items.length ? points(average(items)) : '0'));
+  b.onclick = act; return b;
+}
+/** The bar of sizes: small things on the left, big ones on the right, a yellow patch for each object, the Moon in white, and an outline where the card in front would go. */
+function showVariety() {
+  const list = onMoon(), part = Math.round(variety(list) * 100), at = s => `${Math.min(97, Math.max(3, (s - RANGE[0]) / (RANGE[1] - RANGE[0]) * 100)).toFixed(2)}%`;
+  for (const box of [$('variety'), $('variety-cards')]) {
+    const cards = box.id === 'variety-cards', o = cards && view.at === 'cards' && get(view.front), old = new Map([...box.querySelectorAll('i')].map(i => [i.dataset.id, i]));
+    box.hidden = !list.length || cards && view.at !== 'cards';
+    if (box.hidden) { box.replaceChildren(); continue; }
+    const mark = (id, s, look) => { const i = old.get(id) ?? h('i', { className: look }); i.dataset.id = id; i.style.left = at(s); return i; }; // the ones already there stay, so only a new one swells up
+    const marks = [...list.map(x => mark(x.id, score(x), '')), mark('the-moon', scoreAt(MOON_WIDE), 'moon'), ...(o && !picked.has(o.id) ? [mark('the-next', score(o), 'next')] : [])];
+    if (box.firstChild) { const line = box.querySelector('.line'); for (const i of old.values()) if (!marks.includes(i)) i.remove(); for (const m of marks) if (m.parentNode !== line) line.append(m); }
+    else box.append(h('span', {}, 'Variety'), h('span', { className: 'line' }, marks), h('b', {}));
+    const b = box.querySelector('b'); if (b.textContent && b.textContent !== part + '%') wobble(b);
+    b.textContent = part + '%'; box.setAttribute('aria-label', `Size variety on your Moon: ${part} percent. What does it mean?`);
+  }
+}
+let scoreFrom = null;
+function hideScore() { $('score').hidden = true; if (scoreFrom?.checkVisibility?.()) scoreFrom.focus({ preventScroll: true }); }
+/** Explain a score: of one object, of a scene, or, with `whole`, of what is on the Moon. `buttons` go under it. */
+function showScore(items, { title, whole, buttons = [] } = {}) {
+  const one = items.length === 1 && !title && items[0], s = average(items), size = one ? longest(one) : sizeOf(s), moon = MOON_WIDE / size, up = moon >= 1 ? moon : 1 / moon, name = one ? one.name : buttons.length ? 'your average trash' : 'the average here';
+  const cap = t => t[0].toUpperCase() + t.slice(1), row = (n, text, sub, look = '') => h('li', { className: look }, h('b', {}, points(n)), h('i', {}), h('span', {}, text, sub ? h('small', {}, sub) : ''));
+  const rungs = [[scoreAt(LARGEST), 'Everything we can see', 'The visible universe'], [scoreAt(MOON_WIDE), 'The Moon', dim(MOON_WIDE), 'moon'], [0, 'A human egg cell', 'The middle of everything'], ...items.map(o => [score(o), o.name, dim(longest(o)), 'you'])].sort((a, b) => b[0] - a[0]);
+  const part = Math.round(variety(items) * 100);
+  $('score-title').textContent = title ?? 'Compare score';
+  $('score').querySelector('.body').replaceChildren(
+    h('p', { className: 'big' }, h('b', {}, whole ? part + '%' : points(s)), h('span', {}, whole ? 'of the size bar is filled. A bigger mix means more to compare.' : one ? `${one.name}, ${dim(size)} at its longest.` : `Your average thing is about ${dim(size)}.`.replace('Your', title === undefined || buttons.length ? 'Your' : 'The'))),
+    h('p', {}, up < 1.15 ? `That is about the size of the Moon, which scores ${points(scoreAt(MOON_WIDE))}.` : moon >= 1 ? `The Moon scores ${points(scoreAt(MOON_WIDE))}. It is ${count(up)} times as wide as ${name}.` : `${cap(name)} is ${count(up)} times as wide as the Moon, which scores ${points(scoreAt(MOON_WIDE))}.`),
+    h('p', {}, `The middle of everything in the universe scores 0. ${cap(name)} is ${count(size / MIDDLE)} times bigger than that.`),
+    buttons.length ? h('p', {}, 'You can find it again in Saved scenes.') : '',
+    h('ol', { className: 'ladder' }, rungs.map(r => row(...r))),
+    h('h3', {}, 'Why compare?'), h('p', {}, "It's a way to put things into perspective. One thing alone is wonderful. But in relation to another thing, that is beautiful."),
+    h('h3', {}, 'How to read it'), h('p', {}, 'Close scores are close in size. 10 points apart means 10 times the size, 20 points means 100 times, 30 points means 1,000 times.'),
+    ...(whole ? [h('p', {}, 'On the bar, small things are on the left and big things on the right. The white dot is the Moon. Two things of the same size share a spot, so add something much bigger or smaller to fill more of it.')] : []),
+    h('div', { className: 'math' }, h('h5', {}, 'The math'), h('ol', { className: 'list' }, steps([
+      { title: 'Score', text: `10 x log10(longest side / 0.119 mm).${one ? ` For ${one.name}: ${dim(size)} / 0.119 mm = ${count(size / MIDDLE)}, which gives ${points(s)}.` : ''}` },
+      ...(one ? [] : [{ title: 'Average', text: 'the scores of the objects, added up and divided by how many there are. Averaging scores instead of lengths keeps one giant from hiding everything else.' }]),
+      { title: 'Middle of everything', text: 'nobody can list everything in the universe, so this uses its two ends: the smallest length in physics (the Planck length, 1.616 x 10^-35 m) and the visible universe (93 billion light-years, 8.8 x 10^26 m). 0.119 mm is as many times bigger than one as it is smaller than the other. A human egg cell is about 0.12 mm.' },
+      ...(whole ? [{ title: 'Variety', text: `the bar runs from ${RANGE[0]} to ${RANGE[1]} points. The Moon and each object fill the sizes up to 5 points either side of them.` }] : []),
+    ])), h('h5', {}, 'Sources'), h('ul', { className: 'list' }, [['The universe: Astronomy magazine', 'https://www.astronomy.com/science/how-immense-is-the-universe/'], ['Egg cell: BioNumbers, Harvard', 'https://bionumbers.hms.harvard.edu/bionumber.aspx?id=102187'], ['Planck length: John Baez, UC Riverside', 'https://math.ucr.edu/home/baez/distances.html']].map(([t, u]) => h('li', {}, h('a', { href: u, target: '_blank', rel: 'noopener noreferrer' }, t))))));
+  $('score').querySelector('.btns').replaceChildren(...buttons.map(([text, look, act]) => { const b = h('button', { className: 'pill ' + look }, h('span', {}, text)); b.onclick = () => { hideScore(); act(); }; return b; }));
+  scoreFrom = document.activeElement; showInfo(null); $('toast').textContent = ''; $('score').hidden = false; $('score').querySelector('.body').scrollTop = 0; $('score-title').focus({ preventScroll: true });
+  if (!still()) $('score').firstElementChild.animate({ transform: ['translateY(60px) scale(.9)', 'none'] }, { duration: 420, easing: 'cubic-bezier(.3,1.4,.5,1)' });
+}
+
+/* ---------- the trash game ---------- */
+const TRASH = 'lifetime-trash';
+const game = makeGame($('game'), { picture: toy, spot: () => zoomSpot(full.get('astronaut')), caught(list) {
+  const n = list.length; $('game-done').disabled = !n;
+  $('game-title').replaceChildren(n ? `${n} in the bag` : 'Throw things in the bag', ' ', h('small', {}, n ? list[n - 1].name : 'Flick them or drag them'));
+  $('game-last').textContent = n ? `${list[n - 1].name} is in. ${n} in the bag.` : '';
+} });
+const shuffle = list => { for (let i = list.length; --i > 0;) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; } return list; };
+/** Deal as many things as fit on the Moon, in any order. Nobody throws away a country or a city, and what is on the Moon now is put back afterwards. */
+function startGame() {
+  const all = shuffle([...own.values(), ...full.values()].filter(o => o.id !== TRASH && !['countries', 'places'].includes(o.category)));
+  model = buildModel({ moon: [], zoom: [] }); showPicture(model); $('player').classList.add('gaming');
+  game.start(shuffle([...all.filter(o => !o.zoomable).slice(0, MAX_MOON), ...all.filter(o => o.zoomable).slice(0, MAX_ZOOM)]));
+}
+function endGame() { game.stop(); $('player').classList.remove('gaming'); refresh(); }
+/** Tie the bag, save what is in it as a scene, and show its score. If something unsaved is on the Moon, it stays until people say so. */
+async function finishGame() {
+  $('game-done').disabled = true;
+  const items = [...await game.tie()]; if (windowOpen !== 'game') return;
+  let name = 'Your trash'; for (let n = 2; scenes.some(s => s.name === name); n++) name = `Your trash ${n}`;
+  const scene = { name, ids: items.map(o => o.id) }, wait = picked.size && !isSaved();
+  if (scene.ids.includes(DEBT_ID)) scene.debt = debt;
+  scenes.unshift(scene);
+  if (!wait) { picked.clear(); for (const id of scene.ids) picked.add(id); asked = true; }
+  save(); await openWindow(null);
+  if (!windowOpen) showScore(items, { title: name, buttons: [[wait ? 'Replace my Moon with it' : 'Zoom my trash', 'white', () => openScene(scene, true)], ['Play again', 'dark', () => openWindow('game')]] });
 }
 
 /* ---------- which buttons show ---------- */
@@ -346,7 +435,7 @@ function showInfo(o, x, y) {
   const box = $('info');
   if (!o) { box.hidden = true; return; }
   o = get(o.id) ?? o; closeSpeeds(); $('toast').textContent = '';
-  box.querySelector('.what').replaceChildren(thumb(o).cloneNode(true), h('span', {}, h('h3', { id: 'info-title' }, o.name), h('small', {}, sizeText(o))));
+  box.querySelector('.what').replaceChildren(thumb(o).cloneNode(true), h('span', {}, h('h3', { id: 'info-title' }, o.name), h('small', {}, `${sizeText(o)} \u00b7 Compare score ${points(score(o))}`)));
   const text = box.querySelector('.math');
   text.replaceChildren(h('p', {}, o.description?.summary ?? ''), ...breakdown(o)); box.classList.toggle('left', x > innerWidth / 2); box.hidden = false; text.scrollTop = 0;
   text.focus({ preventScroll: true });
@@ -451,6 +540,9 @@ const takeObject = file => readFile(file, 400_000, (t, err) => { if (err) { show
 const SPEED_KEY = 'moon-zoom-speed', SPEEDS = [1, 2, 5, 10];
 function wire() {
   for (const w of WINDOWS) $(w).querySelector('.close').onclick = w === 'objects' ? leaveLibrary : () => openWindow(null);
+  $('game-done').onclick = finishGame; $('game').querySelector('.leave').onclick = () => openWindow('objects', centre($('game').querySelector('.leave')), { at: 'cards', id: get(TRASH).category, front: TRASH });
+  $('score').querySelector('.done').onclick = hideScore; $('score').onclick = e => { if (e.target === $('score')) hideScore(); };
+  $('variety').onclick = $('variety-cards').onclick = () => showScore(onMoon(), { title: 'Your Moon', whole: true });
   $('ask-all').onclick = () => answer('home'); $('ask-single').onclick = () => answer('single'); $('ask-no').onclick = () => answer();
   const dim = on => { $('shade').hidden = !on; dock(); };
   startMenu = makeMenu($('start'), $('open-start'), choices, dim); moreMenu = makeMenu($('more'), $('open-more'), () => choices().reverse(), dim);
@@ -460,8 +552,8 @@ function wire() {
   $('info').querySelector('.done').onclick = () => { showInfo(null); $('lever').focus({ preventScroll: true }); };
   $('compare').onclick = () => openWindow('objects', centre($('compare')), { at: 'compare' });
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { if (!$('ask').hidden) answer(); else if (windowOpen === 'objects' && view.at !== 'home') back(); else if (windowOpen) openWindow(null); else { closeMenus(); closeSpeeds(); quick.close(); showInfo(null); } }
-    if (deck && windowOpen && !e.target.closest('input,textarea') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); deck.next(e.key === 'ArrowRight' ? 1 : -1); }
+    if (e.key === 'Escape') { if (!$('score').hidden) hideScore(); else if (!$('ask').hidden) answer(); else if (windowOpen === 'objects' && view.at !== 'home') back(); else if (windowOpen) openWindow(null); else { closeMenus(); closeSpeeds(); quick.close(); showInfo(null); } }
+    if (deck && windowOpen && $('score').hidden && !e.target.closest('input,textarea') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); deck.next(e.key === 'ArrowRight' ? 1 : -1); }
   });
   $('save-form').onsubmit = e => {
     e.preventDefault();
@@ -505,5 +597,5 @@ ready.then(() => { loaded = !!model; });
 playIntro({ ready, still: still() }).then(go => {
   if (!loaded) return;
   if (go === 'library') openWindow('objects'); else dock(true);
-  nudge = makeNudge($('compare'), () => !windowOpen && !zoom.moving && !speedsOpen && !quick.isOpen && $('info').hidden && $('shade').hidden); // it only comes up over the Moon, while nothing else is going on
+  nudge = makeNudge($('compare'), () => !windowOpen && !zoom.moving && !speedsOpen && !quick.isOpen && $('info').hidden && $('shade').hidden && $('score').hidden); // it only comes up over the Moon, while nothing else is going on
 });
