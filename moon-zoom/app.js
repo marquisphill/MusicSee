@@ -1,10 +1,10 @@
 // The page: which objects show in each scene, the two lists, and adding your own objects.
-import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=62b0b6d7';
-import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=62b0b6d7';
-import { bbox } from './engine/geometry.mjs?v=62b0b6d7';
-import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=62b0b6d7';
-import { buildModel, drawShapes, dim, el as svgEl } from './render.js?v=62b0b6d7';
-import { setUpPlayer, show as showPicture, pause } from './player.js?v=62b0b6d7';
+import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=757dfd1f';
+import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=757dfd1f';
+import { bbox } from './engine/geometry.mjs?v=757dfd1f';
+import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=757dfd1f';
+import { buildModel, drawShapes, dim, el as svgEl } from './render.js?v=757dfd1f';
+import { setUpPlayer, show as showPicture, pause } from './player.js?v=757dfd1f';
 
 const KEY = 'moon-zoom', OLD_KEY = 'moon-scale-2', V = new URL(import.meta.url).search; // V: this build's version, so data files are never out of date. OLD_KEY: where scenes were saved before the app was called Moon Zoom
 const $ = id => document.getElementById(id);
