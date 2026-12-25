@@ -1723,7 +1723,7 @@
     }
   ],
   "description": {
-    "summary": "The average total debt of US consumers in 2025, as one stack of $1 bills.",
+    "summary": "The average total debt of US consumers in 2025, as one stack of $1 bills. From above, the same bills lie side by side.",
     "math": [
       {
         "title": "Amount",
@@ -1740,6 +1740,10 @@
       {
         "title": "Height",
         "text": "105,444 × 0.10922 mm = 11.52 m."
+      },
+      {
+        "title": "Laid flat",
+        "text": "202 across × 522 down: 31.5 m × 34.61 m. One bill covers 0.155956 × 0.066294 m, so all of them cover 1,090 m²."
       }
     ],
     "guesses": [
