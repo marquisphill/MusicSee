@@ -80,7 +80,7 @@ function checkZoom(list, label) {
   return { p, least };
 }
 test('the default scene fits, and every view has something big in it', () => {
-  const show = JSON.parse(read('../scene-default.json')).show.map(load), zoom = show.filter(o => o.zoomable), moon = show.filter(o => !o.zoomable);
+  const show = JSON.parse(read('example-scene.json')).show.map(load), zoom = show.filter(o => o.zoomable), moon = show.filter(o => !o.zoomable);
   assert.ok(zoom.length <= Z.MAX_ZOOM && moon.length <= Z.MAX_MOON);
   const { p, least } = checkZoom(zoom, 'default'); assert.ok(least >= .35, `least ${least}`);
   assert.deepEqual(Z.planMoon(moon, p.list[0], p.center).overflow, []);
@@ -157,4 +157,15 @@ test('a file with the old format name still opens, and is renamed', () => {
   const old = { format: 'moon-scale-object', version: 1, name: 'X', kind: 'area', size_m: { width: 10, depth: 10, height: 0 }, top: [{ type: 'rect', x: 0, y: 0, width: 10, height: 10 }] };
   assert.equal(O.readObject(old).object?.format, 'moon-zoom-object');
   assert.equal(O.readObject({ ...old, format: 'other' }).object, null);
+});
+
+test('every ready-made scene has 8 objects or more, of very different sizes, and fits on the Moon', () => {
+  const scenes = JSON.parse(read('../scenes.json')); assert.ok(scenes.length >= 10);
+  for (const kind of ['human', 'natural']) assert.ok(scenes.filter(s => s.kind === kind).length >= 5, kind);
+  for (const s of scenes) {
+    const list = s.ids.map(load), zoom = list.filter(o => o.zoomable), sizes = zoom.map(Z.longest); assert.ok(list.length >= 8, s.id);
+    assert.ok(Math.max(...sizes) / Math.min(...sizes) > 100, s.id); // at least a hundredfold
+    const flat = list.filter(o => !o.zoomable && !O.beside(o)), plan = Z.planZoom(zoom), byShape = Z.planMoon(flat, plan.list[0], plan.center);
+    assert.ok(!byShape.overflow.length || !Z.planWrap(flat).overflow.length, s.id);
+  }
 });

@@ -1,10 +1,11 @@
 // The zoom: starts on the whole Moon and glides through every view in one frame that never changes size.
-import { still } from './gloop.js?v=fe5214bb';
-import { makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, el, DOCK } from './render.js?v=fe5214bb';
+import { still } from './gloop.js?v=35344086';
+import { longest } from './engine/plan.mjs?v=35344086';
+import { makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, el, DOCK, aim, inRow, width } from './render.js?v=35344086';
 
 const $ = id => document.getElementById(id);
 let push = 0; // views a second from the zoom dot, minus for out
-let model, cam, shapes, names, box, svg, shot, pos = 0, dir = 0, raf = 0, last = 0, speed, changed, shownView, quiet = 0; // quiet: 0 to 1, how little there is to see right now
+let model, cam, shapes, names, box, svg, shot, pos = 0, dir = 0, raf = 0, last = 0, speed, changed, shownView, quiet = 0, flight = null; // flight: a trip to one place, { from, to, at, length }. quiet: 0 to 1, how little there is to see right now
 
 /** Fit the camera to the frame. Returns false when the frame has no size yet. */
 function measure(force) {
@@ -28,7 +29,7 @@ function samePlace(a, b, p) {
 }
 function draw() {
   // Reduced motion: whole steps, no gliding.
-  const f = cam.at(still() ? Math.round(pos) : pos), img = $('frame-moon'), disc = $('frame-disc');
+  const f = cam.at(still() && (dir || push) ? Math.round(pos) : pos), img = $('frame-moon'), disc = $('frame-disc');
   img.style.visibility = f.photo && f.sky !== 0 ? '' : 'hidden'; img.style.opacity = f.sky ?? 1;
   disc.style.visibility = f.photo && model.round ? 'visible' : 'hidden';
   if (model.round && !disc.src) disc.src = 'assets/moon-round.webp';
@@ -56,23 +57,34 @@ function buttons() {
   face('p-up', dir < 0 ? 'pause' : 'out', dir < 0 ? 'Pause' : 'Zoom out');
   $('p-up').setAttribute('aria-disabled', !dir && pos <= 0);
   $('caption').setAttribute('aria-live', dir || push ? 'off' : 'polite');
+  if (!dir && !push && cam.deep && pos >= cam.start) $('cap-width').textContent = `${width(cam.W / aim(model, cam, pos).k)} wide`; // on the way it says the nearest step
   changed({ canZoom: cam.end > 0, away: pos > 0 || !!dir || held, moving: !!dir || held });
 }
 /** d: 1 zooms in, -1 zooms out, 0 stops. */
 function run(d) {
-  dir = d; push = 0; cancelAnimationFrame(raf); swing();
+  dir = d; push = 0; flight = null; cancelAnimationFrame(raf); swing();
   if (d) go(); else settle();
   buttons();
 }
 function go() { cancelAnimationFrame(raf); last = performance.now(); raf = requestAnimationFrame(tick); }
 /** At one point the camera turns from above to the ground. Never stop halfway: the two would show at once. */
 function settle() {
+  if (still() && pos !== Math.round(pos)) { pos = Math.round(pos); draw(); }
+  offTheTurn();
+}
+function offTheTurn() {
   const turn = model.plan?.mode === 'turn' ? pos - cam.start - (model.plan.tops - 1) : 0;
   if (turn > 0 && turn < 1) { pos = cam.start + model.plan.tops - 1 + Math.round(turn); draw(); }
 }
 function tick(now) {
   const dt = Math.min(250, Math.max(0, now - last)); last = now;
   const before = pos;
+  if (flight) { // off slowly, fast in the middle, and a soft landing
+    flight.at = Math.min(1, flight.at + dt / 1000 / flight.length);
+    const u = flight.at; pos = flight.from + (flight.to - flight.from) * u * u * u * (u * (6 * u - 15) + 10); draw();
+    if (u < 1) raf = requestAnimationFrame(tick); else run(0);
+    return;
+  }
   pos = Math.min(cam.end, Math.max(0, pos + (push || dir * speed() * (1 + 3 * quiet)) * dt / 1000));
   if (pos !== before) draw();
   if (dir && (dir > 0 ? pos >= cam.end : pos <= 0)) return run(0);
@@ -84,12 +96,65 @@ export function forward() { if (!cam?.end) return; if (pos >= cam.end) { pos = 0
 function step(d) { run(0); pos = Math.min(cam.end, Math.max(0, d > 0 ? Math.floor(pos + 1.001) : Math.ceil(pos - 1.001))); draw(); buttons(); }
 export const pause = () => { letGo(); if (dir) run(0); };
 
-/** Show a picture, from the whole Moon. */
-export function show(m) {
-  if (cam) { letGo(); run(0); pos = 0; }
+/** Show a picture, from the whole Moon. With `stay`, the view keeps the width it had. */
+export function show(m, stay) {
+  if (cam) { letGo(); if (dir || push || !stay) run(0); }
+  const k = stay && cam?.deep && pos > 0 ? aim(model, cam, pos).k : 0;
+  pos = 0; if (k) cam = null;
   model = m; shapes = moonShapes(m); box = null;
   measure(true);
+  if (k && cam?.deep) { // the same width is at another position now
+    let a = 0, b = cam.end;
+    for (let i = 0; i < 40; i++) { const c = (a + b) / 2; if (aim(m, cam, c).k < k) a = c; else b = c; }
+    pos = b; draw(); offTheTurn();
+  }
   if (cam) buttons();
+}
+
+/** The object at a point on the screen, or null. A finger is big, so near is good enough, and a tap on a name counts too. When objects overlap, the smallest one wins. */
+function objectAt(px, py) {
+  const f = cam.at(pos), s = f.scenes.at(-1), spots = [], put = (o, x0, y0, x1, y1) => { if (Math.max(x1 - x0, y1 - y0) > 5) spots.push({ o, x0, y0, x1, y1, area: (x1 - x0) * (y1 - y0) }); };
+  if (s) for (const { o, seen: b } of inRow(model, s.v, [0, 0, cam.W, cam.H])) put(o, b.x0, b.y0, b.x1, b.y1);
+  if (f.photo) {
+    const [k, , , d, x, y] = f.photo;
+    for (const { object, box: b } of model.placed) put(object, b.x0 * k + x, b.y0 * d + y, b.x1 * k + x, b.y1 * d + y);
+    if (f.space) for (const g of model.giants.row) { const w = g.o.size_m.width * f.space.k / 2, h = g.o.size_m.height * f.space.k / 2, cx = f.space.x + g.x * f.space.k; put(g.o, cx - w, f.space.y - h, cx + w, f.space.y + h); }
+  }
+  for (const t of shot.querySelectorAll('text[data-id]')) { const r = t.getBoundingClientRect(); if (px > r.left - 6 && px < r.right + 6 && py > r.top - 4 && py < r.bottom + 4) return model.all.find(o => o.id === t.dataset.id); }
+  for (const b of spots) b.off = Math.hypot(Math.max(b.x0 - px, 0, px - b.x1), Math.max(b.y0 - py, 0, py - b.y1)); // 0 inside the box
+  return spots.filter(b => b.off < 24).sort((a, b) => a.off - b.off || a.area - b.area)[0]?.o ?? null;
+}
+/** The best place to look at these objects: one fills about half the view, and for several it is where the most of them can be seen well. */
+function bestFor(ids) {
+  const mine = o => ids.includes(o.id), win = [0, 0, cam.W, cam.H], turn = model.plan?.mode === 'turn' ? cam.start + model.plan.tops - 1 : NaN;
+  if (!cam.deep || !model.all.some(mine)) return 0; // the big ones are seen from all the way out
+  const alone = model.all.filter(mine).length === 1;
+  let best = cam.end, top = -Infinity;
+  for (let p = cam.start; p <= cam.end + 1e-6; p += .1) {
+    if (p > turn && p < turn + 1) continue;
+    const rows = inRow(model, cam.at(p).scenes.at(-1).v, win).filter(r => mine(r.o)), good = rows.filter(r => r.whole && r.box.y0 >= cam.top + 16 && r.box.y1 <= cam.H - DOCK + 4 && (alone || r.big >= .06 * cam.W));
+    const score = alone ? good.length ? -Math.abs(good[0].w - .55) - Math.max(0, .3 - Math.max(good[0].w, good[0].h)) : -9 - Math.abs((rows[0]?.w ?? 0) - .9) : good.length + good.reduce((a, r) => a + r.big, 0) / cam.W * .2;
+    if (score > top) { top = score; best = p; }
+  }
+  return still() ? Math.min(cam.end, Math.round(best)) : best;
+}
+/** Fly straight to the best view of these objects. */
+export function flyTo(ids) {
+  if (!cam) return;
+  letGo(); run(0);
+  const to = bestFor(ids);
+  if (still()) { pos = to; draw(); return buttons(); }
+  if (Math.abs(to - pos) < .05) return;
+  flight = { from: pos, to, at: 0, length: Math.min(3.6, 1.4 + Math.abs(to - pos) * .05) }; dir = Math.sign(to - pos);
+  swing(); go(); buttons();
+}
+/** How wide the view is right now, in metres, and whether it looks from the ground. */
+export const viewNow = () => ({ width: cam.W / aim(model, cam, pos).k, ground: cam.at(pos).scenes.at(-1)?.kind === 'side' });
+/** Can an object be seen in the view right now? */
+export function sees(o) {
+  const s = cam.at(pos).scenes.at(-1), size = o.zoomable ? longest(o) / viewNow().width : 0, r = s && inRow(model, s.v, [0, 0, cam.W, cam.H]).find(r => r.o.id === o.id);
+  if (!s) return size > .03 && size < 1;
+  return !!r && r.big > .05 * cam.W && r.shows > .3;
 }
 
 /* ---------- the zoom dot ---------- */
@@ -129,15 +194,21 @@ function letGo() {
   $('lever').setAttribute('aria-valuenow', 0); $('lever').setAttribute('aria-valuetext', 'Stopped');
   run(0);
 }
-function setUpLever(onTap) {
+const FLICK = 320, FLICK_FAR = 24; // a flick is a drag that lets go within this many milliseconds, after at least this many pixels
+function setUpLever(onTap, onFlick) {
   const lever = $('lever'), hit = lever.querySelector('.hit'), keys = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 };
   let from = null; // where the finger went down. Lifting it without moving is a tap.
-  hit.onpointerdown = e => { if (e.button || from) return; e.preventDefault(); hit.setPointerCapture(e.pointerId); from = { x: e.clientX, knob: knobAt }; };
+  hit.onpointerdown = e => { if (e.button || from) return; e.preventDefault(); hit.setPointerCapture(e.pointerId); from = { x: e.clientX, knob: knobAt, pos, time: e.timeStamp }; };
   hit.onpointermove = e => {
     if (!from || (!held && Math.abs(e.clientX - from.x) < 6)) return;
     from.far = true; pushTo(Math.min(1, Math.max(-1, from.knob + (e.clientX - from.x) / (REACH * lever.getBoundingClientRect().width / 180))));
   };
-  hit.onpointerup = () => { if (from && !from.far) onTap(); };
+  hit.onpointerup = e => {
+    if (!from) return;
+    if (!from.far) return onTap();
+    if (e.timeStamp - from.time > FLICK || Math.abs(e.clientX - from.x) < FLICK_FAR) return;
+    letGo(); pos = from.pos; draw(); buttons(); onFlick(); // the zoom stays where it was
+  };
   hit.onlostpointercapture = () => { from = null; letGo(); };
   hit.oncontextmenu = e => e.preventDefault();
   lever.onkeydown = e => { if (keys[e.key]) { e.preventDefault(); pushTo(keys[e.key] * (e.shiftKey ? 1 : .55)); } else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onTap(true); } };
@@ -145,14 +216,14 @@ function setUpLever(onTap) {
   lever.onblur = letGo;
   moveKnob(0);
 }
-/** getSpeed(): views a second for the buttons. onChange: what the zoom is doing. onTap: the zoom dot was tapped. */
-export function setUpPlayer(getSpeed, onChange, onTap) {
+/** getSpeed(): views a second for the buttons. onChange: what the zoom is doing. onTap: the zoom dot was tapped. onFlick: it was flicked to a side. onTouch(object, x, y): the picture was tapped while the zoom stood still, and object is what is there, or null. */
+export function setUpPlayer(getSpeed, onChange, onTap, onFlick, onTouch) {
   speed = getSpeed; changed = onChange;
   svg = el('svg', { 'aria-hidden': 'true' }); shot = el('g'); svg.append(shot); $('frame-svg').replaceChildren(svg);
   $('p-down').onclick = () => dir > 0 ? run(0) : forward();
   $('p-up').onclick = () => { if (dir < 0) run(0); else if (pos > 0) run(-1); };
-  $('frame').onclick = () => { if (dir) run(0); };
-  setUpLever(onTap);
+  $('frame').addEventListener('click', e => { if (dir) run(0); else if (cam) onTouch(objectAt(e.clientX, e.clientY), e.clientX, e.clientY); });
+  setUpLever(onTap, onFlick);
   new ResizeObserver(() => { if (cam) { measure(); buttons(); } }).observe($('frame'));
   document.addEventListener('visibilitychange', () => { if (document.hidden && cam) { letGo(); run(0); } });
   document.addEventListener('keydown', e => {
