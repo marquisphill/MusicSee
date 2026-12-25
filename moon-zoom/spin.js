@@ -1,5 +1,5 @@
 // The round Moon as a ball that turns: NASA's map of the whole Moon, drawn where the picture of the round Moon is, with the same camera.
-import { DISC, CAMERA } from './engine/geometry.mjs?v=be926c5c';
+import { DISC, CAMERA } from './engine/geometry.mjs?v=375a4414';
 
 const VERTEX = 'attribute vec2 p;varying vec2 at;void main(){at=p*vec2(.5,-.5)+.5;gl_Position=vec4(p,0.,1.);}';
 // Everything is in Moon radii. The map has its brightness in the top half and its heights in the bottom half. The Sun stays put while the Moon turns.
@@ -43,15 +43,13 @@ export function makeBall(canvas, src, onReady) {
   gl.uniform4f(at('box'), DISC.x0 - CAMERA.x, DISC.y0 - CAMERA.y, DISC.width, DISC.height);
   gl.uniform3f(at('moon'), ...CAMERA.moon); gl.uniform1f(at('focal'), CAMERA.focal);
   let ready = false;
-  const map = new Image();
-  map.onload = () => {
+  fetch(src).then(r => { if (!r.ok) throw new Error(`${src}: ${r.status}`); return r.blob(); }).then(createImageBitmap).then(map => {
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, gl.LUMINANCE, gl.UNSIGNED_BYTE, map);
     for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
     for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
     ready = true; onReady();
-  };
-  map.src = src;
+  }).catch(e => console.error(e)); // without its map the Moon stays as it was, and only what lies on it turns
   return {
     lost: () => gl.isContextLost(),
     size(n) { if (canvas.width !== n) { canvas.width = canvas.height = n; gl.viewport(0, 0, n, n); gl.uniform1f(at('pixel'), 1.5 * Math.sqrt(2 / n)); } },
