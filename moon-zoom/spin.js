@@ -1,5 +1,5 @@
 // The round Moon as a ball that turns: NASA's map of the whole Moon, drawn where the picture of the round Moon is, with the same camera.
-import { DISC, CAMERA } from './engine/geometry.mjs?v=de587f65';
+import { DISC, CAMERA } from './engine/geometry.mjs?v=e13e292b';
 
 const VERTEX = 'attribute vec2 p;varying vec2 at;void main(){at=p*vec2(.5,-.5)+.5;gl_Position=vec4(p,0.,1.);}';
 // Everything is in Moon radii. The map has its brightness in the top half and its heights in the bottom half. The Sun stays put while the Moon turns.

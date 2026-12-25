@@ -5,9 +5,9 @@ Show these in the app under Sources.
 - **Photo:** NASA, Artemis II crew, April 2026. The exact image ID was not confirmed. Credit NASA, and don't suggest NASA endorses the app.
 - **Round Moon** (`assets/moon-round.webp`): the same photo, cut out. The bottom isn't in the photo, so it is filled in with plain grey.
 - **Camera distance:** NASA's published closest approach, 6,545 km (4,067 mi). No published distance was found for this exact photo.
-- **Portugal, Sicily, Iceland, France, Egypt, Mongolia and Kazakhstan:** Natural Earth (public domain), through the world-atlas package.
-- **Japan, Italy, the United Kingdom, the United States, Russia, China, Canada, Brazil and Australia, and the land on Earth:** Natural Earth (public domain).
-- **Vatican City, and its hole in Italy:** border © OpenStreetMap contributors (ODbL), through the @geo-maps package.
+- **Sicily:** Natural Earth (public domain), through the world-atlas package.
+- **Countries, and the land on Earth:** Natural Earth (public domain), except the small countries below.
+- **Small countries** (Andorra, Antigua and Barbuda, Bahrain, Barbados, Cape Verde, Comoros, Dominica, Grenada, Kiribati, Liechtenstein, Luxembourg, Maldives, Malta, Marshall Islands, Mauritius, Micronesia, Monaco, Nauru, Palau, Saint Lucia, Samoa, San Marino, Sao Tome and Principe, Seychelles, Singapore, St Kitts and Nevis, St Vincent and the Grenadines, Tonga, Tuvalu, Vatican City and its hole in Italy): borders and coasts © OpenStreetMap contributors (ODbL), through the @geo-maps packages.
 - **The 50 states and the Big Island:** US Census Bureau (public domain). Texas, Colorado and the Big Island came through the us-atlas package, the rest through github.com/loganpowell/census-geojson (1:500,000, 2019).
 - **New York City:** borough boundaries from github.com/dwillis/nyc-maps.
 - **Lake Superior, Lake Okeechobee and Central Park:** © OpenStreetMap contributors (ODbL), through Overture Maps release 2026-12-16.0. Simplified. Okeechobee includes the marsh inside the dike.
