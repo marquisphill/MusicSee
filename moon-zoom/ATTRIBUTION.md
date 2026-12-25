@@ -12,6 +12,7 @@ Show these in the app under Sources.
 - **New York City:** borough boundaries from github.com/dwillis/nyc-maps.
 - **Lake Okeechobee:** GSHHG shoreline (LGPL), extended to the Herbert Hoover Dike. The dike edge is approximate.
 - **Lake Superior:** GSHHG shoreline by Paul Wessel and Walter Smith (LGPL), cut at the mouth of the St Marys River and simplified.
+- **Mount Everest and Uluru:** shapes traced from Terrain Tiles (Mapzen), accessed December 2026 from registry.opendata.aws/terrain-tiles. SRTM and GMTED2010 terrain data courtesy of the U.S. Geological Survey. Australia terrain data © Commonwealth of Australia (Geoscience Australia) 2017.
 - **Golden Gate Bridge:** Golden Gate Bridge District statistics. Simplified drawing.
 - **Blue whale:** 30 m adult. Proportions are estimated.
 - **Phobos, the asteroid, Central Park, buildings, vehicles, animals, astronaut, ball, card and coin:** drawn for this app from published sizes. Sources and estimates are in each object file.
