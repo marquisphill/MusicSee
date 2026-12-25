@@ -10,6 +10,8 @@ See how big real things are next to the Moon, all at one true scale, from giant 
 |---|---|
 | `index.html`, `style.css`, `app.js` | The page, what is on the Moon, the Library, adding objects, saved scenes, and which buttons show (`dock`) |
 | `deck.js` | A category's cards: swipe through them like a Rolodex |
+| `quick.js` | Quick add: the small reels of objects and categories over the zoom. A flick of the zoom dot opens it. |
+| `idle.js` | The quiet Compare object sizes button. It shows after 5 seconds without a touch, then 6, 7 and so on. |
 | `gloop.js` | The gloopy button motion |
 | `intro.js` | The opening: photo, dot, the word MoonZoom and the two buttons. `T` holds the timing. |
 | `player.js` | The zoom: its buttons and the yellow zoom dot |
@@ -17,6 +19,7 @@ See how big real things are next to the Moon, all at one true scale, from giant 
 | `engine/` | Scale math, the zoom plan and file checks |
 | `objects/` | The Library. One file per object, each with its math. |
 | `categories.json` | The Library's categories, in the order they show. `concept` marks the ones under Concept objects; the rest are Single objects. `first` is the object a category opens with; the others follow by size. |
+| `scenes.json` | The ready-made scenes on the Compare page. `kind` is `human` or `natural`. Each needs at least 8 objects. Its picture is drawn from the zoom itself (`zoomStrip` in `render.js`), so it always matches. |
 | `library.json` | All of `objects/` in one file. Made by `build.mjs`, so don't edit it. |
 | `prompt/object-prompt.txt` | What visitors give their own AI |
 | `docs/OBJECT-FORMAT.md` | The object file, and what the browser saves |

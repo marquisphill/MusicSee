@@ -2,6 +2,7 @@
  { "id": "countries", "name": "Countries", "blurb": "Real borders, laid on the Moon at true size." },
  { "id": "places", "name": "States, cities and lakes", "blurb": "Smaller places you may know." },
  { "id": "animals", "name": "Animals", "blurb": "Living and long gone." },
+ { "id": "nature", "name": "Land and plants", "blurb": "Mountains, rocks, trees and seeds." },
  { "id": "household", "name": "Household objects", "blurb": "Things you have at home." },
  { "id": "space", "name": "Space objects", "blurb": "Moons, rocks, planets and the things we sent up." },
  { "id": "landmarks", "name": "Landmarks", "blurb": "Famous buildings and bridges." },

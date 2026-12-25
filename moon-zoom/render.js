@@ -1,7 +1,7 @@
 // Draws the picture as SVG: the objects and names on the Moon, and every view of the zoom.
-import { LAYOUT, MAX_MOON, MAX_ZOOM, planZoom, planMoon, planWrap, planBeside, hasSide, longest } from './engine/plan.mjs?v=3f77932b';
-import { placeOnMoon, wrapRing, LIMB, DISC, MOON_R, bbox } from './engine/geometry.mjs?v=3f77932b';
-import { extent, moonShare, beside, LIMITS } from './engine/object-format.mjs?v=3f77932b';
+import { LAYOUT, MAX_MOON, MAX_ZOOM, planZoom, planMoon, planWrap, planBeside, hasSide, longest } from './engine/plan.mjs?v=ab7f0bb2';
+import { placeOnMoon, wrapRing, LIMB, DISC, MOON_R, bbox } from './engine/geometry.mjs?v=ab7f0bb2';
+import { extent, moonShare, beside, LIMITS } from './engine/object-format.mjs?v=ab7f0bb2';
 
 const NS = 'http://www.w3.org/2000/svg';
 const OR = '#ffd52e', WH = '#ffffff';
@@ -55,7 +55,7 @@ function readable(hex) {
 const two = v => +v.toPrecision(2);
 const commas = v => v.toLocaleString('en-US', { maximumFractionDigits: 20 });
 const millions = m => m >= 1e12 ? commas(+(m / 1e12).toPrecision(3)) + ' billion km' : commas(+(m / 1e9).toPrecision(3)) + ' million km';
-const width = m => m >= 1e9 ? millions(m) : m >= 1e4 ? commas(Math.round(m / 1e3)) + ' km' : m >= 1e3 ? r1(m / 1e3) + ' km' : m >= 10 ? Math.round(m) + ' m' : m >= 1 ? r1(m) + ' m' : m >= .1 ? Math.round(m * 100) + ' cm' : r1(m * 100) + ' cm';
+export const width = m => m >= 1e9 ? millions(m) : m >= 1e4 ? commas(Math.round(m / 1e3)) + ' km' : m >= 1e3 ? r1(m / 1e3) + ' km' : m >= 10 ? Math.round(m) + ' m' : m >= 1 ? r1(m) + ' m' : m >= .1 ? Math.round(m * 100) + ' cm' : r1(m * 100) + ' cm';
 /** A length to three digits, for real sizes: 1.75 m, 828 m, 2.74 km. */
 export const dim = m => { if (m >= 1e9) return millions(m); const [v, u] = m >= 1e3 ? [m / 1e3, 'km'] : m >= 1 ? [m, 'm'] : m >= .01 ? [m * 100, 'cm'] : [m * 1000, 'mm']; return `${commas(v >= 100 ? Math.round(v) : +v.toPrecision(3))} ${u}`; };
 const r1 = v => Math.round(v * 10) / 10;
@@ -311,7 +311,7 @@ function drawScene(m, v, win, row) {
   return g;
 }
 /** The objects that show in a view, biggest first. x, y = where the object's 0,0 lands. box = the whole object, seen = the part in the window. */
-function inRow(m, v, win) {
+export function inRow(m, v, win) {
   const k = v.pxPerM, tx = v.x, ground = v.originY, sideView = v.kind === 'side', out = [];
   for (const o of m.all) {
     if (sideView && !hasSide(o)) continue;
@@ -388,12 +388,12 @@ const SPACE_STEP = .45; // how much closer each view gets on the way in to the M
  * The camera for a screen W x H, as photoCamera below. When something is bigger than the Moon or wraps around it, it starts further out:
  * position 0 shows the whole round Moon with the bigger objects beside it, and `pre` is the photo.
  */
-export function makeCamera(m, W, H, top = 0) {
-  const inner = photoCamera(m, W, H, top), { s0, p0 } = inner;
+export function makeCamera(m, W, H, top = 0, low = DOCK) {
+  const inner = photoCamera(m, W, H, top, low), { s0, p0 } = inner;
   const whole = { s: s0, x: p0[0], y: p0[1] };
   if (!m.round) return { ...inner, pre: 0, deep: !!m.plan, nameViews: [whole] };
   const { x0, x1, height, row } = m.giants, D = 2 * MOON_R * 1000, small = W < 640, fs = clamp(W * .019, 15, 26);
-  const l = small ? 14 : 24, r = W - l, t = top + fs + 14, b = Math.max(t + 60, small ? H - DOCK : H - DOCK + 24); // clear of the caption and the buttons
+  const l = small ? 14 : 24, r = W - l, t = top + fs + 14, b = Math.max(t + 60, small ? H - low : H - low + 24); // clear of the caption and the buttons
   const near = Math.min(s0, (r - l) / DISC.width, (b - t) / DISC.height); // the whole round Moon fills the space
   const k0 = Math.min((r - l) / (x1 - x0), (b - t) / height), sA = Math.min(k0 * D / DISC.width, s0 * .97);
   const pre = clamp(Math.round(Math.log(s0 / sA) / SPACE_STEP), 2, 60);
@@ -412,7 +412,7 @@ export function makeCamera(m, W, H, top = 0) {
   } };
 }
 /** The objects beside the Moon with their names, in screen pixels. The Moon itself is an image under this. */
-export function drawBeside(m, v, W, H, top) {
+export function drawBeside(m, v, W, H, top, ruler = true) {
   const g = el('g', { opacity: v.op < 1 ? r2(v.op) : null }), win = [0, 0, W, H], fs = clamp(W * .019, 15, 26), low = [], names = [], R = MOON_R * 1000 * v.k;
   for (const { o, x } of m.giants.row) {
     const w = o.size_m.width * v.k, h = o.size_m.height * v.k, cx = v.x + x * v.k;
@@ -435,7 +435,7 @@ export function drawBeside(m, v, W, H, top) {
     if (o < 1) t.setAttribute('opacity', r2(o));
     g.append(t);
   }
-  g.append(scaleBar(16, barY(W, H), v.k).node);
+  if (ruler) g.append(scaleBar(16, barY(W, H), v.k).node);
   return g;
 }
 function spaceCaption(m, cam, pos) {
@@ -443,16 +443,16 @@ function spaceCaption(m, cam, pos) {
   return { width: width(cam.W / v.k) + ' wide', see: seen.length ? `The Moon beside ${seen.length > 2 ? `${says(seen[0].o)} and ${seen.length - 1} more` : seen.map(r => says(r.o)).join(' and ')}` : 'The whole Moon' };
 }
 /**
- * The camera for a screen W x H, with `top` pixels taken by the caption. Position 0 is the whole photo, `start` is view 1 and `end` is the last view.
+ * The camera for a screen W x H, with `top` pixels taken by the caption and `low` by the buttons. Position 0 is the whole photo, `start` is view 1 and `end` is the last view.
  * The frame never changes size: every view is exactly as wide as the screen.
  */
-function photoCamera(m, W, H, top = 0) {
+function photoCamera(m, W, H, top, low) {
   const { plan } = m;
-  const s0 = Math.min(W / 1920, H / 1280), p0 = [(W - 1920 * s0) / 2, Math.max(0, Math.min((H - 1280 * s0) / 2, H - 1280 * s0 - DOCK))]; // in the middle, but above the buttons when there is room
+  const s0 = Math.min(W / 1920, H / 1280), p0 = [(W - 1920 * s0) / 2, Math.max(0, Math.min((H - 1280 * s0) / 2, H - 1280 * s0 - low))]; // in the middle, but above the buttons when there is room
   if (!plan) return { W, H, s0, p0, top, start: 0, end: 0, at: () => ({ photo: [s0, 0, 0, s0, ...p0], names: 1, scenes: [], view: -1 }) }; // nothing to zoom in on
-  const floor = Math.min(.82 * H, .5 * H + .16 * W, H - DOCK - 10);
+  const floor = Math.min(.82 * H, .5 * H + .16 * W, H - low - 10);
   // The planned views, then as many more as it takes to end on the smallest object, large and in the middle.
-  const { width: sw, height: sh, depth: sd } = m.small.size_m, isSide = plan.mode === 'turn', end = plan.views.at(-1), room = Math.max(80, isSide ? floor - top - 40 : H - top - DOCK);
+  const { width: sw, height: sh, depth: sd } = m.small.size_m, isSide = plan.mode === 'turn', end = plan.views.at(-1), room = Math.max(Math.min(80, .45 * H), isSide ? floor - top - 40 : H - top - low);
   const close = Math.min(end.widthM, Math.max(sw / .55, (isSide ? sh : sd) * W / room)), more = Math.max(1, Math.ceil(Math.log(end.widthM / close) / .3)), middle = .5 - sw / 2 / close;
   const views = [...plan.views, ...Array.from({ length: more }, (_, i) => ({ kind: end.kind, widthM: end.widthM * (close / end.widthM) ** ((i + 1) / more) }))], L = views.length - 1, kOf = v => W / v.widthM;
   const at = placeOnMoon([[plan.targetX, plan.anchorY], [plan.targetX + 1, plan.anchorY], [plan.targetX, plan.anchorY + 1]], plan.normal).px;
@@ -467,7 +467,7 @@ function photoCamera(m, W, H, top = 0) {
     const one = (kind, op) => ({ kind, op, v: { kind, pxPerM: k, x: mix(line(i), line(Math.min(L, i + 1)), u) * W, originY: kind === 'side' ? floor : H / 2 } });
     return a.kind === b.kind ? [one(a.kind, 1)] : [one(a.kind, 1), one(b.kind, clamp((u - .35) / .3))].filter(x => x.op);
   };
-  return { W, H, s0, p0, top, start, end: start + L, last: L, view: i => flat(i, 0)[0].v, at(pos) {
+  return { W, H, s0, p0, top, target: T, start, end: start + L, last: L, view: i => flat(i, 0)[0].v, at(pos) {
     if (pos >= start) { const i = Math.min(L, Math.floor(pos - start + 1e-9)); return { scenes: flat(i, clamp(pos - start - i)), view: clamp(Math.round(pos - start), 0, L) }; }
     const u = pos / start, s = s0 * (s1 / s0) ** u, f = (s - s0) / (s1 - s0), w = u * u * (3 - 2 * u);
     const M = [mix(1, N[0], w), mix(0, N[1], w), mix(0, N[2], w), mix(1, N[3], w)].map(v => v * s);
@@ -484,7 +484,7 @@ export function frameOnMoon(m, W, H) {
   return el('path', { d: pathOf(placeOnMoon(r, plan.normal).px), fill: 'none', stroke: OR, 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' });
 }
 /** One flat scene with its names, in screen pixels. Names keep one size and glide with their objects. `top` is the room the caption and buttons need. */
-export function drawFrame(m, { v, kind, op }, W, H, top) {
+export function drawFrame(m, { v, kind, op }, W, H, top, ruler = true) {
   const win = [0, 0, W, H], k = v.pxPerM, row = inRow(m, v, win), g = el('g', { opacity: op < 1 ? r2(op) : null }, drawScene(m, v, win, row));
   const isTop = kind === 'top', fs = clamp(W * .019, 15, 26);
   const say = (s, x, y, o = 1, max = W - 24, col = WH) => { const z = fitSize(s, max, fs, 9), w = textWidth(s, z), t = text(s, clamp(x, w / 2 + 12, Math.max(w / 2 + 12, W - w / 2 - 12)), y, r2(z), col, 'middle'); if (o < 1) t.setAttribute('opacity', r2(o)); g.append(t); };
@@ -493,19 +493,90 @@ export function drawFrame(m, { v, kind, op }, W, H, top) {
   for (const { o, box, seen, big, shows } of [...row].reverse()) {
     const s = short(o), z = fitSize(s, W * .5, fs, 9), w = textWidth(s, z), vis = seen.x1 - seen.x0, cut = box.x0 < 0 ? clamp((vis - w * .7) / (w * .5)) : 1;
     const o1 = clamp((big - .035 * W) / (.03 * W)) * cut * clamp((shows - .2) / .12);
-    if (!o1) continue;
+    if (!o1 || (!ruler && (o1 < .9 || big < .1 * W))) continue; // small pictures only name what is easy to see
     const x = clamp((seen.x0 + seen.x1) / 2, w / 2 + 12, W - w / 2 - 12);
     let y = Math.max(roof, box.y0 - 12);
     if (isTop && box.y0 < roof) y = Math.max(roof, mix(seen.y0, seen.y1, .3));
     for (const t of low) { const touch = Math.min(x + w / 2, t.x1) - Math.max(x - w / 2, t.x0) + 14; if (touch > 0 && y > t.y - z * 1.25) y = mix(y, t.y - z * 1.25, clamp(touch / 28)); }
-    if (y < fs + 6) continue;
+    if (y < (ruler ? fs + 6 : roof - 4)) continue;
     low.push({ x0: x - w / 2, x1: x + w / 2, y });
     say(s, x, y, o1, W * .5);
   }
   // Nothing big enough to name yet: circle the spot where the zoom is headed.
   const lead = row.reduce((a, r) => !a || r.big > a.big ? r : a, null), faint = lead ? clamp((.05 * W - lead.big) / (.02 * W)) : 0;
   if (faint) { const x = clamp((lead.box.x0 + lead.box.x1) / 2, 14, W - 14), c = ring(x, (lead.box.y0 + lead.box.y1) / 2, Math.max(12, lead.big / 2 + 8), OR, 2.5); c.setAttribute('opacity', r2(faint)); g.append(c); say(`${short(lead.o)} is here`, x, (lead.box.y0 + lead.box.y1) / 2 - Math.max(12, lead.big / 2 + 8) - 10, faint, W - 24, OR); }
-  g.append(scaleBar(16, barY(W, H), k).node);
+  if (ruler) g.append(scaleBar(16, barY(W, H), k).node);
   g.quiet = faint; // nothing to look at yet, so the player hurries on
   return g;
+}
+
+/* ---------- the whole zoom in one tall picture ---------- */
+/** Where the zoom is headed at a position: the target's spot on the screen, and pixels per metre there. */
+export function aim(m, cam, pos) {
+  const { photo, scenes } = cam.at(pos);
+  if (!photo) { const { v } = scenes.at(-1); return { k: v.pxPerM, x: v.x, y: v.originY }; }
+  const [a, b, c, d, e, f] = photo, [x, y] = cam.target;
+  return { k: Math.sqrt(Math.abs(a * d - b * c)) * m.plan.photoPxPerKm / 1000, x: a * x + c * y + e, y: b * x + d * y + f };
+}
+const STEP_IN = 9, STEP_MIN = 1.3, FEWEST = 8; // how many times closer one step can get, the least that is worth a step, and the fewest steps
+/** The positions worth showing: the whole Moon, each object when it fills its view, the last view, and enough in between that no step is too big a jump. */
+function stops(m, cam) {
+  const whole = p => { // never between the view from above and the view from the ground
+    const i = p - cam.start, turn = m.plan.tops - 1;
+    return m.plan.mode === 'turn' && i > turn && i < turn + 1 ? cam.start + turn + Math.round(i - turn) : p;
+  }, wide = p => cam.W / aim(m, cam, p).k, best = new Map(), win = [0, 0, cam.W, cam.H];
+  for (let p = cam.start; p <= cam.end; p += .1) {
+    const { scenes } = cam.at(p);
+    if (scenes.length === 1) for (const r of inRow(m, scenes[0].v, win)) if (r.whole && r.w <= .6 && r.box.y0 >= cam.top + 16) best.set(r.o, p);
+  }
+  let list = [0];
+  for (const p of [...best.values()].sort((a, b) => a - b)) if (wide(list.at(-1)) / wide(p) >= STEP_MIN) list.push(p);
+  while (list.length > 1 && wide(list.at(-1)) / wide(cam.end) < STEP_MIN) list.pop();
+  list.push(cam.end);
+  const jump = i => wide(list[i]) / wide(list[i + 1]);
+  for (;;) {
+    const i = list.slice(1).reduce((a, _, j) => jump(j) > jump(a) ? j : a, 0);
+    if (jump(i) <= STEP_IN && list.length >= FEWEST) return list;
+    const n = Math.max(2, Math.ceil(Math.log(jump(i)) / Math.log(STEP_IN))), more = [];
+    for (let j = 1; j < n; j++) {
+      const goal = wide(list[i]) * jump(i) ** (-j / n);
+      let a = list[i], b = list[i + 1];
+      for (let q = 0; q < 24; q++) { const c = (a + b) / 2; if (wide(c) > goal) a = c; else b = c; }
+      more.push(whole(b));
+    }
+    list.splice(i + 1, 0, ...more);
+  }
+}
+/** Every step of the zoom, one under the other. The yellow box in each step is what the next one shows. It is drawn by the same camera as the zoom, so it is what people will see. */
+export function zoomStrip(m) {
+  const W = 300, H = 150, GAP = 30, cam = makeCamera(m, W, H, 22, 12), list = stops(m, cam), aims = list.map(p => aim(m, cam, p)), yOf = i => i * (H + GAP);
+  const svg = el('svg', { viewBox: `0 0 ${W} ${yOf(list.length) - GAP}`, role: 'img', 'aria-label': `The zoom in ${list.length} steps, from the whole Moon to ${inWords(m.small)}` }), over = el('g');
+  const shapes = moonShapes(m);
+  list.forEach((p, i) => {
+    const f = cam.at(p), y = yOf(i), box = el('svg', { x: 0, y, width: W, height: H, viewBox: `0 0 ${W} ${H}` }, rect(0, 0, W, H, { fill: '#000' }));
+    if (f.photo) {
+      const t = `matrix(${f.photo.map(v => +v.toFixed(5)).join(' ')})`, s = f.photo[0];
+      if (m.round) box.append(el('image', { href: 'assets/moon-round.webp', x: 20, y: 204, width: 1884, height: 1896, transform: t }));
+      if (f.sky !== 0) box.append(el('image', { href: 'assets/moon.jpg', width: 1920, height: 1280, transform: t, opacity: f.sky ?? 1 }));
+      const g = shapes.cloneNode(true), used = []; g.setAttribute('transform', t); box.append(g);
+      if (f.space) box.append(drawBeside(m, f.space, W, H, cam.top, false));
+      if (!f.space || f.names) for (const { object: o, box: b } of m.placed) {
+        const z = fitSize(short(o), 110, 13, 9), half = textWidth(short(o), z) / 2, cx = (b.x0 + b.x1) / 2 * s + f.photo[4], cy = (b.y0 + b.y1) / 2 * s + f.photo[5] + 4, x = clamp(cx, half + 6, W - half - 6);
+        const at = { x0: x - half, x1: x + half, y0: cy - z, y1: cy };
+        if ((b.x1 - b.x0) * s < 8 || cx < 0 || cx > W || cy < 38 || cy > H - 6 || used.some(u => hit(u, at))) continue;
+        used.push(at); box.append(text(short(o), x, cy, z, WH, 'middle'));
+      }
+    }
+    box.append(...f.scenes.map(v => drawFrame(m, v, W, H, cam.top, false)));
+    svg.append(box, rect(.75, y + .75, W - 1.5, H - 1.5, { fill: 'none', stroke: '#fff', 'stroke-opacity': .28, 'stroke-width': 1.5, rx: 3 }));
+    if (i < list.length - 1) {
+      const a = aims[i], b = aims[i + 1], q = a.k / b.k, x0 = clamp(a.x - b.x * q, 1, W - 3), x1 = clamp(a.x + (W - b.x) * q, x0 + 2, W - 1), y0 = clamp(a.y - b.y * q, 1, H - 3), y1 = clamp(a.y + (H - b.y) * q, y0 + 2, H - 1), next = yOf(i + 1);
+      over.append(el('path', { d: pathOf([[x0, y + y1], [x1, y + y1], [W, next], [0, next]]), fill: OR, 'fill-opacity': .2 }), line([[x0, y + y1], [0, next]], 1, OR, .6), line([[x1, y + y1], [W, next]], 1, OR, .6),
+        rect(x0, y + y0, x1 - x0, y1 - y0, { fill: OR, 'fill-opacity': x1 - x0 < 5 ? 1 : .08, stroke: OR, 'stroke-width': 1.6 }));
+      if (x1 - x0 < 9) over.append(ring((x0 + x1) / 2, y + (y0 + y1) / 2, 7, OR, 1.6)); // too small to see: circle it
+    }
+    over.append(text(String(i + 1), 8, y + 17, 13, OR), text(`${width(W / aims[i].k)} wide`, 12 + textWidth(String(i + 1), 13), y + 17, 13));
+  });
+  svg.append(over);
+  return svg;
 }

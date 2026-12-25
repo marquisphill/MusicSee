@@ -158,3 +158,14 @@ test('a file with the old format name still opens, and is renamed', () => {
   assert.equal(O.readObject(old).object?.format, 'moon-zoom-object');
   assert.equal(O.readObject({ ...old, format: 'other' }).object, null);
 });
+
+test('every ready-made scene has 8 objects or more, of very different sizes, and fits on the Moon', () => {
+  const scenes = JSON.parse(read('../scenes.json')); assert.ok(scenes.length >= 10);
+  for (const kind of ['human', 'natural']) assert.ok(scenes.filter(s => s.kind === kind).length >= 5, kind);
+  for (const s of scenes) {
+    const list = s.ids.map(load), zoom = list.filter(o => o.zoomable), sizes = zoom.map(Z.longest); assert.ok(list.length >= 8, s.id);
+    assert.ok(Math.max(...sizes) / Math.min(...sizes) > 100, s.id); // at least a hundredfold
+    const flat = list.filter(o => !o.zoomable && !O.beside(o)), plan = Z.planZoom(zoom), byShape = Z.planMoon(flat, plan.list[0], plan.center);
+    assert.ok(!byShape.overflow.length || !Z.planWrap(flat).overflow.length, s.id);
+  }
+});
