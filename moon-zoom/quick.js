@@ -1,10 +1,11 @@
-// Quick add: a small reel of objects over the zoom, and a second reel of categories that slides out of it.
-import { makeDeck } from './deck.js?v=24eceba6';
-import { still, wobble, centre } from './gloop.js?v=24eceba6';
+// Quick add: a small reel of objects over the zoom, and a wheel of categories that rolls up out of it.
+import { makeDeck } from './deck.js?v=e94ba9cb';
+import { makeWheel } from './wheel.js?v=e94ba9cb';
+import { still, wobble, centre } from './gloop.js?v=e94ba9cb';
 
 const make = (tag, className, ...kids) => { const e = document.createElement(tag); e.className = className; e.append(...kids); return e; };
 /**
- * box: the element that holds both reels. groups(): [{ id, name }], and the first one shows first. items(id): the objects in a group. picture(object): its small picture.
+ * box: the element that holds the reel and the wheel. groups(): [{ id, name }], and the first one shows first. items(id): the objects in a group. picture(object): its small picture.
  * has(object): is it on the Moon? find(text): the categories, as { group, name, sample }, and the objects with that name. all(id, point): the last card of a group was tapped, to see it in the Library. toggle(object): put it there or take it off. Returns false when it can't. changed(): the reel opened or closed.
  */
 const ALL = { name: 'See all' }; // the last card of every group
@@ -55,9 +56,8 @@ export function makeQuick(box, { groups, items, picture, has, find, toggle, all,
       return still() ? gone() : cats.animate({ transform: ['none', 'translateY(70px)'], opacity: [1, 0] }, { duration: 180, easing: 'ease-in' }).finished.then(gone, gone);
     }
     const list = groups();
-    wheel = makeDeck(list, (card, g) => { const b = make('button', 'group', g.name); b.onclick = () => showCats(false); card.replaceChildren(b); }, Math.max(0, list.findIndex(g => g.id === group.id)),
-      i => { clearTimeout(timer); timer = setTimeout(() => { if (list[i].id !== group.id) showGroup(list[i]); }, 140); }); // once the reel comes to rest
-    cats.hidden = false; cats.replaceChildren(wheel.node);
+    wheel = makeWheel(list, Math.max(0, list.findIndex(g => g.id === group.id)), i => { clearTimeout(timer); timer = setTimeout(() => { if (list[i].id !== group.id) showGroup(list[i]); }, 140); }, () => showCats(false)); // once the wheel comes to rest
+    cats.hidden = false; cats.replaceChildren(wheel.node); wheel.settle();
     if (!still()) cats.animate({ transform: ['translateY(70px)', 'none'], opacity: [0, 1] }, { duration: 420, easing: 'cubic-bezier(.3,1.4,.5,1)' });
   }
   function set(on) {
@@ -73,9 +73,10 @@ export function makeQuick(box, { groups, items, picture, has, find, toggle, all,
   lens.onclick = () => search(true);
   seek.oninput = look;
   seek.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); seek.blur(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); search(false); } }; // Enter puts the keyboard away
-  box.addEventListener('keydown', e => { // the arrow keys turn the reel in use, not the zoom
-    if (e.target === seek || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
-    e.preventDefault(); e.stopPropagation(); (cats.contains(e.target) ? wheel : deck)?.next(e.key === 'ArrowRight' ? 1 : -1);
+  box.addEventListener('keydown', e => { // the arrow keys turn what is in use, not the zoom
+    const onWheel = !cats.hidden && (cats.contains(e.target) || e.target === more), way = (onWheel ? { ArrowUp: 1, ArrowDown: -1 } : { ArrowRight: 1, ArrowLeft: -1 })[e.key];
+    if (e.target === seek || (!way && !e.key.startsWith('Arrow'))) return;
+    e.preventDefault(); e.stopPropagation(); if (way) (onWheel ? wheel : deck)?.next(way);
   });
   return { open: () => set(true), close: () => set(false),
     /** Open on one group, at the object that pick(list) chooses. */

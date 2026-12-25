@@ -1,9 +1,10 @@
 // The zoom: starts on the whole Moon and glides through every view in one frame that never changes size.
-import { still } from './gloop.js?v=24eceba6';
-import { longest } from './engine/plan.mjs?v=24eceba6';
-import { buildModel, makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, realGaps, el, DOCK, aim, inRow, width, globeShapes, globeNames } from './render.js?v=24eceba6';
-import { DISC } from './engine/geometry.mjs?v=24eceba6';
-import { makeBall, NO_TURN, after, follow, angle, part, matrix } from './spin.js?v=24eceba6';
+import { click, notches } from './haptics.js?v=e94ba9cb';
+import { still } from './gloop.js?v=e94ba9cb';
+import { longest } from './engine/plan.mjs?v=e94ba9cb';
+import { buildModel, makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, realGaps, el, DOCK, aim, inRow, width, globeShapes, globeNames } from './render.js?v=e94ba9cb';
+import { DISC } from './engine/geometry.mjs?v=e94ba9cb';
+import { makeBall, NO_TURN, after, follow, angle, part, matrix } from './spin.js?v=e94ba9cb';
 
 const $ = id => document.getElementById(id);
 let push = 0; // views a second from the zoom dot, minus for out
@@ -81,7 +82,8 @@ function readyBall() {
   fresh.style.width = `${DISC.width}px`; fresh.style.height = `${DISC.height}px`;
   ball = makeBall(fresh, 'assets/moon-map.webp', () => { if (turned) draw(); });
 }
-function turnBy(dx, dy) { turned = after(follow(dx, dy), turned ?? NO_TURN); $('recenter').hidden = false; draw(); }
+const spinClicks = notches(.2, 6); let spun = 0;
+function turnBy(dx, dy) { spinClicks(spun += Math.hypot(dx, dy)); turned = after(follow(dx, dy), turned ?? NO_TURN); $('recenter').hidden = false; draw(); }
 function stopSpin() { cancelAnimationFrame(spinRaf); turned = whirl = null; $('frame-ball').style.visibility = 'hidden'; $('recenter').hidden = true; }
 /** Turn the Moon back to where it started. */
 export function recenter() {
@@ -310,8 +312,10 @@ export function showFlick() {
   };
   spring = requestAnimationFrame(out);
 }
+const pushClicks = notches(.2);
 function pushTo(x) {
-  if (!held) { held = true; run(0); recenter(); $('lever').classList.add('held'); buttons(); }
+  pushClicks(x);
+  if (!held) { held = true; click(); run(0); recenter(); $('lever').classList.add('held'); buttons(); }
   cancelAnimationFrame(spring); moveKnob(x);
   const force = Math.max(0, Math.abs(x) - .08) / .92, was = push;
   push = Math.sign(x) * force ** 1.7 * MAX_PUSH;
@@ -339,10 +343,10 @@ function setUpLever(onTap, onFlick) {
   };
   hit.onpointerup = e => {
     if (!from) return;
-    if (!from.far) return onTap();
+    if (!from.far) { click(12); return onTap(); }
     const off = Math.abs(e.clientX - from.x);
     if (e.timeStamp - from.time > FLICK || e.timeStamp - from.moved > FLICK_REST || off < FLICK_FAR || off < from.most - 6) return;
-    letGo(); pos = from.pos; draw(); buttons(); onFlick(); // the zoom stays where it was
+    letGo(); pos = from.pos; draw(); buttons(); click(16); onFlick(); // the zoom stays where it was
   };
   hit.onlostpointercapture = () => { from = null; letGo(); };
   hit.oncontextmenu = e => e.preventDefault();

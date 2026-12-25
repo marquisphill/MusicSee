@@ -1,17 +1,18 @@
 // The page: what is on the Moon, the Library, adding your own objects, and which buttons show when.
-import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=24eceba6';
-import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=24eceba6';
-import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE, NEAR } from './engine/score.mjs?v=24eceba6';
-import { bbox } from './engine/geometry.mjs?v=24eceba6';
-import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=24eceba6';
-import { buildModel, drawShapes, zoomStrip, dim, inWords, capital, el as svgEl } from './render.js?v=24eceba6';
-import { playIntro } from './intro.js?v=24eceba6';
-import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=24eceba6';
-import { makeDeck } from './deck.js?v=24eceba6';
-import { makeQuick } from './quick.js?v=24eceba6';
-import { makeNudge } from './idle.js?v=24eceba6';
-import { makeGame } from './game.js?v=24eceba6';
-import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot, showFlick, heading, resume } from './player.js?v=24eceba6';
+import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=e94ba9cb';
+import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=e94ba9cb';
+import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE, NEAR } from './engine/score.mjs?v=e94ba9cb';
+import { bbox } from './engine/geometry.mjs?v=e94ba9cb';
+import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=e94ba9cb';
+import { buildModel, drawShapes, zoomStrip, dim, inWords, capital, el as svgEl } from './render.js?v=e94ba9cb';
+import { playIntro } from './intro.js?v=e94ba9cb';
+import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=e94ba9cb';
+import { click, setUpHaptics } from './haptics.js?v=e94ba9cb';
+import { makeDeck } from './deck.js?v=e94ba9cb';
+import { makeQuick } from './quick.js?v=e94ba9cb';
+import { makeNudge } from './idle.js?v=e94ba9cb';
+import { makeGame } from './game.js?v=e94ba9cb';
+import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot, showFlick, heading, resume } from './player.js?v=e94ba9cb';
 
 const KEY = 'moon-zoom', OLD_KEY = 'moon-scale-2', V = new URL(import.meta.url).search; // V: this build's version, so data files are never out of date. OLD_KEY: where scenes were saved before the app was called Moon Zoom
 const $ = id => document.getElementById(id);
@@ -443,7 +444,7 @@ function showScore(items, { title, whole, buttons = [] } = {}) {
 /* ---------- the trash game ---------- */
 const TRASH = 'lifetime-trash';
 const game = makeGame($('game'), { picture: toy, spot: () => zoomSpot(full.get('astronaut')), caught(list) {
-  const n = list.length; $('game-done').disabled = !n;
+  const n = list.length; $('game-done').disabled = !n; if (n) click(20);
   $('game-title').replaceChildren(n ? `${n} in the bag` : 'Throw things in the bag', ' ', h('small', {}, n ? list[n - 1].name : 'Flick them or drag them'));
   $('game-last').textContent = n ? `${list[n - 1].name} is in. ${n} in the bag.` : '';
 } });
@@ -667,6 +668,7 @@ const takeObject = file => readFile(file, 400_000, (t, err) => { if (err) { show
 
 /* ---------- start ---------- */
 function wire() {
+  setUpHaptics();
   for (const w of WINDOWS) $(w).querySelector('.close').onclick = w === 'objects' ? leaveLibrary : () => openWindow(null);
   $('game-done').onclick = finishGame; $('game').querySelector('.leave').onclick = () => openWindow('objects', centre($('game').querySelector('.leave')), { at: 'cards', id: get(TRASH).category, front: TRASH });
   $('score').querySelector('.done').onclick = hideScore; $('score').onclick = e => { if (e.target === $('score')) hideScore(); };

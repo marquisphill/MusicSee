@@ -1,5 +1,6 @@
 // Cards floating in space, one behind the other on a wheel. Swipe, use the arrow keys, or tap the card beside the one in front.
-import { still } from './gloop.js?v=24eceba6';
+import { click } from './haptics.js?v=e94ba9cb';
+import { still } from './gloop.js?v=e94ba9cb';
 
 /**
  * items: what the cards show. fill(card, item): puts one item on its card. start: the card in front. moved(i): the card in front changed.
@@ -22,7 +23,7 @@ export function makeDeck(items, fill, start, moved) {
       if (a <= 2.6) { c.style.transform = `perspective(1100px) translate3d(${-d * step * .12}px,${a * 8}px,${-a * 110}px) rotateY(${-d * 26}deg)`; c.style.opacity = Math.max(0, 1 - .4 * a); }
       c.inert = i !== near; c.classList.toggle('front', i === near);
     });
-    if (near !== front) { front = near; moved(front); }
+    if (near !== front) { front = near; if (arrived) click(); moved(front); }
   }
   function go(i) { deck.scrollTo({ left: Math.min(items.length - 1, Math.max(0, i)) * step, behavior: still() ? 'auto' : 'smooth' }); }
   const size = new ResizeObserver(() => { // also runs once the deck is on the page
