@@ -8,7 +8,7 @@ See how big real things are next to the Moon, all at one true scale, from giant 
 
 | Path | What it is |
 |---|---|
-| `index.html`, `style.css`, `app.js` | The page, what is on the Moon, the Library, adding objects, saved scenes, and which buttons show (`dock`) |
+| `index.html`, `style.css`, `app.js` | The page, what is on the Moon, the Library, adding objects, saved scenes, which buttons show (`dock`), and the zoom speed (every visit and every scene starts at 2x) |
 | `deck.js` | A category's cards: swipe through them like a Rolodex |
 | `quick.js` | Quick add: the small reels of objects and categories over the zoom. A flick of the zoom dot opens it, also on an empty Moon, where the zoom first stops at a view 1 km wide. |
 | `spin.js` | Turning the round Moon: NASA's map of it on a ball (WebGL), and the turns |

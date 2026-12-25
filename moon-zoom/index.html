@@ -13,8 +13,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9'/%3E%3Ccircle cx='16' cy='16' r='7.5' fill='none' stroke='%23ffd52e' stroke-width='5'/%3E%3C/svg%3E">
 <link rel="preload" href="assets/quicksand.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/moon.jpg" as="image">
-<link rel="stylesheet" href="style.css?v=bd0104b7">
-<script type="module" src="app.js?v=bd0104b7"></script>
+<link rel="stylesheet" href="style.css?v=529029c7">
+<script type="module" src="app.js?v=529029c7"></script>
 </head>
 <body>
 <h1 class="sr">Moon Zoom</h1>
@@ -23,6 +23,19 @@
   <button class="skip">Skip</button>
   <p class="pitch" hidden><b>See how big things really are.</b> Put anything on the Moon, from your cat to a whole country. Then zoom in and compare.</p>
   <div class="choose" hidden><button data-go="zoom"><span>Zoom the Moon</span></button><button data-go="scenes"><span>See scenes</span></button></div>
+  <button class="about-link" hidden>About this app</button>
+  <dialog id="about-app" aria-labelledby="about-title">
+    <img src="assets/moon.jpg" width="1920" height="1280" alt="The Moon, lit from above, with a thin blue crescent Earth just past its edge.">
+    <div class="words">
+      <h2 id="about-title">How big is the Moon?</h2>
+      <p>It's huge next to you and tiny next to Jupiter. It all depends on what you put beside it.</p>
+      <p>The Artemis II crew took this photo as they flew around the Moon. Everything you add is drawn on it at true scale, so you see how big it would have looked to them.</p>
+      <p class="ask">The Moon is for everyone. What would you put on it? What should you?</p>
+      <button class="pill big start"><span>Put something on it</span></button>
+      <small>Photo: NASA, April 6, 2026</small>
+    </div>
+    <button class="done" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </dialog>
 </div>
 <svg class="sr" aria-hidden="true"><filter id="goo" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="9" result="soft"/><feColorMatrix in="soft" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 22 -9" result="liquid"/><feComposite in="SourceGraphic" in2="liquid" operator="atop"/></filter></svg>
 <main id="player">
@@ -41,6 +54,7 @@
     </svg>
     <button id="p-down" class="round dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button>
   </div>
+  <button id="speed" aria-expanded="false" aria-controls="speeds" hidden>Speed <b></b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
   <div id="info" role="dialog" aria-labelledby="info-title" hidden><div class="what"></div><button class="done" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="math" tabindex="0" aria-label="Description"></div></div>
   <button id="recenter" class="pill white" hidden>Recenter</button>
   <button id="tip" hidden><span class="reel" aria-hidden="true"></span><span>Flick to add objects</span></button>
@@ -71,7 +85,7 @@
     <div id="about">
       <details><summary>Credits</summary>
       <ul class="credits">
-        <li><b>Photo:</b> NASA, Artemis II crew, April 2026. The exact image ID was not confirmed. NASA does not endorse this app.</li>
+        <li><b>Photo:</b> NASA, Artemis II crew, April 6, 2026, during the flight around the Moon. The exact image ID was not confirmed. NASA does not endorse this app.</li>
         <li><b>Round Moon:</b> the same photo, cut out. It doesn't show the bottom of the Moon, so that part is filled in with plain grey.</li>
         <li><b>The Moon when you spin it:</b> <a href="https://svs.gsfc.nasa.gov/4720" target="_blank" rel="noopener noreferrer">CGI Moon Kit</a>, NASA's Scientific Visualization Studio, from Lunar Reconnaissance Orbiter data. The craters don't line up with the photo.</li>
         <li><b>Camera distance:</b> NASA's published closest approach, 6,545 km (4,067 mi). No published distance was found for this exact photo.</li>

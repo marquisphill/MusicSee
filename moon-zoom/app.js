@@ -1,17 +1,17 @@
 // The page: what is on the Moon, the Library, adding your own objects, and which buttons show when.
-import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=bd0104b7';
-import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=bd0104b7';
-import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE, NEAR } from './engine/score.mjs?v=bd0104b7';
-import { bbox } from './engine/geometry.mjs?v=bd0104b7';
-import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=bd0104b7';
-import { buildModel, drawShapes, zoomStrip, dim, inWords, capital, el as svgEl } from './render.js?v=bd0104b7';
-import { playIntro } from './intro.js?v=bd0104b7';
-import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=bd0104b7';
-import { makeDeck } from './deck.js?v=bd0104b7';
-import { makeQuick } from './quick.js?v=bd0104b7';
-import { makeNudge } from './idle.js?v=bd0104b7';
-import { makeGame } from './game.js?v=bd0104b7';
-import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot, showFlick } from './player.js?v=bd0104b7';
+import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=529029c7';
+import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=529029c7';
+import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE, NEAR } from './engine/score.mjs?v=529029c7';
+import { bbox } from './engine/geometry.mjs?v=529029c7';
+import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=529029c7';
+import { buildModel, drawShapes, zoomStrip, dim, inWords, capital, el as svgEl } from './render.js?v=529029c7';
+import { playIntro } from './intro.js?v=529029c7';
+import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=529029c7';
+import { makeDeck } from './deck.js?v=529029c7';
+import { makeQuick } from './quick.js?v=529029c7';
+import { makeNudge } from './idle.js?v=529029c7';
+import { makeGame } from './game.js?v=529029c7';
+import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot, showFlick, heading, resume } from './player.js?v=529029c7';
 
 const KEY = 'moon-zoom', OLD_KEY = 'moon-scale-2', V = new URL(import.meta.url).search; // V: this build's version, so data files are never out of date. OLD_KEY: where scenes were saved before the app was called Moon Zoom
 const $ = id => document.getElementById(id);
@@ -96,7 +96,7 @@ function openScene(scene, zoom) {
   picked.clear();
   if (scene.debt && debtBase) setDebt(scene.debt);
   for (const o of inside(scene)) if (roomFor(o)) picked.add(o.id); // the limits always hold, even if an object changed since then
-  refresh(); save(); remember(SCENE_SEEN);
+  setSpeed(SPEED); refresh(); save(); remember(SCENE_SEEN);
   if (zoom) instantZoom(scene.ids, scene.name); else { openWindow(null); say(`${scene.name} is on the Moon.`); }
 }
 function renderScenes() {
@@ -454,6 +454,7 @@ function dock(again) {
   if (next !== 'zoomer') closeSpeeds();
   const at = $('zoom-go');
   for (const id of ['zoom-go', 'zoomer']) $(id).hidden = id !== next;
+  $('speed').hidden = next !== 'zoomer';
   if (next === 'zoomer') { if (old === 'zoom-go') { at.hidden = false; spill($('zoomer'), [$('p-up'), $('lever'), $('p-down')], at); at.hidden = true; if (document.activeElement === document.body) $('p-down').focus({ preventScroll: true }); } }
   else pop(at);
   if (again && !$('more').hidden) pop($('open-more'));
@@ -560,20 +561,21 @@ function offerTip() {
   }, 900);
 }
 
-let speed = 2, speedsOpen = false;
+const SPEED = 2, SPEEDS = [1, 2, 5, 10]; // SPEED: what every visit and every scene starts with
+let speed = SPEED, speedsOpen = false, going = 0; // going: which way it was zooming when the speeds came out
 function closeSpeeds() { if (speedsOpen) toggleSpeeds(); }
 /** The speeds spill out of the zoom dot. */
 function toggleSpeeds(typed) {
   const box = $('speeds'), pool = $('zoomer');
-  speedsOpen = !speedsOpen; pool.classList.toggle('open', speedsOpen);
+  speedsOpen = !speedsOpen; pool.classList.toggle('open', speedsOpen); $('speed').setAttribute('aria-expanded', speedsOpen);
   if (speedsOpen) hideTip(); else if (!picked.size) offerTip();
   showEnding();
   if (!speedsOpen) { if (box.contains(document.activeElement)) $('lever').focus({ preventScroll: true }); return spill(box, [...box.children], $('knob'), true).then(() => { if (!speedsOpen) box.hidden = true; }); }
-  pause();
-  box.replaceChildren(...SPEEDS.map(v => { const b = h('button', { className: 'round ' + (v === speed ? '' : 'dark'), 'aria-label': `${v} times speed`, 'aria-pressed': String(v === speed) }, h('span', {}, v + '\u00d7')); b.onclick = () => { setSpeed(v); toggleSpeeds(); }; return b; }));
+  going = heading(); pause();
+  box.replaceChildren(...SPEEDS.map(v => { const b = h('button', { className: 'round ' + (v === speed ? '' : 'dark'), 'aria-label': `${v} times speed`, 'aria-pressed': String(v === speed) }, h('span', {}, v + '\u00d7')); b.onclick = () => { setSpeed(v); toggleSpeeds(); if (going) resume(going); }; return b; }));
   box.hidden = false; spill(box, [...box.children], $('knob')); if (typed) box.children[SPEEDS.indexOf(speed)].focus();
 }
-function setSpeed(v) { speed = v; $('speed-now').textContent = v + '\u00d7'; try { localStorage.setItem(SPEED_KEY, v); } catch { /* storage is blocked */ } }
+function setSpeed(v) { speed = v; $('speed-now').textContent = $('speed').querySelector('b').textContent = v + '\u00d7'; $('speed').setAttribute('aria-label', `Zoom speed: ${v} times. Change it`); }
 
 /* ---------- adding an object ---------- */
 async function copy(text, field) {
@@ -638,7 +640,6 @@ async function readFile(file, limit, use) {
 const takeObject = file => readFile(file, 400_000, (t, err) => { if (err) { showErrors([err]); $('result').focus(); } else check(t); });
 
 /* ---------- start ---------- */
-const SPEED_KEY = 'moon-zoom-speed', SPEEDS = [1, 2, 5, 10];
 function wire() {
   for (const w of WINDOWS) $(w).querySelector('.close').onclick = w === 'objects' ? leaveLibrary : () => openWindow(null);
   $('game-done').onclick = finishGame; $('game').querySelector('.leave').onclick = () => openWindow('objects', centre($('game').querySelector('.leave')), { at: 'cards', id: get(TRASH).category, front: TRASH });
@@ -684,9 +685,9 @@ function wire() {
   for (const t of ['dragover', 'drop']) window.addEventListener(t, e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
   drop.ondragover = () => drop.classList.add('over'); drop.ondragleave = () => drop.classList.remove('over');
   drop.ondrop = e => { drop.classList.remove('over'); if (e.dataTransfer.files[0]) { e.preventDefault(); takeObject(e.dataTransfer.files[0]); } };
-  let saved; try { saved = +localStorage.getItem(SPEED_KEY); } catch { /* storage is blocked */ }
-  setSpeed(SPEEDS.includes(saved) ? saved : 2);
-  setUpPlayer(() => speed, now => { const stopped = zoom.moving && !now.moving, landed = now.away && !now.moving && (stopped || !zoom.away); zoom = now; if (now.moving) { closeSpeeds(); showInfo(null); hideTip(); } if (stopped) quick.again(); if (landed) offerTip(); dock(); nudge?.(); }, toggleSpeeds, () => { remember(FLICKED); showInfo(null); quick.open(); }, (o, x, y) => { quick.close(); showInfo(o, x, y); });
+  setSpeed(SPEED); $('speed').onclick = e => toggleSpeeds(!e.detail);
+  setUpPlayer(quiet => speed * (sceneNow() ? 1 : 1 + 3 * quiet), // it hurries past empty stretches, but a scene keeps one pace
+     now => { const stopped = zoom.moving && !now.moving, landed = now.away && !now.moving && (stopped || !zoom.away); zoom = now; if (now.moving) { closeSpeeds(); showInfo(null); hideTip(); } if (stopped) quick.again(); if (landed) offerTip(); dock(); nudge?.(); }, toggleSpeeds, () => { remember(FLICKED); showInfo(null); quick.open(); }, (o, x, y) => { quick.close(); showInfo(o, x, y); });
 }
 async function main() {
   const text = async p => { const r = await fetch(p + V); if (!r.ok) throw new Error(`${p}: ${r.status}`); return r.text(); };

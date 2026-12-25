@@ -1,9 +1,9 @@
 // The zoom: starts on the whole Moon and glides through every view in one frame that never changes size.
-import { still } from './gloop.js?v=bd0104b7';
-import { longest } from './engine/plan.mjs?v=bd0104b7';
-import { buildModel, makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, realGaps, el, DOCK, aim, inRow, width, globeShapes, globeNames } from './render.js?v=bd0104b7';
-import { DISC } from './engine/geometry.mjs?v=bd0104b7';
-import { makeBall, NO_TURN, after, follow, angle, part, matrix } from './spin.js?v=bd0104b7';
+import { still } from './gloop.js?v=529029c7';
+import { longest } from './engine/plan.mjs?v=529029c7';
+import { buildModel, makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, realGaps, el, DOCK, aim, inRow, width, globeShapes, globeNames } from './render.js?v=529029c7';
+import { DISC } from './engine/geometry.mjs?v=529029c7';
+import { makeBall, NO_TURN, after, follow, angle, part, matrix } from './spin.js?v=529029c7';
 
 const $ = id => document.getElementById(id);
 let push = 0; // views a second from the zoom dot, minus for out
@@ -185,7 +185,7 @@ function tick(now) {
     if (u < 1) raf = requestAnimationFrame(tick); else run(0);
     return;
   }
-  pos = Math.min(cam.end, Math.max(0, pos + (push || dir * speed() * (1 + 3 * quiet)) * dt / 1000));
+  pos = Math.min(cam.end, Math.max(0, pos + (push || dir * speed(quiet)) * dt / 1000));
   if (pos !== before) draw();
   if (dir && (dir > 0 ? pos >= cam.end : pos <= 0)) return run(0);
   if (push && (before <= 0) !== (pos <= 0)) buttons();
@@ -202,6 +202,9 @@ export function forward() {
 /** Stop on the next whole view in that direction. */
 function step(d) { run(0); recenter(); pos = Math.min(cam.end, Math.max(0, d > 0 ? Math.floor(pos + 1.001) : Math.ceil(pos - 1.001))); draw(); buttons(); }
 export const pause = () => { letGo(); if (dir) run(0); };
+/** Which way the buttons are zooming: 1 in, -1 out, 0 not at all. resume(d) goes that way again. */
+export const heading = () => flight ? 0 : dir;
+export const resume = d => { if (d > 0 ? pos < cam.end : pos > 0) run(d); };
 
 /** Show a picture, from the whole Moon. With `stay`, the view keeps the width it had. */
 export function show(m, stay) {
@@ -345,7 +348,7 @@ function setUpLever(onTap, onFlick) {
   lever.onblur = letGo;
   moveKnob(0);
 }
-/** getSpeed(): views a second for the buttons. onChange: what the zoom is doing. onTap: the zoom dot was tapped. onFlick: it was flicked to a side. onTouch(object, x, y): the picture was tapped while the zoom stood still, and object is what is there, or null. */
+/** getSpeed(quiet): views a second for the buttons, where quiet is 0 to 1, how little there is to see right now. onChange: what the zoom is doing. onTap: the zoom dot was tapped. onFlick: it was flicked to a side. onTouch(object, x, y): the picture was tapped while the zoom stood still, and object is what is there, or null. */
 export function setUpPlayer(getSpeed, onChange, onTap, onFlick, onTouch) {
   speed = getSpeed; changed = onChange;
   svg = el('svg', { 'aria-hidden': 'true' }); shot = el('g'); svg.append(shot); $('frame-svg').replaceChildren(svg);
