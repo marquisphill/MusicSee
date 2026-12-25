@@ -75,10 +75,10 @@ h1,h2,h3,h4,p,ul{margin:0}
 @media (min-width:760px){.docked #player{right:min(420px,48%)}.window{width:min(420px,48%)}} /* the Moon stays in view beside the window */
 .titlebar{flex:none;display:flex;align-items:center;min-height:44px;padding-left:14px;color:var(--glass-text)}
 .titlebar .ttl{flex:1;font-size:15px;font-weight:600;outline:none}
-.close{width:56px;height:44px;display:grid;place-items:center;background:#1f7a4a;border-radius:0 0 0 4px}
-.close:hover{filter:brightness(1.18)}
-.close svg{width:13px;height:13px}
-.win-inner{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;margin:0 7px 7px;background:var(--pane);border:1px solid rgba(0,0,0,.35);padding-bottom:env(safe-area-inset-bottom)}
+.close{position:absolute;right:calc(18px + env(safe-area-inset-right));bottom:calc(18px + env(safe-area-inset-bottom));min-height:52px;padding:8px 22px;border-radius:26px;background:#ffb833;color:#1c1200;font-size:16px;font-weight:700;box-shadow:0 0 0 3px rgba(5,9,7,.7),0 8px 22px rgba(0,0,0,.7)} /* gold is only used here. It stays put while the list scrolls. */
+.close:is(:hover,:focus-visible){background:#ffcc66}
+.close:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.win-inner{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;margin:0 7px 7px;background:var(--pane);border:1px solid rgba(0,0,0,.35);padding-bottom:calc(90px + env(safe-area-inset-bottom))} /* room to scroll the last card clear of Go to scene */
 .win-inner section{padding:14px;border-bottom:1px solid var(--pane-line)}
 .win-inner h3{font-size:14px;font-weight:600;margin-top:16px}
 .win-inner h4{font-size:14px;font-weight:600;margin:14px 0 4px}
