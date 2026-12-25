@@ -1,7 +1,7 @@
 // The zoom: starts on the whole Moon and glides through every view in one frame that never changes size.
-import { still } from './gloop.js?v=35344086';
-import { longest } from './engine/plan.mjs?v=35344086';
-import { makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, el, DOCK, aim, inRow, width } from './render.js?v=35344086';
+import { still } from './gloop.js?v=30d7f960';
+import { longest } from './engine/plan.mjs?v=30d7f960';
+import { buildModel, makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, el, DOCK, aim, inRow, width } from './render.js?v=30d7f960';
 
 const $ = id => document.getElementById(id);
 let push = 0; // views a second from the zoom dot, minus for out
@@ -12,10 +12,10 @@ function measure(force) {
   const r = $('frame').getBoundingClientRect(), W = Math.round(r.width), H = Math.round(r.height);
   if (!model || !W || !H || (!force && cam && cam.W === W && cam.H === H)) return;
   const old = cam;
-  cam = makeCamera(model, W, H, H < 460 ? 64 : 96);
+  cam = makeCamera(model, W, H, H < 460 ? 64 : W < 640 && (model.all.length || model.round || model.placed.length) ? 116 : 96); // on a phone the variety bar is above the caption
   if (old) pos = samePlace(old, cam, pos); // same view, new screen shape
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  names = moonLabels(model, cam, [{ x0: W / 2 - 160, x1: W / 2 + 160, y0: H - DOCK + 20, y1: H }, { x0: W - 74, x1: W, y0: 0, y1: 74 }]); // names stay clear of the buttons
+  names = moonLabels(model, cam, [{ x0: W / 2 - 160, x1: W / 2 + 160, y0: H - DOCK + 20, y1: H }, { x0: W - 74, x1: W, y0: 0, y1: 74 }, { x0: 0, x1: W < 640 ? W : 270, y0: 0, y1: 50 }]); // names stay clear of the buttons
   box?.remove(); box = null;
   if (model.plan) shapes.append(box = frameOnMoon(model, W, H));
   shownView = null; draw();
@@ -150,6 +150,12 @@ export function flyTo(ids) {
 }
 /** How wide the view is right now, in metres, and whether it looks from the ground. */
 export const viewNow = () => ({ width: cam.W / aim(model, cam, pos).k, ground: cam.at(pos).scenes.at(-1)?.kind === 'side' });
+/** Where the zoom goes on the Moon, as [x, y] on the screen: the middle of the bottom of the yellow outline. `small` is any object that zooms. */
+export function zoomSpot(small) {
+  const r = $('frame').getBoundingClientRect(), m = buildModel({ moon: [], zoom: [small] }), c = makeCamera(m, r.width, r.height, 96), { s, x, y } = c.nameViews.at(-1);
+  const pts = frameOnMoon(m, r.width, r.height).getAttribute('d').match(/-?[\d.]+/g).map(Number), xs = pts.filter((_, i) => i % 2 === 0), ys = pts.filter((_, i) => i % 2);
+  return [(Math.min(...xs) + Math.max(...xs)) / 2 * s + x, Math.max(...ys) * s + y];
+}
 /** Can an object be seen in the view right now? */
 export function sees(o) {
   const s = cam.at(pos).scenes.at(-1), size = o.zoomable ? longest(o) / viewNow().width : 0, r = s && inRow(model, s.v, [0, 0, cam.W, cam.H]).find(r => r.o.id === o.id);
