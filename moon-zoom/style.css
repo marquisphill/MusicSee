@@ -98,9 +98,9 @@ b,h2,h3,h4{font-weight:700}
 .window::after{content:"";position:absolute;inset:auto 0 0;height:calc(104px + var(--low));background:linear-gradient(#0000,#000 60%);pointer-events:none}
 .bar{position:absolute;z-index:1;left:calc(16px + var(--left));right:calc(16px + var(--right));bottom:calc(16px + var(--low));max-width:480px;margin-inline:auto;display:flex} /* it stays put while the rest scrolls */
 .bar .pill{flex:1 1 0;min-width:0;min-height:56px;padding:0;overflow:hidden} /* white is only used for Go to scene */
-#open-kinds{flex-grow:0;margin-right:0;opacity:0}
-@media (max-width:349px){.bar .pill{font-size:14px}}
-.two #open-kinds{flex-grow:1.15;margin-right:10px;opacity:1}
+#open-kinds{font-size:14.5px;flex-grow:0;margin-right:0;opacity:0}
+@media (max-width:349px){.bar .pill{font-size:14px}.bar #open-kinds{font-size:13px}}
+.two #open-kinds{flex-grow:1.55;margin-right:10px;opacity:1}
 .bar .pill{transition:scale .35s var(--spring),flex-grow .5s cubic-bezier(.3,1.35,.5,1),margin .5s var(--spring),opacity .12s}
 #shelf,.page{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px calc(16px + var(--right)) calc(96px + var(--low)) calc(16px + var(--left))}
 #shelf>*,.page>*{max-width:1000px;margin-inline:auto}
@@ -170,6 +170,13 @@ summary{cursor:pointer;padding:12px 0;font-weight:700}
 .kind .pics{display:flex;gap:4px}
 .kind .thumb{width:min(40px,calc(var(--d)*.18));height:auto}
 @media (min-width:600px){.kind{--d:min(36vw,calc(100vh - 170px),320px)}}
+
+/* ---------- add more? ---------- */
+#ask{position:fixed;z-index:30;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:24px 16px;background:#000;text-align:center;animation:appear .28s ease-out}
+#ask h2{max-width:12em;font-size:clamp(28px,8.4vw,44px);line-height:1.15;text-wrap:balance;outline:none;animation:appear .35s .2s ease-out backwards}
+#ask .btns{justify-content:center;margin:0;gap:12px}
+#ask .pill{min-height:56px;padding:0 17px}
+#ask-no{min-height:48px;padding:0 16px;color:var(--soft);font-weight:700;animation:appear .35s .3s backwards}
 
 /* ---------- making an object ---------- */
 .page>*{max-width:560px}

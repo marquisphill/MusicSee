@@ -1,13 +1,13 @@
 // The page: what is on the Moon, the Library, adding your own objects, and which buttons show when.
-import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=402042d9';
-import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=402042d9';
-import { bbox } from './engine/geometry.mjs?v=402042d9';
-import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=402042d9';
-import { buildModel, drawShapes, dim, el as svgEl } from './render.js?v=402042d9';
-import { playIntro } from './intro.js?v=402042d9';
-import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=402042d9';
-import { makeDeck } from './deck.js?v=402042d9';
-import { setUpPlayer, forward, show as showPicture, pause } from './player.js?v=402042d9';
+import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=3f77932b';
+import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=3f77932b';
+import { bbox } from './engine/geometry.mjs?v=3f77932b';
+import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=3f77932b';
+import { buildModel, drawShapes, dim, el as svgEl } from './render.js?v=3f77932b';
+import { playIntro } from './intro.js?v=3f77932b';
+import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=3f77932b';
+import { makeDeck } from './deck.js?v=3f77932b';
+import { setUpPlayer, forward, show as showPicture, pause } from './player.js?v=3f77932b';
 
 const KEY = 'moon-zoom', OLD_KEY = 'moon-scale-2', V = new URL(import.meta.url).search; // V: this build's version, so data files are never out of date. OLD_KEY: where scenes were saved before the app was called Moon Zoom
 const $ = id => document.getElementById(id);
@@ -17,7 +17,8 @@ let scenes = []; // saved ones, newest first: { name, ids, debt }
 let debt = DEBT_START, debtBase = null, debtDraft = null; // dollars; the object as it came; what is typed while editing, or null
 let model, categories = [];
 const HOME = { at: 'home' };
-let view = HOME, trail = [], deck = null; // the screen of the Library that shows, the ones behind it, and the cards on it
+const fresh = new Set(); // what was put on the Moon since the Library was opened
+let asked = false, view = HOME, trail = [], deck = null; // the screen of the Library that shows, the ones behind it, and the cards on it
 const mathOpen = new Set(); // objects whose Details are open
 
 /** Build an HTML element. Strings become text, never markup. */
@@ -164,7 +165,7 @@ function fillCard(card, o) {
   const id = o.id, on = picked.has(id), full = mathOpen.has(id), acts = [], keep = card.querySelector('.inside')?.scrollTop ?? 0;
   const button = (key, text, look, act, props = {}) => { const b = h('button', { className: 'pill ' + look, id: `${key}-${id}`, 'aria-label': `${text}: ${o.name}`, ...props }, h('span', {}, text)); b.onclick = () => act(b); acts.push(b); return b; };
   button('put', on ? 'Take off' : 'Add to Moon', on ? 'dark' : '', () => {
-    if (on) takeOff(id); else { const no = add(id); if (no) return say(no); (view.added ??= new Set()).add(id); }
+    if (on) takeOff(id); else { const no = add(id); if (no) return say(no); (view.added ??= new Set()).add(id); fresh.add(id); }
     deck.refill(); offerKinds(); wobble($('put-' + id));
     $('put-' + id).focus({ preventScroll: true });
   });
@@ -177,7 +178,8 @@ function fillCard(card, o) {
   card.replaceChildren(inside, h('div', { className: 'acts' }, acts));
   inside.scrollTop = keep;
 }
-const bySizeIn = id => (id === 'own' ? [...own.values()] : [...full.values()].filter(o => o.category === id)).sort(bySize);
+const bySizeIn = id => (id === 'own' ? [...own.values()] : [...full.values()].filter(o => o.category === id)).sort((a, b) => (b.id === leads(id)) - (a.id === leads(id)) || bySize(a, b));
+const leads = id => categories.find(c => c.id === id)?.first; // the object a category opens with. The rest follow by size.
 const COLOURS = ['#ff5a5f', '#ff9f1c', '#7bd88f', '#2ec4b6', '#4d9dff', '#8f7bff', '#ff6fb5', '#c6e265', '#5fd4ff', '#ff7a45']; // one small dot for each category
 const few = items => items.length > 3 ? [items[0], items[items.length >> 1], items.at(-1)] : items; // the biggest, a middle one and the smallest
 /** The Library: every category, or one kind of them, as cards with a few of their objects. Or what a search finds. */
@@ -209,7 +211,7 @@ function renderKinds() {
     return b;
   }));
 }
-/** Go to scene fills the bar on its own. Once an object is added from these cards, Object Categories swells out of its left side. */
+/** Go to scene fills the bar on its own. Once an object is added from these cards, More object categories swells out of its left side. */
 function offerKinds() {
   const bar = $('objects').querySelector('.bar'), on = !!view.added && [...view.added].some(id => picked.has(id)), was = bar.classList.contains('two');
   if (on === was) return;
@@ -252,7 +254,7 @@ async function openWindow(id, at = [innerWidth / 2, innerHeight]) {
     cameFrom = at;
     for (const w of WINDOWS) $(w).hidden = w !== id;
     $(id).getAnimations().forEach(a => a.cancel());
-    if (id === 'objects') { $('find').value = ''; trail = []; show(HOME); } else if (id === 'add') showStep(1); else showScenes();
+    if (id === 'objects') { $('find').value = ''; trail = []; fresh.clear(); asked = false; show(HOME); } else if (id === 'add') showStep(1); else showScenes();
     $(id + '-title').focus({ preventScroll: true });
     pop($(id).querySelector('.close')); iris($(id), at);
   } else if (was) {
@@ -260,6 +262,25 @@ async function openWindow(id, at = [innerWidth / 2, innerHeight]) {
     if (windowOpen !== was) $(was).hidden = true;
     if (!windowOpen) { $('deck').replaceChildren(); deck = null; ['open-start', 'zoom-go', 'lever'].map($).find(b => b.checkVisibility())?.focus({ preventScroll: true }); }
   }
+}
+
+/** Leave the Library. Someone who added something without looking at more categories is asked once if they want to add more. */
+function leaveLibrary() {
+  if (asked || ![...fresh].some(id => picked.has(id))) return openWindow(null);
+  asked = true; $('toast').textContent = '';
+  const box = $('ask'), row = box.querySelector('.btns');
+  $('objects').inert = true; box.hidden = false; row.style.visibility = $('ask-no').style.visibility = 'hidden';
+  $('ask-title').focus({ preventScroll: true });
+  setTimeout(() => { row.style.visibility = $('ask-no').style.visibility = ''; spill(row, [...row.children], $('ask-title')); }, still() ? 0 : 420);
+}
+/** Close the question, and go where the answer leads: 'home', 'single' or the Moon. */
+function answer(to) {
+  const box = $('ask');
+  $('objects').inert = false;
+  if (to === 'home') { trail = []; show(HOME); } else if (to) visit({ at: 'kind', id: to });
+  if (!to) $('objects').hidden = true;
+  if (to) $('objects-title').focus({ preventScroll: true }); else openWindow(null);
+  if (still()) box.hidden = true; else box.animate({ opacity: [1, 0] }, { duration: 220, easing: 'ease-in' }).finished.then(() => { box.hidden = true; });
 }
 
 /* ---------- which buttons show ---------- */
@@ -360,14 +381,15 @@ const takeObject = file => readFile(file, 400_000, (t, err) => { if (err) { show
 /* ---------- start ---------- */
 const SPEED_KEY = 'moon-zoom-speed', SPEEDS = [1, 2, 5, 10];
 function wire() {
-  for (const w of WINDOWS) $(w).querySelector('.close').onclick = () => openWindow(null);
+  for (const w of WINDOWS) $(w).querySelector('.close').onclick = w === 'objects' ? leaveLibrary : () => openWindow(null);
+  $('ask-all').onclick = () => answer('home'); $('ask-single').onclick = () => answer('single'); $('ask-no').onclick = () => answer();
   const dim = on => { $('shade').hidden = !on; dock(); };
   startMenu = makeMenu($('start'), $('open-start'), choices, dim); moreMenu = makeMenu($('more'), $('open-more'), () => choices().reverse(), dim);
   const closeMenus = () => { startMenu.close(); moreMenu.close(); };
   $('shade').onclick = closeMenus;
   $('zoom-go').onclick = forward;
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { if (windowOpen === 'objects' && view.at !== 'home') back(); else if (windowOpen) openWindow(null); else { closeMenus(); closeSpeeds(); } }
+    if (e.key === 'Escape') { if (!$('ask').hidden) answer(); else if (windowOpen === 'objects' && view.at !== 'home') back(); else if (windowOpen) openWindow(null); else { closeMenus(); closeSpeeds(); } }
     if (deck && windowOpen && !e.target.closest('input,textarea') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); deck.next(e.key === 'ArrowRight' ? 1 : -1); }
   });
   $('save-form').onsubmit = e => {
@@ -377,7 +399,7 @@ function wire() {
     document.activeElement.blur(); renderScenes(); $('scenes-title').focus({ preventScroll: true });
   };
   $('cat-back').onclick = back;
-  $('open-kinds').onclick = () => visit({ at: 'choose' });
+  $('open-kinds').onclick = () => { asked = true; visit({ at: 'choose' }); };
   $('find').oninput = renderShelf;
   $('copy-prompt').onclick = async () => { const ok = await copy($('prompt-text').value, $('prompt-text')); say(ok ? 'Copied. Replace the NEEDS INPUT part with your object.' : 'Copying is blocked here. The prompt is selected, so copy it yourself.'); if (ok) showStep(2); };
   $('have-file').onclick = () => { showStep(2); $('paste').focus(); };

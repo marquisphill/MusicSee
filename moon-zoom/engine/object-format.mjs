@@ -1,5 +1,5 @@
 // Reads, checks and cleans an object file. Files come from strangers' AIs: treat them as data only.
-import { bbox, ringArea, lonLatToMetres } from './geometry.mjs?v=402042d9';
+import { bbox, ringArea, lonLatToMetres } from './geometry.mjs?v=3f77932b';
 
 export const LIMITS = { bytes: 400_000, shapes: 600, points: 20_000, maxMetres: 3e12, maxArea: 26_000_000, moonMetres: 3_000_000, minMetres: 0.01, zoomMetres: 300_000 };
 /** Too big to lie on the Moon, so it stands beside it. Places never do: they wrap around the Moon instead. */
