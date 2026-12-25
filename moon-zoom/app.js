@@ -1,17 +1,17 @@
 // The page: what is on the Moon, the Library, adding your own objects, and which buttons show when.
-import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=529029c7';
-import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=529029c7';
-import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE, NEAR } from './engine/score.mjs?v=529029c7';
-import { bbox } from './engine/geometry.mjs?v=529029c7';
-import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=529029c7';
-import { buildModel, drawShapes, zoomStrip, dim, inWords, capital, el as svgEl } from './render.js?v=529029c7';
-import { playIntro } from './intro.js?v=529029c7';
-import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=529029c7';
-import { makeDeck } from './deck.js?v=529029c7';
-import { makeQuick } from './quick.js?v=529029c7';
-import { makeNudge } from './idle.js?v=529029c7';
-import { makeGame } from './game.js?v=529029c7';
-import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot, showFlick, heading, resume } from './player.js?v=529029c7';
+import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=8bc9f285';
+import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=8bc9f285';
+import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE, NEAR } from './engine/score.mjs?v=8bc9f285';
+import { bbox } from './engine/geometry.mjs?v=8bc9f285';
+import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=8bc9f285';
+import { buildModel, drawShapes, zoomStrip, dim, inWords, capital, el as svgEl } from './render.js?v=8bc9f285';
+import { playIntro } from './intro.js?v=8bc9f285';
+import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=8bc9f285';
+import { makeDeck } from './deck.js?v=8bc9f285';
+import { makeQuick } from './quick.js?v=8bc9f285';
+import { makeNudge } from './idle.js?v=8bc9f285';
+import { makeGame } from './game.js?v=8bc9f285';
+import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot, showFlick, heading, resume } from './player.js?v=8bc9f285';
 
 const KEY = 'moon-zoom', OLD_KEY = 'moon-scale-2', V = new URL(import.meta.url).search; // V: this build's version, so data files are never out of date. OLD_KEY: where scenes were saved before the app was called Moon Zoom
 const $ = id => document.getElementById(id);
@@ -191,12 +191,28 @@ const bySizeIn = id => (id === 'own' ? [...own.values()] : [...full.values()].fi
 const leads = id => categories.find(c => c.id === id)?.first; // the object a category opens with. The rest follow by size.
 const COLOURS = ['#ff5a5f', '#ff9f1c', '#7bd88f', '#2ec4b6', '#4d9dff', '#8f7bff', '#ff6fb5', '#c6e265', '#5fd4ff', '#ff7a45']; // one small dot for each category
 const few = items => items.length > 3 ? [items[0], items[items.length >> 1], items.at(-1)] : items; // the biggest, a middle one and the smallest
+const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f'\u2019.]/g, '').toLowerCase(); // so "sao tome" finds S\u00e3o Tom\u00e9
+/** The objects whose name has every word that was typed. Names that start with it come first, then the biggest. */
+function search(text) {
+  const all = plain(text).split(/\s+/).filter(Boolean), starts = o => plain(o.name).startsWith(all.join(' '));
+  return all.length ? [...own.values(), ...full.values()].filter(o => { const n = plain(o.name); return all.every(w => n.includes(w)); }).sort((a, b) => starts(b) - starts(a) || bySize(a, b)) : [];
+}
+const homeOf = o => own.has(o.id) ? 'own' : o.category, HITS = 30; // HITS: how many a search shows
+const hitList = (hits, act) => h('ul', { className: 'hits' }, hits.slice(0, HITS).map(o => { const b = h('button', {}, thumb(o).cloneNode(true), h('b', {}, o.name)); b.onclick = () => act(o); return h('li', {}, b); }));
+/** Search inside a category: the cards make way for a list, and a tap turns the cards to that object. When something is only in other categories, those are offered. */
+function searchHere() {
+  const text = $('find-here').value.trim(), hits = search(text), here = hits.filter(o => homeOf(o) === view.id), rest = hits.filter(o => homeOf(o) !== view.id);
+  $('deck').hidden = $('place').hidden = !!text; $('found').hidden = !text;
+  if (!text) return $('found').replaceChildren();
+  $('found').replaceChildren(here.length ? hitList(here, o => show({ ...view, front: o.id })) : h('p', { className: 'empty' }, rest.length ? 'Not in this category, but here:' : 'Nothing with that name.'), here.length ? '' : hitList(rest, o => openCategory(homeOf(o), o.id)));
+  $('found').scrollTop = 0;
+}
 /** The Library: every category as a title, the most surprising first, or one kind of them as cards with a few of their objects. Or what a search finds. */
 function renderShelf() {
-  const find = $('find').value.trim().toLowerCase(), all = [...own.values(), ...full.values()];
+  const find = $('find').value.trim();
   if (find) {
-    const hits = all.filter(o => o.name.toLowerCase().includes(find)).sort(bySize).slice(0, 30);
-    return $('list').replaceChildren(hits.length ? h('ul', { className: 'hits' }, hits.map(o => { const b = h('button', {}, thumb(o).cloneNode(true), h('b', {}, o.name)); b.onclick = () => openCategory(own.has(o.id) ? 'own' : o.category, o.id); return h('li', {}, b); })) : h('p', { className: 'empty' }, 'Nothing with that name.'));
+    const hits = search(find);
+    return $('list').replaceChildren(hits.length ? hitList(hits, o => openCategory(homeOf(o), o.id)) : h('p', { className: 'empty' }, 'Nothing with that name.'));
   }
   const card = (id, name, blurb, colour) => {
     const items = bySizeIn(id), added = items.filter(o => picked.has(o.id)).length, dot = h('i', {});
@@ -262,10 +278,11 @@ function offerKinds() {
 function show(next) {
   const { at, id } = view = next, scenic = at === 'scenes', yours = scenic && id === 'yours', cards = at === 'cards' || scenic && !yours, rings = at === 'choose';
   armed = null; debtDraft = null; deck = null; $('deck').replaceChildren();
-  $('shelf').hidden = at !== 'home' && at !== 'kind'; $('kinds').hidden = !rings; $('tabs').hidden = !scenic; $('yours').hidden = !yours; $('deck').hidden = $('place').hidden = !cards;
+  $('shelf').hidden = at !== 'home' && at !== 'kind'; $('kinds').hidden = !rings; $('tabs').hidden = !scenic; $('yours').hidden = !yours; $('deck').hidden = $('place').hidden = !cards; $('found').hidden = true; $('find-here').hidden = at !== 'cards' || bySizeIn(id).length < 5; $('find-here').value = '';
   $('find').hidden = $('about').hidden = $('sub').hidden = at !== 'home'; $('cat-back').hidden = at === 'home';
   $('objects').classList.toggle('asks', rings); $('objects').querySelector('.to-compare').hidden = scenic; $('objects').classList.toggle('scenic', scenic);
   $('objects-title').textContent = at === 'home' ? 'Library' : scenic ? 'Scenes' : at === 'choose' ? 'What can go into perspective?' : at === 'kind' ? KINDS.find(k => k.id === id).name : id === 'own' ? 'My objects' : categories.find(c => c.id === id).name;
+  if (at === 'cards') { $('find-here').placeholder = `Search these ${bySizeIn(id).length}`; $('find-here').setAttribute('aria-label', `Search ${$('objects-title').textContent}`); }
   if (scenic) renderTabs(id);
   if (rings) { renderKinds(); const all = [...$('kinds').children]; spill($('kinds'), all, $('objects-title')); }
   else if (yours) showSaved();
@@ -444,10 +461,10 @@ async function finishGame() {
 }
 
 /* ---------- which buttons show ---------- */
-let nudge, zoom = { away: false, moving: false, end: false }, showing = null, moreMenu;
-/** Only the next step shows: first the zoom, and the zoom control once the zoom has started. */
+let nudge, zoom = { away: false, moving: false, end: false }, zoomed = false, showing = null, moreMenu;
+/** Only the next step shows: first the zoom, and the zoom control once people have zoomed. After that the control stays, also when the whole Moon shows. */
 function dock(again) {
-  const next = zoom.away ? 'zoomer' : 'zoom-go', old = showing;
+  const next = (zoomed ||= zoom.away) ? 'zoomer' : 'zoom-go', old = showing;
   $('more').hidden = zoom.moving || quick.isOpen; showEnding();
   if (next === old && !again) return;
   showing = next;
@@ -472,8 +489,8 @@ const choices = () => [
   scenes.length && [`Saved scenes (${scenes.length})`, at => openWindow('objects', at, SAVED), 'dark'],
   picked.size && !isSaved() && ['Save this scene', at => openWindow('objects', at, SAVED), 'dark'],
   ['Make my own', at => openWindow('add', at), 'white'],
-  ['Library', at => openWindow('objects', at), zoom.away ? 'dark' : ''],
-  zoom.away && ['Quick add', () => quick.open()],
+  ['Library', at => openWindow('objects', at), zoomed ? 'dark' : ''],
+  zoomed && ['Quick add', () => quick.open()],
 ].filter(Boolean);
 
 /* ---------- reading about an object in the zoom ---------- */
@@ -513,11 +530,12 @@ let groupsShown = false; // the categories slide out by themselves once a visit,
 /** The objects closest in size to the view, so whatever is added can be seen right away. */
 function fitting(n = 14) {
   const { width, ground } = viewNow(), off = o => Math.abs(Math.log(longest(o) / (.3 * width)));
-  return [...own.values(), ...full.values()].filter(o => o.zoomable && !(ground && !o.side.length)).sort((a, b) => off(a) - off(b)).slice(0, n).sort(bySize);
+  return [...own.values(), ...full.values()].filter(o => (o.zoomable || !zoom.away) && !(ground && o.zoomable && !o.side.length)).sort((a, b) => off(a) - off(b)).slice(0, n).sort(bySize);
 }
 const quick = makeQuick($('quick'), {
   groups: () => [FITS, ...(picked.size ? [MISSING] : []), ...(own.size ? [{ id: 'own', name: 'My objects' }] : []), ...categories.filter(c => bySizeIn(c.id).length)],
   items: id => id === FITS.id ? fitting() : id === MISSING.id ? missing() : bySizeIn(id), picture: o => thumb(o), has: o => picked.has(o.id),
+  find: text => search(text).slice(0, HITS),
   all: (id, at) => openWindow('objects', at, [FITS.id, MISSING.id].includes(id) ? HOME : { at: 'cards', id }),
   toggle({ id }) {
     const o = get(id), wide = viewNow().width, other = newest();
@@ -668,7 +686,8 @@ function wire() {
   };
   $('cat-back').onclick = back;
   $('open-kinds').onclick = () => { asked = true; visit({ at: 'choose' }); };
-  $('find').oninput = renderShelf;
+  $('find').oninput = renderShelf; $('find-here').oninput = searchHere;
+  for (const id of ['find', 'find-here']) $(id).onkeydown = e => { if (e.key === 'Enter') e.target.blur(); else if (e.key === 'Escape' && e.target.value) { e.preventDefault(); e.stopPropagation(); e.target.value = ''; e.target.oninput(); } };
   $('wish').oninput = fillPrompt;
   $('wish-form').onsubmit = async e => {
     e.preventDefault();

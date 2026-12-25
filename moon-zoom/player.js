@@ -1,9 +1,9 @@
 // The zoom: starts on the whole Moon and glides through every view in one frame that never changes size.
-import { still } from './gloop.js?v=529029c7';
-import { longest } from './engine/plan.mjs?v=529029c7';
-import { buildModel, makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, realGaps, el, DOCK, aim, inRow, width, globeShapes, globeNames } from './render.js?v=529029c7';
-import { DISC } from './engine/geometry.mjs?v=529029c7';
-import { makeBall, NO_TURN, after, follow, angle, part, matrix } from './spin.js?v=529029c7';
+import { still } from './gloop.js?v=8bc9f285';
+import { longest } from './engine/plan.mjs?v=8bc9f285';
+import { buildModel, makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, realGaps, el, DOCK, aim, inRow, width, globeShapes, globeNames } from './render.js?v=8bc9f285';
+import { DISC } from './engine/geometry.mjs?v=8bc9f285';
+import { makeBall, NO_TURN, after, follow, angle, part, matrix } from './spin.js?v=8bc9f285';
 
 const $ = id => document.getElementById(id);
 let push = 0; // views a second from the zoom dot, minus for out
@@ -17,7 +17,7 @@ function measure(force) {
   cam = makeCamera(model, W, H, H < 460 ? 64 : W < 640 && (model.all.length || model.round || model.placed.length) ? 116 : 96); // on a phone the variety bar is above the caption
   if (old) pos = samePlace(old, cam, pos); // same view, new screen shape
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  names = moonLabels(model, cam, [{ x0: W / 2 - 160, x1: W / 2 + 160, y0: H - DOCK + 20, y1: H }, { x0: W - 74, x1: W, y0: 0, y1: 74 }, { x0: 0, x1: W < 640 ? W : 270, y0: 0, y1: 50 }, W < 640 ? { x0: W - 56, x1: W, y0: H - 142, y1: H - 84 } : { x0: W - 56, x1: W, y0: H - 56, y1: H }]); // names stay clear of the buttons
+  names = moonLabels(model, cam, [{ x0: W / 2 - 160, x1: W / 2 + 160, y0: H - DOCK + 20, y1: H }, { x0: W - 74, x1: W, y0: 0, y1: 74 }, { x0: 0, x1: W < 640 ? W : 270, y0: 0, y1: 50 }, ...(W < 640 ? [{ x0: W - 56, x1: W, y0: H - 142, y1: H - 84 }, { x0: W / 2 - 50, x1: W / 2 + 84, y0: H - 138, y1: H - 94 }] : [{ x0: W - 56, x1: W, y0: H - 56, y1: H }, { x0: W / 2 - 274, x1: W / 2 - 160, y0: H - 82, y1: H - 20 }])]); // names stay clear of the buttons
   box?.remove(); box = null;
   shapes.append(box = frameOnMoon(model, W, H));
   shownView = null; draw();
@@ -273,7 +273,7 @@ export function zoomSpot(small) {
 /** Can an object be seen in the view right now? */
 export function sees(o) {
   const s = cam.at(pos).scenes.at(-1), size = o.zoomable ? longest(o) / viewNow().width : 0, r = s && inRow(model, s.v, [0, 0, cam.W, cam.H]).find(r => r.o.id === o.id);
-  if (!s) return size > .03 && size < 1;
+  if (!s) return (pos <= 0 && !o.zoomable) || (size > .03 && size < 1);
   return !!r && r.big > .05 * cam.W && r.shows > .3;
 }
 
@@ -326,19 +326,22 @@ function letGo() {
   $('lever').setAttribute('aria-valuenow', 0); $('lever').setAttribute('aria-valuetext', 'Stopped');
   run(0);
 }
-const FLICK = 320, FLICK_FAR = 24; // a flick is a drag that lets go within this many milliseconds, after at least this many pixels
+const FLICK = 160, FLICK_FAR = 24, FLICK_REST = 50; // a flick is a drag that lets go within this many milliseconds, after at least this many pixels, while the finger is still moving out. Anything slower is a short zoom.
 function setUpLever(onTap, onFlick) {
   const lever = $('lever'), hit = lever.querySelector('.hit'), keys = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 };
   let from = null; // where the finger went down. Lifting it without moving is a tap.
-  hit.onpointerdown = e => { if (e.button || from) return; e.preventDefault(); hit.setPointerCapture(e.pointerId); from = { x: e.clientX, knob: knobAt, pos, time: e.timeStamp }; };
+  hit.onpointerdown = e => { if (e.button || from) return; e.preventDefault(); hit.setPointerCapture(e.pointerId); from = { x: e.clientX, knob: knobAt, pos, time: e.timeStamp, most: 0, moved: e.timeStamp }; };
   hit.onpointermove = e => {
-    if (!from || (!held && Math.abs(e.clientX - from.x) < 6)) return;
+    if (!from) return;
+    const off = Math.abs(e.clientX - from.x); if (off > from.most) { from.most = off; from.moved = e.timeStamp; }
+    if (!held && off < 6) return;
     from.far = true; pushTo(Math.min(1, Math.max(-1, from.knob + (e.clientX - from.x) / (REACH * lever.getBoundingClientRect().width / 180))));
   };
   hit.onpointerup = e => {
     if (!from) return;
     if (!from.far) return onTap();
-    if (e.timeStamp - from.time > FLICK || Math.abs(e.clientX - from.x) < FLICK_FAR) return;
+    const off = Math.abs(e.clientX - from.x);
+    if (e.timeStamp - from.time > FLICK || e.timeStamp - from.moved > FLICK_REST || off < FLICK_FAR || off < from.most - 6) return;
     letGo(); pos = from.pos; draw(); buttons(); onFlick(); // the zoom stays where it was
   };
   hit.onlostpointercapture = () => { from = null; letGo(); };

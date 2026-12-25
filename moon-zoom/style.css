@@ -114,14 +114,16 @@ b,h2,h3,h4{font-weight:700}
 
 /* ---------- quick add ---------- */
 #quick{position:absolute;left:50%;translate:-50%;width:min(100%,560px);bottom:calc(136px + var(--low));display:flex;flex-direction:column;padding-top:6px;background:linear-gradient(#0000,#000c 24px)}
-#quick .top{position:relative;z-index:1;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:0 10px}
+#quick .top{position:relative;z-index:1;display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:4px;padding:0 10px}
+#quick .seek{grid-column:1/-2;min-height:44px;padding:8px 18px;background:var(--grey)}
+.none{padding:30px 16px;margin:0;text-align:center;color:var(--soft)}
 #quick .top button{min-height:44px;color:#fff;font-size:13px;font-weight:700}
 .show-groups{justify-self:start;padding:0 6px;display:flex;align-items:center}
 .show-groups::before{content:"";width:7px;height:7px;margin:4px 8px 0 2px;border:solid var(--yellow);border-width:2.5px 0 0 2.5px;rotate:45deg;transition:rotate .3s,margin .3s}
 .show-groups[aria-expanded=true]::before{rotate:225deg;margin-top:-4px}
-.group-name{font-size:14px;color:var(--soft);max-width:44vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.done{justify-self:end;width:44px;min-height:44px;display:grid;place-items:center}
-.done svg{width:20px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}
+.group-name{justify-self:center;font-size:14px;color:var(--soft);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.done,.lens{justify-self:end;width:44px;min-height:44px;display:grid;place-items:center}
+.done svg,.lens svg{width:20px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}
 #quick .objects{height:112px}
 #quick .groups{height:44px}
 #quick .deck{padding-bottom:0}
@@ -140,6 +142,8 @@ b,h2,h3,h4{font-weight:700}
 .front .group{background:var(--yellow);color:var(--on-yellow)}
 @media (max-height:640px),(min-width:640px){#quick{bottom:0;padding-bottom:calc(6px + var(--low));background:linear-gradient(#0000,#000 24px)}.reeling #zoomer,.reeling #zoom-go,.reeling #speed,.reeling #compare{display:none!important}}
 
+/* While searching, the reel is at the top, so a phone's keyboard never covers it. */
+@media (max-width:639px),(max-height:640px),(pointer:coarse){#quick.finding{top:0;bottom:auto;padding:calc(8px + var(--high)) 0 26px;background:linear-gradient(#000 84%,#0000)}#player:has(.finding)>:is(#caption,#variety,#far){visibility:hidden}}
 @media (max-height:460px){#quick .objects{height:80px}.item{height:72px;padding-top:7px;gap:2px}.item .thumb{width:36px;height:36px}.item b{-webkit-line-clamp:1}#quick{padding-top:0}}
 
 /* ---------- about one object, over the zoom ---------- */
@@ -229,6 +233,9 @@ b,h2,h3,h4{font-weight:700}
 #shelf>*,.page>*{max-width:1000px;margin-inline:auto}
 input[type=search],.edit input,#scene-name,#wish,textarea{width:100%;min-height:50px;padding:10px 20px;font:inherit;font-size:16px;color:#fff;background:var(--card);border:0;border-radius:25px;-webkit-appearance:none;appearance:none}
 #find{display:block}
+#find-here{flex:none;display:block;width:min(100% - 32px,440px);min-height:46px;margin:0 auto 2px;padding:8px 20px}
+#found .empty{padding-bottom:0}
+@media (max-height:460px){#find-here{position:absolute;right:calc(68px + var(--right));top:calc(6px + var(--high));width:min(36vw,260px);min-height:44px}}
 :is(input,textarea):focus-visible{outline:2px solid var(--yellow);outline-offset:0}
 ::placeholder{color:var(--soft);opacity:1}
 .cats{list-style:none;padding:0;margin-top:16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(152px,100%),1fr));gap:12px}
@@ -273,6 +280,7 @@ summary{cursor:pointer;padding:12px 0;font-weight:700}
 @keyframes float{50%{translate:0 -7px}}
 .inside{flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;padding:14px 14px 4px;text-align:center}
 .photo{display:block;width:100%;height:auto;max-height:38vh;border-radius:22px;background:#2e2e32}
+@media (max-height:760px){.photo{max-height:30vh}}
 .card h3{margin-top:14px;font-size:24px;line-height:1.15;overflow-wrap:anywhere}
 .card .size{margin-top:4px;font-size:14px;line-height:1.35;color:var(--soft)}
 .card .says{margin-top:8px;font-size:17px;line-height:1.4;text-wrap:balance}
@@ -416,5 +424,6 @@ textarea{padding:16px 20px;font-size:16px;resize:vertical}
 .window:not([hidden])~.toast{top:calc(80px + var(--high));bottom:auto} /* clear of the buttons on a card */
 #objects.scenic:not([hidden])~.toast{top:auto;bottom:calc(88px + var(--low))}
 @media (max-width:639px) and (min-height:461px){#player:is(.reeling,:has(#info:not([hidden])))~.toast{top:calc(106px + var(--high))!important}} /* under the caption */
+@media (max-width:639px),(max-height:640px),(pointer:coarse){#player:has(#quick.finding)~.toast{top:calc(186px + var(--high))!important}} /* under the search */
 #player:has(#info:not([hidden]))~.toast{top:calc(84px + var(--high));bottom:auto}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01s!important;animation-delay:0s!important;animation-iteration-count:1!important;transition:none!important}}
