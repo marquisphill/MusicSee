@@ -1,15 +1,15 @@
 [
- { "id": "countries", "name": "Countries", "blurb": "Real borders, laid on the Moon at true size." },
- { "id": "places", "name": "States, cities and lakes", "blurb": "Smaller places you may know." },
- { "id": "animals", "name": "Animals", "blurb": "Living and long gone." },
- { "id": "nature", "name": "Land and plants", "blurb": "Mountains, rocks, trees and seeds." },
- { "id": "household", "name": "Household objects", "blurb": "Things you have at home." },
- { "id": "space", "name": "Space objects", "blurb": "Moons, rocks, planets and the things we sent up." },
- { "id": "landmarks", "name": "Landmarks", "blurb": "Famous buildings and bridges." },
- { "id": "vehicles", "name": "Ships and planes", "blurb": "Big machines that carry people." },
  { "id": "about-you", "name": "All about you", "blurb": "What you owe, use up and leave behind.", "concept": true, "first": "your-mom" },
  { "id": "one-pile", "name": "All of it in one pile", "blurb": "Everything of one kind, stacked together.", "concept": true },
  { "id": "sayings", "name": "Figures of speech", "blurb": "Sayings, taken literally.", "concept": true },
+ { "id": "silly", "name": "World's largest silly things", "blurb": "Records nobody needed." },
  { "id": "monsters", "name": "Movie and myth monsters", "blurb": "Made-up creatures at their made-up sizes." },
- { "id": "silly", "name": "World's largest silly things", "blurb": "Records nobody needed." }
+ { "id": "space", "name": "Space objects", "blurb": "Moons, rocks, planets and the things we sent up." },
+ { "id": "nature", "name": "Land and plants", "blurb": "Mountains, rocks, trees and seeds." },
+ { "id": "animals", "name": "Animals", "blurb": "Living and long gone." },
+ { "id": "landmarks", "name": "Landmarks", "blurb": "Famous buildings and bridges." },
+ { "id": "vehicles", "name": "Ships and planes", "blurb": "Big machines that carry people." },
+ { "id": "household", "name": "Household objects", "blurb": "Things you have at home." },
+ { "id": "places", "name": "States, cities and lakes", "blurb": "Smaller places you may know." },
+ { "id": "countries", "name": "Countries", "blurb": "Real borders, laid on the Moon at true size." }
 ]

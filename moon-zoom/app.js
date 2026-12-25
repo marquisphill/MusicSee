@@ -1,17 +1,17 @@
 // The page: what is on the Moon, the Library, adding your own objects, and which buttons show when.
-import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=866223e8';
-import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=866223e8';
-import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE } from './engine/score.mjs?v=866223e8';
-import { bbox } from './engine/geometry.mjs?v=866223e8';
-import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=866223e8';
-import { buildModel, drawShapes, zoomStrip, dim, el as svgEl } from './render.js?v=866223e8';
-import { playIntro } from './intro.js?v=866223e8';
-import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=866223e8';
-import { makeDeck } from './deck.js?v=866223e8';
-import { makeQuick } from './quick.js?v=866223e8';
-import { makeNudge } from './idle.js?v=866223e8';
-import { makeGame } from './game.js?v=866223e8';
-import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot, showFlick } from './player.js?v=866223e8';
+import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=1e1546d4';
+import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=1e1546d4';
+import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE } from './engine/score.mjs?v=1e1546d4';
+import { bbox } from './engine/geometry.mjs?v=1e1546d4';
+import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=1e1546d4';
+import { buildModel, drawShapes, zoomStrip, dim, el as svgEl } from './render.js?v=1e1546d4';
+import { playIntro } from './intro.js?v=1e1546d4';
+import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=1e1546d4';
+import { makeDeck } from './deck.js?v=1e1546d4';
+import { makeQuick } from './quick.js?v=1e1546d4';
+import { makeNudge } from './idle.js?v=1e1546d4';
+import { makeGame } from './game.js?v=1e1546d4';
+import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot, showFlick } from './player.js?v=1e1546d4';
 
 const KEY = 'moon-zoom', OLD_KEY = 'moon-scale-2', V = new URL(import.meta.url).search; // V: this build's version, so data files are never out of date. OLD_KEY: where scenes were saved before the app was called Moon Zoom
 const $ = id => document.getElementById(id);
@@ -191,7 +191,7 @@ const bySizeIn = id => (id === 'own' ? [...own.values()] : [...full.values()].fi
 const leads = id => categories.find(c => c.id === id)?.first; // the object a category opens with. The rest follow by size.
 const COLOURS = ['#ff5a5f', '#ff9f1c', '#7bd88f', '#2ec4b6', '#4d9dff', '#8f7bff', '#ff6fb5', '#c6e265', '#5fd4ff', '#ff7a45']; // one small dot for each category
 const few = items => items.length > 3 ? [items[0], items[items.length >> 1], items.at(-1)] : items; // the biggest, a middle one and the smallest
-/** The Library: every category, or one kind of them, as cards with a few of their objects. Or what a search finds. */
+/** The Library: every category as a title, the most surprising first, or one kind of them as cards with a few of their objects. Or what a search finds. */
 function renderShelf() {
   const find = $('find').value.trim().toLowerCase(), all = [...own.values(), ...full.values()];
   if (find) {
@@ -206,8 +206,12 @@ function renderShelf() {
     b.onclick = () => openCategory(id);
     return h('li', {}, b);
   };
-  const kind = view.at === 'kind' && KINDS.find(k => k.id === view.id), cards = categories.map((c, i) => (!kind || kind.has(c)) && card(c.id, c.name, c.blurb, COLOURS[i % COLOURS.length])).filter(Boolean);
-  $('list').replaceChildren(h('ul', { className: 'cats' }, !kind && own.size ? card('own', 'My objects', 'Made by you and your AI.', '#ffd52e') : '', cards));
+  const kind = view.at === 'kind' && KINDS.find(k => k.id === view.id), cards = kind && categories.map((c, i) => kind.has(c) && card(c.id, c.name, c.blurb, COLOURS[i % COLOURS.length])).filter(Boolean);
+  if (!kind) { // the whole Library is a list of titles
+    const title = (id, name) => { const n = bySizeIn(id).length, b = h('button', { id: 'cat-' + id, disabled: !n }, h('b', {}, name), h('span', {}, n ? count(n) : 'Soon')); b.setAttribute('aria-label', `${name}, ${n} object${n === 1 ? '' : 's'}`); b.onclick = () => openCategory(id); return h('li', {}, b); };
+    return $('list').replaceChildren(h('ul', { className: 'titles-only' }, own.size ? title('own', 'My objects') : '', categories.map(c => title(c.id, c.name))));
+  }
+  $('list').replaceChildren(h('ul', { className: 'cats' }, cards));
 }
 // A concept object is an idea made into a thing, such as a lifetime of coffee. The rest are one thing each.
 const KINDS = [{ id: 'concept', name: 'Concept objects', has: c => c.concept }, { id: 'single', name: 'Single objects', has: c => !c.concept }];

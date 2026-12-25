@@ -1,7 +1,7 @@
 // Works out where everything goes: the line-up on the Moon and the 41 zoom views.
 // Positions on the photo are fixed; only the objects and the zoom widths change.
-import { pixelToNormal, placeOnMoon, pxPerKm, bbox, wrapper, inRing, DISC, MOON_R } from './geometry.mjs?v=866223e8';
-import { extent } from './object-format.mjs?v=866223e8';
+import { pixelToNormal, placeOnMoon, pxPerKm, bbox, wrapper, inRing, DISC, MOON_R } from './geometry.mjs?v=1e1546d4';
+import { extent } from './object-format.mjs?v=1e1546d4';
 
 export const LAYOUT = {
   slots: [[505, 800], [1010, 745], [1235, 770], [1412, 800], [1524, 832]], // centres in photo pixels, biggest object first
@@ -13,6 +13,8 @@ export const LAYOUT = {
 const P = LAYOUT.panel, ASPECT = P.height / P.width, N = 40; // 40 views + the last one = 41
 const PHOTO_VIEW = 611; // km: how tall a view would be with the whole photo in it
 export const longest = o => Math.max(o.size_m.width, o.size_m.depth, o.size_m.height);
+/** The room an object takes on the ground as seen from above. Only a stack that is laid out flat there (Your Debt) needs more than its own size. */
+const spread = o => o.flat ?? o.size_m, reach = o => Math.max(longest(o), spread(o).width, spread(o).depth);
 const topPointsKm = o => extent(o.top).map(([x, y]) => [x / 1000, y / 1000]);
 
 export const MAX_MOON = 5, MAX_ZOOM = 30; // how many can show at a time
@@ -44,40 +46,47 @@ function anchor(large, depth) {
  * Plan the zoom for one to 30 objects. They stand in a row, smallest at the target and each bigger one further left,
  * so something big is in view at every zoom level. `spots` gives each object's middle, in metres left (minus) of the target.
  * Other positions are km in the biggest object's frame.
+ * An object that is laid out flat from above takes more room there, so `groundSpots` has its own middles for the views from the ground.
  * mode "turn": the first views look straight down, the rest look from the ground.
  * mode "top": everything looks straight down (used when the smallest object has no side view).
  */
 export function planZoom(objects) {
-  const list = [...objects].sort((a, b) => longest(b) - longest(a)), large = list[0], small = list.at(-1), spots = new Map([[small.id, small.size_m.width / 2]]);
-  let x = 0, y = 0, edge = large.size_m.width / 2000, gap = 0, targetX = -edge; // one object: the target is its left edge
+  const list = [...objects].sort((a, b) => reach(b) - reach(a)), large = list[0], small = list.at(-1), sw = small.size_m.width, laid = list.find(o => o.flat);
+  // The smallest object starts at the target. One that is laid out flat ends where its stack ends, and lies to the left.
+  const spots = new Map([[small.id, sw - spread(small).width / 2]]);
+  let x = sw - spread(small).width, y = 0, edge = spread(large).width / 2000, gap = 0, targetX = -spots.get(small.id) / 1000; // one object: the target is its left edge
   if (list.length > 1) {
-    for (const o of list.slice(1, -1).reverse()) { x -= .2 * longest(o); spots.set(o.id, x - o.size_m.width / 2); x -= o.size_m.width; }
-    ({ y, edge } = anchor(large, Math.max(...list.slice(1).map(o => o.size_m.depth))));
-    gap = .06 * longest(list[1]) - x; targetX = edge + gap / 1000;
+    for (const o of list.slice(1, -1).reverse()) { x -= .2 * reach(o); spots.set(o.id, x - spread(o).width / 2); x -= spread(o).width; }
+    ({ y, edge } = anchor(large, Math.max(...list.slice(1).map(o => spread(o).depth))));
+    gap = .06 * reach(list[1]) - x; targetX = edge + gap / 1000;
     spots.set(large.id, -targetX * 1000);
   }
+  const standing = laid ? [small, ...list.slice(0, -1).sort((a, b) => longest(a) - longest(b))] : [...list].reverse(), groundSpots = laid ? new Map([[small.id, sw / 2]]) : spots;
+  if (laid) standing.slice(1).reduce((x, o, i) => { x -= (i === list.length - 2 ? .06 : .2) * longest(o); groundSpots.set(o.id, x - o.size_m.width / 2); return x - o.size_m.width; }, 0);
   // Look from the ground as soon as the biggest object with a side view fits, but not before a flat one has had its turn.
-  const mode = hasSide(small) ? 'turn' : 'top', tall = list.find(hasSide), flat = list.slice(1).filter(o => !hasSide(o)).at(-1), roomLeft = P.lineFrac / ASPECT;
-  const first = Math.min(130, Math.max(1.288 * large.size_m.depth, 1.05 * (large.size_m.width + gap) / roomLeft) / 1000);
+  const mode = hasSide(small) ? 'turn' : 'top', tall = standing.findLast(hasSide), flat = list.slice(1).filter(o => !hasSide(o)).at(-1), roomLeft = P.lineFrac / ASPECT;
+  const first = Math.min(130, Math.max(1.288 * spread(large).depth, 1.05 * (spread(large).width + gap) / roomLeft) / 1000);
   let turnTop = 0;
-  if (mode === 'turn') turnTop = Math.max(1.11 * tall.size_m.depth, 1.25 * tall.size_m.height, 1.02 * (tall.size_m.width / 2 - spots.get(tall.id)) / roomLeft, 8 * longest(small));
+  if (mode === 'turn') turnTop = Math.max(1.11 * tall.size_m.depth, 1.25 * tall.size_m.height, 1.02 * (tall.size_m.width / 2 - groundSpots.get(tall.id)) / roomLeft, 8 * longest(small));
   if (flat) turnTop = Math.min(turnTop, .5 * Math.max(flat.size_m.depth, flat.size_m.width / 3));
+  if (laid) turnTop = Math.min(turnTop, ASPECT * Math.max(1.45 * laid.flat.width, 5.4 * laid.size_m.height)); // until the bills fill most of the view, or their stack fits on the screen
   const topPanels = (start, turn, last) => Math.min(N - 2, Math.max(2, 1 + Math.round((N - 1) * Math.log(start / turn) / Math.log(start / last))));
-  return track({ mode, large, small, first, turnTop, y, edge, targetX, topPanels, more: { spots, list } });
+  return track({ mode, large, small, first, turnTop, y, edge, targetX, topPanels, laid, more: { spots, groundSpots, list } });
 }
 export const hasSide = o => o.side.length > 0 && o.size_m.height > 0;
 
 /** The 41 views from a start, a turn and an end. */
-function track({ mode, large, small, first, turnTop, y, edge, targetX, topPanels, more }) {
+function track({ mode, large, small, first, turnTop, y, edge, targetX, topPanels, laid, more }) {
   const s = small.size_m, sFoot = mode === 'turn' ? s.height : s.depth;
   // Finale: full width, small object as large as it fits right of the line.
   const f = LAYOUT.finale, pxPerM = Math.min(262 / s.width, (mode === 'turn' ? 420 : 460) / sFoot);
   const originY = mode === 'turn' ? f.groundY : f.y + f.height / 2;
   // View 40 must be big enough to hold the finale's window with a small margin.
   const upFrac = mode === 'turn' ? 0.86 : 0.5, fit = 0.97 * pxPerM;
-  const last = Math.max(1.518 * sFoot,
+  const least = Math.max(1.518 * sFoot,
     (LAYOUT.lineX - f.x) / fit / P.lineFrac * ASPECT, (f.x + f.width - LAYOUT.lineX) / fit / (1 - P.lineFrac) * ASPECT,
     (originY - f.y) / fit / upFrac, (f.y + f.height - originY) / pxPerM / 0.99 / (1 - upFrac));
+  const last = laid ? Math.min(least, Math.max(turnTop, f.width / pxPerM * ASPECT)) : least; // keep looking straight down until the bills laid flat have had their turn
   // When the biggest object is tiny, start wider, so the trip down from the Moon keeps a steady pace.
   const pace = PHOTO_VIEW * 1000 * (last / PHOTO_VIEW / 1000) ** (12 / (N + 12));
   const turn = Math.max(turnTop, last), start = Math.max(first * 1000, turn, pace);

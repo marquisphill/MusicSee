@@ -35,7 +35,7 @@ See how big real things are next to the Moon, all at one true scale, from giant 
 - A structure over 3,000 km (`beside`) stands next to the Moon. The zoom then starts further out, on the whole round Moon with the bigger objects to its left. It also starts there when a place wraps around the Moon.
 - Big places wrap around the Moon (`planWrap`). Up to half of one can be round the back, or 60% when several share the Moon.
 - Every new object needs a description with its math. See `docs/OBJECT-FORMAT.md`.
-- Your Debt is the only object a visitor can change. They type an amount and `engine/debt.mjs` builds the stack, all in $1 bills. The amount is only saved in their browser.
+- Your Debt is the only object a visitor can change. They type an amount and `engine/debt.mjs` builds it from $1 bills: one stack from the ground, and the same bills laid side by side from above. The amount is only saved in their browser.
 - Scale never changes to make something fit. An object that doesn't fit isn't added, and the page says why.
 
 Object files come from strangers. Everything goes through `readObject`, and their text is only ever set with `textContent`. Credits are in `ATTRIBUTION.md`.

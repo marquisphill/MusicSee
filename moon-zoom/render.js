@@ -1,8 +1,8 @@
 // Draws the picture as SVG: the objects and names on the Moon, and every view of the zoom.
-import { LAYOUT, MAX_MOON, MAX_ZOOM, planZoom, planMoon, planWrap, planBeside, hasSide, longest } from './engine/plan.mjs?v=866223e8';
-import { placeOnMoon, wrapRing, LIMB, DISC, MOON_R, bbox } from './engine/geometry.mjs?v=866223e8';
-import { apart, distanceText } from './engine/distance.mjs?v=866223e8';
-import { extent, moonShare, beside, LIMITS } from './engine/object-format.mjs?v=866223e8';
+import { LAYOUT, MAX_MOON, MAX_ZOOM, planZoom, planMoon, planWrap, planBeside, hasSide, longest } from './engine/plan.mjs?v=1e1546d4';
+import { placeOnMoon, wrapRing, LIMB, DISC, MOON_R, bbox } from './engine/geometry.mjs?v=1e1546d4';
+import { apart, distanceText } from './engine/distance.mjs?v=1e1546d4';
+import { extent, moonShare, beside, LIMITS } from './engine/object-format.mjs?v=1e1546d4';
 
 const NS = 'http://www.w3.org/2000/svg';
 const OR = '#ffd52e', WH = '#ffffff';
@@ -305,10 +305,31 @@ function scaleBar(x, y, k) { // k = units per metre
 }
 
 /** The ground and the objects in a view, without names. v: { kind, pxPerM, x: the target, originY }. */
+let billFaces = 0;
+/** Bills laid side by side, seen from above, with the middle of them all at ox, oy. Up close each has its face. Further out, lines mark every bill, then every 10, 100 and so on, each both ways. */
+function drawBills(o, ox, oy, k, win) {
+  const { cols, rows, last, width: fw, depth: fd, bill } = o.flat, w = bill.width * k, d = bill.depth * k, x0 = ox - fw / 2 * k, y0 = oy - fd / 2 * k, g = drawShapes(o.top, { ox, oy, k, win });
+  const near = clamp((w - 12) / 14);
+  if (near) {
+    const id = `bill-${billFaces = (billFaces + 1) % 1000}`, all = drawShapes(o.top, { ox, oy, k, win });
+    for (const n of all.children) n.setAttribute('fill', `url(#${id})`);
+    all.setAttribute('opacity', r2(near));
+    g.append(el('pattern', { id, patternUnits: 'userSpaceOnUse', x: x0, y: y0, width: w, height: d }, drawShapes(bill.face, { ox: w / 2, oy: d / 2, k })), all);
+  }
+  for (let step = 1; step < rows; step *= 10) {
+    const seen = clamp((step * d - 3) / 9);
+    if (!seen) continue;
+    const X = step * w, Y = step * d, lines = [], right = Math.min(win[2], x0 + cols * w), left = Math.max(win[0], x0), roof = Math.max(win[1], y0), end = y0 + (last < cols ? rows - 1 : rows) * d;
+    for (let i = Math.max(1, Math.ceil((left - x0) / X)); x0 + i * X < right && i * step < cols; i++) { const x = r2(x0 + i * X), floor = Math.min(win[3], i * step <= last ? y0 + rows * d : end); if (floor > roof) lines.push(`M${x} ${r2(roof)}V${r2(floor)}`); }
+    for (let i = Math.max(1, Math.ceil((roof - y0) / Y)); y0 + i * Y < win[3] && i * step < rows; i++) if (right > left) lines.push(`M${r2(left)} ${r2(y0 + i * Y)}H${r2(right)}`);
+    g.append(el('path', { d: lines.join(''), fill: 'none', stroke: '#5f7657', 'stroke-width': step > 1 || w < 60 ? 1 : 1.5, opacity: r2(seen * (step * d > 60 ? .75 : .5)) }));
+  }
+  return g;
+}
 function drawScene(m, v, win, row) {
   const sideView = v.kind === 'side', g = [rect(win[0], win[1], win[2] - win[0], win[3] - win[1], { fill: sideView ? '#050506' : '#121214' })];
   if (sideView) g.push(rect(win[0], v.originY, win[2] - win[0], win[3] - v.originY, { fill: '#111113' }), rect(win[0], v.originY, win[2] - win[0], 1.5, { fill: '#fff', 'fill-opacity': .35 }));
-  for (const { o, x, y } of row) g.push(drawShapes(sideView ? o.side : o.top, { ox: x, oy: y, k: v.pxPerM, win, recolor: o === m.large && o.kind === 'area' ? f => f === o.color ? '#adbfdb' : f : null }));
+  for (const { o, x, y } of row) g.push(!sideView && o.flat ? drawBills(o, x, y, v.pxPerM, win) : drawShapes(sideView ? o.side : o.top, { ox: x, oy: y, k: v.pxPerM, win, recolor: o === m.large && o.kind === 'area' ? f => f === o.color ? '#adbfdb' : f : null }));
   return g;
 }
 /** The objects that show in a view, biggest first. x, y = where the object's 0,0 lands. box = the whole object, seen = the part in the window. */
@@ -316,7 +337,7 @@ export function inRow(m, v, win) {
   const k = v.pxPerM, tx = v.x, ground = v.originY, sideView = v.kind === 'side', out = [];
   for (const o of m.all) {
     if (sideView && !hasSide(o)) continue;
-    const x = tx + m.plan.spots.get(o.id) * k, y = o === m.large && !sideView ? ground + m.plan.anchorY * 1000 * k : ground;
+    const x = tx + (sideView ? m.plan.groundSpots : m.plan.spots).get(o.id) * k, y = o === m.large && !sideView ? ground + m.plan.anchorY * 1000 * k : ground;
     const e = sizeBox(o, sideView), box = { x0: x + e.x0 * k, x1: x + e.x1 * k, y0: y - e.y1 * k, y1: y - e.y0 * k };
     const seen = (!sideView && o === m.large && largeInView(m, v, win)) || { x0: Math.max(box.x0, win[0]), x1: Math.min(box.x1, win[2]), y0: Math.max(box.y0, win[1]), y1: Math.min(box.y1, win[3]) };
     if (seen.x1 <= seen.x0 || seen.y1 <= seen.y0) continue;
@@ -351,6 +372,7 @@ export function caption(m, i, cam) {
   const most = list => list.reduce((a, r) => !a || Math.max(r.w, r.h) > Math.max(a.w, a.h) ? r : a, null);
   if (i === cam.last) return { width: across, see: inWords(m.small).replace(/^t/, 'T') };
   const whole = most(row.filter(r => r.whole)), part = most(row.filter(r => !r.whole && r.shows > .25)), all = whole && (Math.max(whole.w, whole.h) >= .3 || !part) ? whole : null, hero = all ?? part;
+  if (top && hero?.o.flat && Math.max(hero.w, hero.h) >= .08) return { width: across, see: `${hero.o.flat.count > 1 ? `${all ? 'All' : 'Some of'} ${hero.o.flat.count.toLocaleString('en-US')} bills laid flat` : 'One bill'}: ${hero.o.flat.covers.replace(' ', '\u00a0')}${all ? '' : ' in all'}` };
   const see = !top && plan.views[i - 1]?.kind === 'top' ? 'Now seen from the ground' : !hero || Math.max(hero.w, hero.h) < .08 ? top ? 'Looking straight down' : 'Looking from the ground' : all ? `All of ${inWords(all.o)}` : `Right beside ${inWords(part.o)}`;
   return { width: across, see };
 }
