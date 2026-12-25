@@ -63,6 +63,8 @@ test('share of the Moon', () => {
   near(O.footprint(load('basketball')) * 1e6, Math.PI * .119 ** 2, .0005);
   const plate = O.readObject({ format: 'moon-zoom-object', version: 1, name: 'P', kind: 'area', size_m: { width: 1000, depth: 1000, height: 0 }, top: [{ type: 'rect', x: 0, y: 0, width: 1000, height: 1000 }, { type: 'rect', x: 200, y: 200, width: 500, height: 500 }], sources: [{ title: 't' }] }).object;
   near(plate.area_km2, 1, .01); // a detail on top doesn't count twice
+  const isles = O.readObject({ format: 'moon-zoom-object', version: 1, name: 'I', kind: 'area', size_m: { width: 4e6, depth: 2e6, height: 0 }, top: [0, 1, 2, 3, 4].map(i => ({ type: 'rect', x: i * 999000 - 2e6, y: i * 499000 - 1e6, width: 4000, height: 4000 })), sources: [{ title: 't' }] }).object;
+  near(isles.area_km2, 80, .1); // tiny islands far apart all count
 });
 const full = readdirSync(new URL('../objects/', import.meta.url)).map(f => load(f.slice(0, -5)));
 const box = (name, w, d, h, zoomable = true) => { const r = O.readObject({ format: 'moon-zoom-object', version: 1, name, kind: h ? 'structure' : 'area', zoomable, size_m: { width: w, depth: d, height: h },
@@ -95,6 +97,18 @@ test('any number of zoom objects works: each one alone, pairs, and 30 at once', 
 });
 test('the Moon can be drawn with no zoom objects at all', () => {
   const r = Z.planMoon(full.filter(o => ['texas', 'colorado', 'sicily'].includes(o.id)), null); assert.equal(r.placed.length, 3); assert.deepEqual(Z.planMoon([], null).placed, []);
+});
+test('every object is drawn at its real size, so any two are right next to each other', () => {
+  for (const o of full) {
+    const top = G.bbox(O.extent(o.top)), side = o.side.length ? G.bbox(O.extent(o.side)) : null, s = o.size_m;
+    for (const [what, drawn, real] of [['width from above', top.width, s.width], ['depth', top.height, s.depth], ...(side ? [['width', side.width, s.width], ['height', side.height, s.height]] : [])]) assert.ok(Math.abs(drawn / real - 1) < .05, `${o.id}: ${what} is drawn ${drawn}, really ${real}`);
+  }
+});
+test('a turned Moon keeps its outlines, and brings the far side round', () => {
+  const n = G.pixelToNormal(G.DISC.cx, G.DISC.cy), ring = Array.from({ length: 72 }, (_, i) => [500 * Math.cos(i * Math.PI / 36), 500 * Math.sin(i * Math.PI / 36)]), g = G.onGlobe(ring, n);
+  const none = [1, 0, 0, 0, 1, 0, 0, 0, 1], half = [-1, 0, 0, 0, 1, 0, 0, 0, -1]; // half: turned round, left to right
+  G.turnRing(g, none).px.forEach((p, i) => { const q = G.wrapRing(ring, n).px[i]; near(p[0], q[0], 1e-6); near(p[1], q[1], 1e-6); });
+  assert.ok(G.turnRing(g, none).seen && G.turnRing(g, half).seen === null); assert.equal(G.turnPoints(g, none).length, 72); assert.equal(G.turnPoints(g, half).length, 0);
 });
 test('library.json is up to date', () => {
   const lib = JSON.parse(read('../library.json')); assert.deepEqual(lib.map(o => o.id).sort(), full.map(o => o.id).sort());
@@ -150,7 +164,7 @@ test('big places share the Moon without touching, and the biggest always goes on
 test('every library object has a category and shows its math', () => {
   const cats = JSON.parse(read('../categories.json')).map(c => c.id); assert.equal(new Set(cats).size, cats.length);
   for (const o of full) { assert.ok(cats.includes(o.category), o.id); assert.ok(o.description.math.length >= 1 && o.description.guesses.length >= 1, o.id); assert.ok(o.sources.length, o.id); }
-  const d = D.makeDebt(load(D.DEBT_ID), 2500).description; assert.equal(d.math[3].text, '2,500 × 0.10922 mm = 27.3 cm.'); assert.match(d.summary, /you typed/);
+  const d = D.makeDebt(load(D.DEBT_ID), 2500).description; assert.equal(d.math.at(-1).text, '2,500 × 0.10922 mm = a stack 27.3 cm tall.'); assert.match(d.math[0].text, /You typed \$2,500/);
   assert.deepEqual(D.makeDebt(load(D.DEBT_ID), D.DEBT_START).description, load(D.DEBT_ID).description);
 });
 test('a new object needs a description, but an older saved one still opens', () => {

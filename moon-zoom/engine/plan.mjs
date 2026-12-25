@@ -1,7 +1,7 @@
 // Works out where everything goes: the line-up on the Moon and the 41 zoom views.
 // Positions on the photo are fixed; only the objects and the zoom widths change.
-import { pixelToNormal, placeOnMoon, pxPerKm, bbox, wrapper, inRing, DISC, MOON_R } from './geometry.mjs?v=7e6eb140';
-import { extent } from './object-format.mjs?v=7e6eb140';
+import { pixelToNormal, placeOnMoon, pxPerKm, bbox, wrapper, inRing, DISC, MOON_R } from './geometry.mjs?v=be926c5c';
+import { extent } from './object-format.mjs?v=be926c5c';
 
 export const LAYOUT = {
   slots: [[505, 800], [1010, 745], [1235, 770], [1412, 800], [1524, 832]], // centres in photo pixels, biggest object first
@@ -153,7 +153,7 @@ export function planMoon(objects, large, largeCenter = LAYOUT.largeSlot) {
 const MOST = .6; // how much of a place may be round the back when several share the Moon
 const CELL = 25, cell = ([x, y]) => Math.floor(x / CELL) * 1000 + Math.floor(y / CELL);
 /** Points inside an object's top view, in km, on a grid about n x n. */
-function samples(o, n) {
+export function samples(o, n) {
   const b = bbox(extent(o.top)), out = [];
   const few = r => { const step = Math.ceil(r.length / 240); return step > 1 ? r.filter((_, i) => i % step === 0) : r; }; // detailed coastlines aren't needed here
   const shapes = o.top.map(s => s.type === 'polygon' ? { ...s, points: few(s.points), holes: s.holes.map(few) } : s);
@@ -168,6 +168,7 @@ function samples(o, n) {
 }
 /**
  * For places planMoon can't fit: use the whole round Moon and let them curve over its edge. Biggest first, each where most of it shows without touching another.
+ * People can turn the Moon, so places keep clear of each other round the back too, when there is room.
  * Scale never changes. The biggest always goes on, even if part of it is round the back. `keepClear`: the box of the biggest zoom object, or null.
  */
 export function planWrap(objects, keepClear) {
@@ -178,26 +179,32 @@ export function planWrap(objects, keepClear) {
 }
 /** `hide`: what it costs to have an object round the back. Below 0 it is a good thing, up to most of the object. */
 function wrapAll(objects, keepClear, hide) {
-  const taken = new Set(), placed = [], overflow = [], spots = [], [tx, ty] = [LAYOUT.lineX, LAYOUT.largeSlot[1]];
+  const taken = new Set(), behind = new Set(), patch = (q, by = [0, 0, 0]) => q.map((v, i) => Math.round(v * 14) + by[i]).join(), placed = [], overflow = [], spots = [], [tx, ty] = [LAYOUT.lineX, LAYOUT.largeSlot[1]];
   for (let y = DISC.y0 + 30; y < DISC.y1; y += 75) for (let x = DISC.x0 + 30; x < DISC.x1; x += 75) { const normal = pixelToNormal(x, y); if (normal) spots.push({ center: [x, y], normal }); }
   const target = keepClear ?? { x0: tx - 40, x1: tx + 40, y0: ty - 40, y1: ty + 40 };
   for (let x = target.x0 - CELL; x <= target.x1 + CELL; x += CELL) for (let y = target.y0 - CELL; y <= target.y1 + CELL; y += CELL) taken.add(cell([x, y]));
   for (const object of [...objects].sort((a, b) => longest(b) - longest(a)).slice(0, MAX_MOON)) {
     const pts = samples(object, 18), wrap = wrapper(pts);
-    let best = null;
+    let best = null, apart = null; // apart: the best spot that also keeps clear round the back
+    const crowded = b => b.touch > (hide < 0 ? .03 : .01) || b.hidden > (hide < 0 ? MOST : .5);
     for (const s of spots) {
       let hidden = 0, touch = 0, slant = 0, low = 0;
-      for (const p of wrap(s.normal)) {
+      const back = [];
+      for (const p of wrap(s.normal, back)) {
         if (!p) { hidden++; continue; }
         if (taken.has(cell(p))) touch++;
         if (p[1] > 1215) low++;
         slant += ((p[0] - DISC.cx) ** 2 + (p[1] - DISC.cy) ** 2) / (DISC.width / 2) ** 2;
       }
       const n = pts.length, cost = (hide * hidden + 20 * touch + (hide > 0 ? .4 * slant + .3 * low : 0)) / n + (hide < 0 && hidden > MOST * n ? 5 : 0);
-      if (!best || cost < best.cost) best = { ...s, cost, hidden: hidden / n, touch: touch / n };
+      const spot = { ...s, cost, hidden: hidden / n, touch: touch / n }, over = behind.size ? back.filter(q => behind.has(patch(q))).length / n : 0;
+      if (!best || cost < best.cost) best = spot;
+      if (!crowded(spot) && (!apart || cost + 12 * over < apart.cost)) apart = { ...spot, cost: cost + 12 * over };
     }
-    if (placed.length && (best.touch > (hide < 0 ? .03 : .01) || best.hidden > (hide < 0 ? MOST : .5))) { overflow.push(object); continue; }
-    const seen = wrapper(samples(object, 60))(best.normal).filter(Boolean), box = bbox(seen);
+    if (apart) best = apart;
+    if (placed.length && crowded(best)) { overflow.push(object); continue; }
+    const back = [], seen = wrapper(samples(object, 60))(best.normal, back).filter(Boolean), box = bbox(seen);
+    for (const q of back) for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const z of [-1, 0, 1]) behind.add(patch(q, [x, y, z]));
     for (const [x, y] of seen) for (const dx of [-CELL, 0, CELL]) for (const dy of [-CELL, 0, CELL]) taken.add(cell([x + dx, y + dy]));
     placed.push({ object, seen, center: best.center, normal: best.normal, box, wrapped: true, hidden: best.hidden, mid: [0, 1].map(i => seen.reduce((a, p) => a + p[i], 0) / seen.length) });
   }
