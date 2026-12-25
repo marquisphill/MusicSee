@@ -1,10 +1,11 @@
 // The page: which objects show in each scene, the two lists, and adding your own objects.
-import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=757dfd1f';
-import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=757dfd1f';
-import { bbox } from './engine/geometry.mjs?v=757dfd1f';
-import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=757dfd1f';
-import { buildModel, drawShapes, dim, el as svgEl } from './render.js?v=757dfd1f';
-import { setUpPlayer, show as showPicture, pause } from './player.js?v=757dfd1f';
+import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=3781de53';
+import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=3781de53';
+import { bbox } from './engine/geometry.mjs?v=3781de53';
+import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=3781de53';
+import { buildModel, drawShapes, dim, el as svgEl } from './render.js?v=3781de53';
+import { playIntro } from './intro.js?v=3781de53';
+import { setUpPlayer, show as showPicture, pause } from './player.js?v=3781de53';
 
 const KEY = 'moon-zoom', OLD_KEY = 'moon-scale-2', V = new URL(import.meta.url).search; // V: this build's version, so data files are never out of date. OLD_KEY: where scenes were saved before the app was called Moon Zoom
 const $ = id => document.getElementById(id);
@@ -328,4 +329,8 @@ async function main() {
   refresh(false);
   $('open-objects').disabled = $('open-add').disabled = false;
 }
-main().catch(e => { console.error(e); $('cap-count').textContent = "The Moon couldn't load. Check your connection and refresh the page."; });
+const ready = main().catch(e => { console.error(e); $('cap-count').textContent = "The Moon couldn't load. Check your connection and refresh the page."; });
+playIntro({ ready, still: matchMedia('(prefers-reduced-motion: reduce)').matches }).then(go => {
+  if (go !== 'library' || $('open-objects').disabled) return;
+  openWindow('objects'); $('tab-full').scrollIntoView({ block: 'start' });
+});

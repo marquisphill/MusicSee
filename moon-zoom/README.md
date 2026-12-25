@@ -9,6 +9,7 @@ See how big real things are next to the Moon, all at one true scale, from giant 
 | Path | What it is |
 |---|---|
 | `index.html`, `style.css`, `app.js` | The page, the two scenes, the two lists and adding objects |
+| `intro.js` | The opening: photo, dot, the word MoonZoom and the two buttons. `T` holds the timing. |
 | `player.js` | The zoom: thrusters, pause, speed and the lever |
 | `render.js` | Draws the Moon, the names and every view as SVG |
 | `engine/` | Scale math, the zoom plan and file checks |

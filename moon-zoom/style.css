@@ -70,6 +70,35 @@ h1,h2,h3,h4,p,ul{margin:0}
 @media (max-height:460px){#lever{right:8px}#lever text{font-size:24px}#caption{font-size:12px;padding:5px 9px;max-width:50%}#cap-width{font-size:16px}#player-bar{padding-top:4px;padding-bottom:4px}}
 @container (max-width:379px){#player-bar .wbtn{font-size:13px}}
 
+/* ---------- the opening ---------- */
+#intro{position:fixed;z-index:60;inset:0;overflow:hidden;background:#000;transition:opacity .5s;-webkit-user-select:none;user-select:none}
+#intro.leave{opacity:0;pointer-events:none}
+#intro img{position:absolute;left:0;top:0;width:1920px;height:1280px;max-width:none;opacity:0;transform-origin:0 0;will-change:transform,opacity;pointer-events:none;-webkit-mask-image:linear-gradient(#000 85%,transparent);mask-image:linear-gradient(#000 85%,transparent)}
+#intro canvas{position:absolute;inset:0;width:100%;height:100%}
+#intro .skip{position:absolute;right:calc(12px + env(safe-area-inset-right));top:calc(12px + env(safe-area-inset-top));min-width:64px;min-height:44px;border-radius:22px;color:rgba(255,255,255,.75);font-size:15px}
+.choose{position:absolute;inset:0;margin:auto;width:max-content;max-width:calc(100% - 24px);height:max-content;display:flex;justify-content:center;gap:12px}
+.choose button{min-height:56px;padding:0 20px;border-radius:28px;background:#ffd52e;color:#191300;font-size:16px;font-weight:700;white-space:nowrap}
+.choose button:first-child{background:#fff}
+.choose button:focus-visible{outline:3px solid #3ddc84;outline-offset:4px}
+.choose [aria-busy]{opacity:.6}
+.choose.quick{animation:appear .3s}
+.choose.open button{animation:dot-opens 1.5s both}
+.choose.open button:first-child{animation-name:dot-opens-white}
+.choose.open span{animation:appear .35s 1.15s both}
+@keyframes appear{from{opacity:0}}
+/* Both buttons start as the same yellow dot in the middle: cut to a circle, and moved over each other. */
+@keyframes dot-opens{
+  0%{transform:translateX(var(--away)) scale(0);clip-path:inset(0 var(--cut) round 28px)}
+  45%,55%{transform:translateX(var(--away));clip-path:inset(0 var(--cut) round 28px);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+  100%{transform:none;clip-path:inset(0 0 round 28px)}
+}
+@keyframes dot-opens-white{
+  0%{transform:translateX(var(--away)) scale(0);clip-path:inset(0 var(--cut) round 28px);background:#ffd52e}
+  45%,55%{transform:translateX(var(--away));clip-path:inset(0 var(--cut) round 28px);background:#ffd52e;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+  100%{transform:none;clip-path:inset(0 0 round 28px);background:#fff}
+}
+@media (max-width:359px){.choose button{padding:0 14px;font-size:15px}}
+
 /* ---------- windows ---------- */
 .window{position:fixed;z-index:20;right:0;top:0;bottom:0;width:min(420px,100%);display:flex;flex-direction:column;background:var(--glass);border:1px solid rgba(0,0,0,.4);box-shadow:inset 0 0 0 1px var(--glass-edge),0 22px 60px rgba(0,0,0,.6);color:var(--ink)}
 @media (min-width:760px){.docked #player{right:min(420px,48%)}.window{width:min(420px,48%)}} /* the Moon stays in view beside the window */
