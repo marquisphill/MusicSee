@@ -1,17 +1,17 @@
 // The page: what is on the Moon, the Library, adding your own objects, and which buttons show when.
-import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=282ac042';
-import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=282ac042';
-import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE, NEAR } from './engine/score.mjs?v=282ac042';
-import { bbox } from './engine/geometry.mjs?v=282ac042';
-import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=282ac042';
-import { buildModel, drawShapes, zoomStrip, dim, inWords, capital, el as svgEl } from './render.js?v=282ac042';
-import { playIntro } from './intro.js?v=282ac042';
-import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=282ac042';
-import { makeDeck } from './deck.js?v=282ac042';
-import { makeQuick } from './quick.js?v=282ac042';
-import { makeNudge } from './idle.js?v=282ac042';
-import { makeGame } from './game.js?v=282ac042';
-import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot, showFlick } from './player.js?v=282ac042';
+import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=bd0104b7';
+import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=bd0104b7';
+import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE, NEAR } from './engine/score.mjs?v=bd0104b7';
+import { bbox } from './engine/geometry.mjs?v=bd0104b7';
+import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=bd0104b7';
+import { buildModel, drawShapes, zoomStrip, dim, inWords, capital, el as svgEl } from './render.js?v=bd0104b7';
+import { playIntro } from './intro.js?v=bd0104b7';
+import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=bd0104b7';
+import { makeDeck } from './deck.js?v=bd0104b7';
+import { makeQuick } from './quick.js?v=bd0104b7';
+import { makeNudge } from './idle.js?v=bd0104b7';
+import { makeGame } from './game.js?v=bd0104b7';
+import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot, showFlick } from './player.js?v=bd0104b7';
 
 const KEY = 'moon-zoom', OLD_KEY = 'moon-scale-2', V = new URL(import.meta.url).search; // V: this build's version, so data files are never out of date. OLD_KEY: where scenes were saved before the app was called Moon Zoom
 const $ = id => document.getElementById(id);
@@ -586,6 +586,10 @@ function check(input) {
   r.object ? showPreview(r.object, r.warnings) : showErrors(r.errors);
   $('result').focus(); $('result').scrollIntoView({ block: 'nearest' });
 }
+let promptText = ''; // as it came, with the place for the object still open
+const wish = () => $('wish').value.trim().replace(/\s+/g, ' ');
+/** Put what was typed into the prompt. */
+function fillPrompt() { $('prompt-text').value = wish() ? promptText.replace(/\[NEEDS INPUT:[^\]]+\]/, () => wish()) : promptText; }
 /** One step at a time: get the prompt, bring back the file, then look at the object. */
 function showStep(n) { $('step-1').hidden = n !== 1; $('step-2').hidden = n !== 2; $('result').replaceChildren(); }
 function showErrors(errors) {
@@ -611,7 +615,7 @@ function showPreview(o, warnings) {
   no.onclick = () => { showStep(2); $('paste').focus(); };
   yes.onclick = () => {
     const id = keep(o), problem = picked.has(id) ? '' : add(id);
-    save(); $('paste').value = ''; openWindow(null);
+    save(); $('paste').value = $('wish').value = ''; fillPrompt(); openWindow(null);
     say(problem ? `${o.name} is saved in My objects. ${problem}` : `${o.name} is on the Moon.`);
   };
   box.replaceChildren(...kids, h('p', { className: 'msg' }, o.zoomable ? 'It goes on the Moon and in the zoom.' : beside(o) ? 'It is too big to lie on the Moon, so it stands beside it.' : 'It goes on the Moon only. It is big enough to see without zooming.'), h('div', { className: 'btns' }, yes, no));
@@ -664,7 +668,13 @@ function wire() {
   $('cat-back').onclick = back;
   $('open-kinds').onclick = () => { asked = true; visit({ at: 'choose' }); };
   $('find').oninput = renderShelf;
-  $('copy-prompt').onclick = async () => { const ok = await copy($('prompt-text').value, $('prompt-text')); say(ok ? 'Copied. Replace the NEEDS INPUT part with your object.' : 'Copying is blocked here. The prompt is selected, so copy it yourself.'); if (ok) showStep(2); };
+  $('wish').oninput = fillPrompt;
+  $('wish-form').onsubmit = async e => {
+    e.preventDefault();
+    const ok = await copy($('prompt-text').value, $('prompt-text'));
+    say(!ok ? 'Copying is blocked here. The prompt is selected, so copy it yourself.' : wish() ? 'Copied, with your object in it. Paste it to your AI.' : 'Copied. Replace the NEEDS INPUT part with your object.');
+    if (ok) { document.activeElement.blur(); showStep(2); }
+  };
   $('have-file').onclick = () => { showStep(2); $('paste').focus(); };
   $('step-back').onclick = () => showStep(1);
   $('read-paste').onclick = () => check($('paste').value);
@@ -686,7 +696,7 @@ async function main() {
     if (r.object) full.set(r.object.id, r.object); else console.error('Skipped an object:', raw?.name, r.errors);
   }
   categories = JSON.parse(cats); readyMade = JSON.parse(ready);
-  $('prompt-text').value = prompt;
+  promptText = prompt; fillPrompt();
   debtBase = full.get(DEBT_ID); wire(); load();
   if (debtBase) full.set(DEBT_ID, makeDebt(debtBase, debt));
   refresh();

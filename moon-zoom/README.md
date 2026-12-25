@@ -25,7 +25,7 @@ See how big real things are next to the Moon, all at one true scale, from giant 
 | `categories.json` | The Library's categories, in the order they show. `concept` marks the ones under Concept objects; the rest are Single objects. `first` is the object a category opens with; the others follow by size. |
 | `scenes.json` | The ready-made scenes, shown under Scenes. `kind` is `human` or `natural`. Each needs at least 8 objects. Its picture is drawn from the zoom itself (`zoomStrip` in `render.js`), so it always matches. |
 | `library.json` | All of `objects/` in one file. Made by `build.mjs`, so don't edit it. |
-| `prompt/object-prompt.txt` | What visitors give their own AI |
+| `prompt/object-prompt.txt` | What visitors give their own AI. What they type replaces the `[NEEDS INPUT: ...]` part before it is copied. |
 | `docs/OBJECT-FORMAT.md` | The object file, and what the browser saves |
 
 ## Rules
