@@ -122,9 +122,9 @@ summary{cursor:pointer;padding:12px 0;font-weight:700}
 .credits,.math a,#result a{overflow-wrap:anywhere}
 
 /* ---------- the cards, floating in space ---------- */
-#deck{flex:1;min-height:0;position:relative;padding-bottom:calc(84px + var(--low));background:
+#deck{flex:1;min-height:0;position:relative;background:
   radial-gradient(1.5px 1.5px at 40px 60px,#fff9,#0000),radial-gradient(1px 1px at 150px 190px,#fff8,#0000),radial-gradient(1.5px 1.5px at 250px 90px,#fff6,#0000),radial-gradient(1px 1px at 90px 270px,#fff9,#0000),radial-gradient(1px 1px at 210px 300px,#fff5,#0000);background-size:290px 330px}
-.deck{--w:min(72vw,400px);list-style:none;height:100%;margin:0;padding:0 calc((100% - var(--w))/2);display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none;outline:none}
+.deck{--w:min(72vw,400px);list-style:none;height:100%;margin:0;padding:0 calc((100% - var(--w))/2) calc(98px + var(--low));display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none;outline:none}
 .deck::-webkit-scrollbar{display:none}
 .deck.dragged{scroll-snap-type:none;user-select:none;-webkit-user-select:none}
 .deck>li{flex:none;width:var(--w);height:100%;display:flex;align-items:center;scroll-snap-align:center}
@@ -148,7 +148,22 @@ summary{cursor:pointer;padding:12px 0;font-weight:700}
 .edit input{margin-top:6px;background:#000;text-align:center}
 .edit input[aria-invalid]{outline:2px solid var(--yellow)}
 .hint{margin-top:8px;font-size:14px;color:var(--soft)}
-@media (max-height:460px){.card{flex-direction:row}.acts{flex-direction:column;flex-wrap:nowrap;justify-content:center}.acts .pill{flex:none}.deck{--w:min(76vw,520px)}#deck{padding-bottom:calc(8px + var(--low))}.photo{max-height:30vh}.close{min-height:44px}.window header{min-height:52px}}
+@media (max-height:460px){.card{flex-direction:row}.acts{flex-direction:column;flex-wrap:nowrap;justify-content:center}.acts .pill{flex:none}.deck{--w:min(76vw,520px)}.deck{padding-bottom:calc(64px + var(--low))}.photo{max-height:30vh}.close{min-height:44px}.window header{min-height:52px}}
+
+/* ---------- more kinds of objects ---------- */
+#offer{position:absolute;left:calc(16px + var(--left));bottom:calc(12px + var(--low));display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:calc(100% - 184px)}
+#offer .pill{min-height:52px;padding:0 13px;font-size:15px;line-height:1.1;white-space:normal}
+#offer small{background:#000;font-size:12px;line-height:16px;font-weight:600;white-space:nowrap}
+.offers .close{bottom:calc(34px + var(--low));padding:0 20px} /* level with Object Categories, which has words under it */
+.asks h2{text-align:center;padding-right:64px;font-size:min(26px,6.4vw);text-wrap:balance} /* centred on the screen: as wide as the back button */
+#kinds{flex:1;min-height:0;display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:min(6vh,40px) 56px;padding:8px 16px calc(84px + var(--low))}
+.kind{--d:min(62vw,calc((100vh - 230px)/2),300px);width:var(--d);height:var(--d);flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;border-radius:50%;border:12px solid var(--yellow);background:#000;transition:scale .35s var(--spring)}
+.kind:active{scale:1.05 .93}
+@media (hover:hover){.kind:hover{scale:1.04}}
+.kind b{max-width:80%;font-size:22px;line-height:1.15}
+.kind .pics{display:flex;gap:4px}
+.kind .thumb{width:min(40px,calc(var(--d)*.18));height:auto}
+@media (min-width:600px){.kind{--d:min(36vw,calc(100vh - 170px),320px)}}
 
 /* ---------- making an object ---------- */
 .page>*{max-width:560px}

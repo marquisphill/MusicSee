@@ -16,7 +16,7 @@ See how big real things are next to the Moon, all at one true scale, from giant 
 | `render.js` | Draws the Moon, the names and every view as SVG |
 | `engine/` | Scale math, the zoom plan and file checks |
 | `objects/` | The Library. One file per object, each with its math. |
-| `categories.json` | The Library's categories, in the order they show |
+| `categories.json` | The Library's categories, in the order they show. `concept` marks the ones under Concept objects; the rest are Single objects. |
 | `scene-default.json` | `show`: the objects that Show me an example puts on the Moon |
 | `library.json` | All of `objects/` in one file. Made by `build.mjs`, so don't edit it. |
 | `prompt/object-prompt.txt` | What visitors give their own AI |

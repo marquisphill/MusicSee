@@ -1,13 +1,13 @@
 // The page: what is on the Moon, the Library, adding your own objects, and which buttons show when.
-import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=c64be784';
-import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=c64be784';
-import { bbox } from './engine/geometry.mjs?v=c64be784';
-import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=c64be784';
-import { buildModel, drawShapes, dim, el as svgEl } from './render.js?v=c64be784';
-import { playIntro } from './intro.js?v=c64be784';
-import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=c64be784';
-import { makeDeck } from './deck.js?v=c64be784';
-import { setUpPlayer, forward, show as showPicture, pause } from './player.js?v=c64be784';
+import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=fe5214bb';
+import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=fe5214bb';
+import { bbox } from './engine/geometry.mjs?v=fe5214bb';
+import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=fe5214bb';
+import { buildModel, drawShapes, dim, el as svgEl } from './render.js?v=fe5214bb';
+import { playIntro } from './intro.js?v=fe5214bb';
+import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=fe5214bb';
+import { makeDeck } from './deck.js?v=fe5214bb';
+import { setUpPlayer, forward, show as showPicture, pause } from './player.js?v=fe5214bb';
 
 const KEY = 'moon-zoom', OLD_KEY = 'moon-scale-2', V = new URL(import.meta.url).search; // V: this build's version, so data files are never out of date. OLD_KEY: where scenes were saved before the app was called Moon Zoom
 const $ = id => document.getElementById(id);
@@ -15,7 +15,8 @@ const full = new Map(), own = new Map(); // the Library, and the visitor's own o
 const picked = new Set(); // ids of everything on the Moon. It starts empty.
 let debt = DEBT_START, debtBase = null, debtDraft = null; // dollars; the object as it came; what is typed while editing, or null
 let example = [], model, categories = []; // example: a ready-made set, for people who want to look before they pick
-let open = null, deck = null; // the open category ('own' and 'moon' are the visitor's objects and everything on the Moon), and its cards
+const HOME = { at: 'home' };
+let view = HOME, trail = [], deck = null; // the screen of the Library that shows, the ones behind it, and the cards on it
 const mathOpen = new Set(); // objects whose Details are open
 
 /** Build an HTML element. Strings become text, never markup. */
@@ -130,13 +131,13 @@ function fillCard(card, o) {
   const id = o.id, on = picked.has(id), full = mathOpen.has(id), acts = [], keep = card.querySelector('.inside')?.scrollTop ?? 0;
   const button = (key, text, look, act, props = {}) => { const b = h('button', { className: 'pill ' + look, id: `${key}-${id}`, 'aria-label': `${text}: ${o.name}`, ...props }, h('span', {}, text)); b.onclick = () => act(b); acts.push(b); return b; };
   button('put', on ? 'Take off' : 'Add to Moon', on ? 'dark' : '', () => {
-    if (on) { takeOff(id); if (open === 'moon') return openCategory(picked.size ? 'moon' : null); } else { const no = add(id); if (no) return say(no); }
-    deck.refill(); wobble($('put-' + id)); if (!on) wobble($('objects').querySelector('.close'));
+    if (on) { takeOff(id); if (view.id === 'moon') return picked.size ? show(view) : back(); } else { const no = add(id); if (no) return say(no); }
+    deck.refill(); offerKinds(); wobble($('put-' + id)); if (!on) wobble($('objects').querySelector('.close'));
     $('put-' + id).focus({ preventScroll: true });
   });
   button('details', 'Details', 'line', b => { full ? mathOpen.delete(id) : mathOpen.add(id); deck.refill(); $('details-' + id).focus({ preventScroll: true }); if (!full) $('math-' + id).scrollIntoView({ block: 'start', behavior: still() ? 'auto' : 'smooth' }); }, { 'aria-expanded': full, 'aria-controls': 'math-' + id });
   if (id === DEBT_ID && debtDraft === null) button('edit', 'Edit amount', 'dark', () => { debtDraft = debt.toLocaleString('en-US'); deck.refill(); $('debt-amount').focus(); $('debt-amount').select(); });
-  if (own.has(id)) button('delete', armed === id ? 'Tap again' : 'Delete', 'dark', () => twice(id, () => { own.delete(id); picked.has(id) ? takeOff(id) : save(); openCategory(own.size ? 'own' : null); say(`${o.name} was deleted.`); }));
+  if (own.has(id)) button('delete', armed === id ? 'Tap again' : 'Delete', 'dark', () => twice(id, () => { own.delete(id); picked.has(id) ? takeOff(id) : save(); bySizeIn(view.id).length ? show(view) : back(); say(`${o.name} was deleted.`); }));
   const inside = h('div', { className: 'inside' }, photo(o), h('h3', {}, o.name), h('p', { className: 'size' }, `${id === DEBT_ID ? o.subtitle + ' \u00b7 ' : ''}${sizeText(o)}`), h('p', { className: 'size' }, beside(o) ? moonsAcross(o) : moonShare(o) + ' of the Moon'),
     id === DEBT_ID && debtDraft !== null ? debtForm() : h('p', {}, o.description?.summary || 'This object was made before descriptions were added.'), full ? h('div', { className: 'math', id: 'math-' + id }, breakdown(o)) : '');
   card.setAttribute('aria-label', o.name); card.classList.toggle('on', on);
@@ -146,7 +147,8 @@ function fillCard(card, o) {
 const renew = () => deck?.refill();
 const bySizeIn = id => (id === 'own' ? [...own.values()] : id === 'moon' ? onMoon() : [...full.values()].filter(o => o.category === id)).sort(bySize);
 const COLOURS = ['#ff5a5f', '#ff9f1c', '#7bd88f', '#2ec4b6', '#4d9dff', '#8f7bff', '#ff6fb5', '#c6e265', '#5fd4ff', '#ff7a45']; // one small dot for each category
-/** The Library: every category as a card with a few of its objects, or what a search finds. */
+const few = items => items.length > 3 ? [items[0], items[items.length >> 1], items.at(-1)] : items; // the biggest, a middle one and the smallest
+/** The Library: every category, or one kind of them, as cards with a few of their objects. Or what a search finds. */
 function renderShelf() {
   const find = $('find').value.trim().toLowerCase(), all = [...own.values(), ...full.values()];
   if (find) {
@@ -154,30 +156,58 @@ function renderShelf() {
     return $('list').replaceChildren(hits.length ? h('ul', { className: 'hits' }, hits.map(o => { const b = h('button', {}, thumb(o).cloneNode(true), h('b', {}, o.name)); b.onclick = () => openCategory(own.has(o.id) ? 'own' : o.category, o.id); return h('li', {}, b); })) : h('p', { className: 'empty' }, 'Nothing with that name.'));
   }
   const card = (id, name, blurb, colour) => {
-    const items = bySizeIn(id), pick = items.length > 3 ? [items[0], items[items.length >> 1], items.at(-1)] : items, dot = h('i', {});
+    const items = bySizeIn(id), dot = h('i', {});
     dot.style.background = colour;
-    const b = h('button', { className: 'cat', id: 'cat-' + id, disabled: !items.length }, h('b', {}, name), h('span', { className: 'pics' }, pick.map(o => thumb(o).cloneNode(true))),
+    const b = h('button', { className: 'cat', id: 'cat-' + id, disabled: !items.length }, h('b', {}, name), h('span', { className: 'pics' }, few(items).map(o => thumb(o).cloneNode(true))),
       h('span', { className: 'blurb' }, blurb), h('span', { className: 'n' }, dot, items.length ? `${items.length} object${items.length > 1 ? 's' : ''}` : 'Coming soon'));
     b.onclick = () => openCategory(id);
     return h('li', {}, b);
   };
-  $('list').replaceChildren(h('ul', { className: 'cats' }, picked.size ? card('moon', 'On the Moon', 'Everything you have added.', '#fff') : '', own.size ? card('own', 'My objects', 'Made by you and your AI.', '#ffd52e') : '', categories.map((c, i) => card(c.id, c.name, c.blurb, COLOURS[i % COLOURS.length]))));
+  const kind = view.at === 'kind' && KINDS.find(k => k.id === view.id), cards = categories.map((c, i) => (!kind || kind.has(c)) && card(c.id, c.name, c.blurb, COLOURS[i % COLOURS.length])).filter(Boolean);
+  $('list').replaceChildren(h('ul', { className: 'cats' }, !kind && picked.size ? card('moon', 'On the Moon', 'Everything you have added.', '#fff') : '', !kind && own.size ? card('own', 'My objects', 'Made by you and your AI.', '#ffd52e') : '', cards));
 }
-/** Open a category as cards to swipe through, with one object in front, or go back to all of them with null. */
-function openCategory(id, front) {
-  const from = open;
-  open = id; armed = null; debtDraft = null; deck = null;
-  $('shelf').hidden = !!id; $('deck').hidden = $('cat-back').hidden = $('place').hidden = !id;
-  if (!id) {
-    $('deck').replaceChildren(); $('objects-title').textContent = 'Library'; renderShelf();
-    if (from) { $('cat-' + from)?.scrollIntoView({ block: 'center' }); ($('cat-' + from) ?? $('objects-title')).focus({ preventScroll: true }); }
-    return;
-  }
-  const items = bySizeIn(id), place = i => { $('place').textContent = `${i + 1} of ${items.length}`; };
-  $('objects-title').textContent = id === 'moon' ? 'On the Moon' : id === 'own' ? 'My objects' : categories.find(c => c.id === id).name;
-  const start = Math.max(0, items.findIndex(o => o.id === front));
-  deck = makeDeck(items, fillCard, start, place); place(start);
-  $('deck').replaceChildren(deck.node); $('objects-title').focus({ preventScroll: true });
+// A concept object is an idea made into a thing, such as a lifetime of coffee. The rest are one thing each.
+const KINDS = [{ id: 'concept', name: 'Concept objects', has: c => c.concept }, { id: 'single', name: 'Single objects', has: c => !c.concept }];
+/** The two kinds of objects, as two big rings. */
+function renderKinds() {
+  $('kinds').replaceChildren(...KINDS.map(k => {
+    const pick = categories.filter(k.has).map(c => bySizeIn(c.id)).filter(list => list.length).slice(0, 3).map(list => list[list.length >> 1]);
+    const b = h('button', { className: 'kind', id: 'kind-' + k.id }, h('b', {}, k.name), h('span', { className: 'pics' }, pick.map(o => thumb(o).cloneNode(true))));
+    b.onclick = () => visit({ at: 'kind', id: k.id });
+    return b;
+  }));
+}
+/** Once something is on the Moon, the cards offer a way to more kinds of objects. */
+function offerKinds() {
+  const on = view.at === 'cards' && picked.size > 0, was = !$('offer').hidden;
+  $('offer').hidden = !on; $('objects').classList.toggle('offers', on);
+  if (on && !was) pop($('open-kinds'));
+}
+/** Show a screen of the Library: { at: 'home' }, { at: 'choose' }, { at: 'kind', id }, or { at: 'cards', id, front }. 'own' and 'moon' are the visitor's objects and everything on the Moon. */
+function show(next) {
+  const { at, id } = view = next, cards = at === 'cards';
+  armed = null; debtDraft = null; deck = null; $('deck').replaceChildren();
+  $('shelf').hidden = at !== 'home' && at !== 'kind'; $('kinds').hidden = at !== 'choose'; $('deck').hidden = $('place').hidden = !cards;
+  $('find').hidden = $('about').hidden = at !== 'home'; $('cat-back').hidden = at === 'home';
+  $('objects').classList.toggle('asks', at === 'choose');
+  $('objects-title').textContent = at === 'home' ? 'Library' : at === 'choose' ? 'What can go into perspective?' : at === 'kind' ? KINDS.find(k => k.id === id).name : id === 'moon' ? 'On the Moon' : id === 'own' ? 'My objects' : categories.find(c => c.id === id).name;
+  if (at === 'choose') { renderKinds(); const all = [...$('kinds').children]; spill($('kinds'), all, $('objects-title')); }
+  else if (cards) {
+    const items = bySizeIn(id), place = i => { view.front = items[i].id; $('place').textContent = `${i + 1} of ${items.length}`; }, start = Math.max(0, items.findIndex(o => o.id === next.front));
+    deck = makeDeck(items, fillCard, start, place); place(start); $('deck').replaceChildren(deck.node);
+  } else { if (at === 'kind') $('find').value = ''; renderShelf(); $('shelf').scrollTop = 0; }
+  offerKinds(); $('objects-title').focus({ preventScroll: true });
+}
+function visit(next) { trail.push(view); show(next); }
+const openCategory = (id, front) => visit({ at: 'cards', id, front });
+/** Go back one screen, to the button that was tapped there. Cards that have all gone are skipped. */
+function back() {
+  const from = view;
+  let to = trail.pop() ?? HOME;
+  while (to.at === 'cards' && !bySizeIn(to.id).length) to = trail.pop() ?? HOME;
+  show(to);
+  const b = from.at === 'cards' ? $('cat-' + from.id) : from.at === 'kind' ? $('kind-' + from.id) : null;
+  if (b?.checkVisibility()) { b.scrollIntoView({ block: 'center' }); b.focus({ preventScroll: true }); }
 }
 /** Open a window out of a point on the screen, or close them with null. */
 let windowOpen = null, cameFrom = [0, 0];
@@ -188,7 +218,7 @@ async function openWindow(id, at = [innerWidth / 2, innerHeight]) {
     cameFrom = at;
     for (const w of ['objects', 'add']) $(w).hidden = w !== id;
     $(id).getAnimations().forEach(a => a.cancel());
-    if (id === 'objects') { $('find').value = ''; open = null; openCategory(null); $('shelf').scrollTop = 0; } else showStep(1);
+    if (id === 'objects') { $('find').value = ''; trail = []; show(HOME); } else showStep(1);
     $(id + '-title').focus({ preventScroll: true });
     pop($(id).querySelector('.close')); iris($(id), at);
   } else if (was) {
@@ -303,10 +333,11 @@ function wire() {
   $('shade').onclick = closeMenus;
   $('zoom-go').onclick = forward;
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { if (windowOpen === 'objects' && open) openCategory(null); else if (windowOpen) openWindow(null); else { closeMenus(); closeSpeeds(); } }
+    if (e.key === 'Escape') { if (windowOpen === 'objects' && view.at !== 'home') back(); else if (windowOpen) openWindow(null); else { closeMenus(); closeSpeeds(); } }
     if (deck && windowOpen && !e.target.closest('input,textarea') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); deck.next(e.key === 'ArrowRight' ? 1 : -1); }
   });
-  $('cat-back').onclick = () => openCategory(null);
+  $('cat-back').onclick = back;
+  $('open-kinds').onclick = () => visit({ at: 'choose' });
   $('find').oninput = renderShelf;
   $('copy-prompt').onclick = async () => { const ok = await copy($('prompt-text').value, $('prompt-text')); say(ok ? 'Copied. Replace the NEEDS INPUT part with your object.' : 'Copying is blocked here. The prompt is selected, so copy it yourself.'); if (ok) showStep(2); };
   $('have-file').onclick = () => { showStep(2); $('paste').focus(); };
