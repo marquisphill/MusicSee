@@ -1,10 +1,10 @@
 // The page: which objects show in each scene, the two lists, and adding your own objects.
-import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=ec3cc70f';
-import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=ec3cc70f';
-import { bbox } from './engine/geometry.mjs?v=ec3cc70f';
-import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=ec3cc70f';
-import { buildModel, drawShapes, dim, el as svgEl } from './render.js?v=ec3cc70f';
-import { setUpPlayer, show as showPicture, pause } from './player.js?v=ec3cc70f';
+import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=6b63c217';
+import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=6b63c217';
+import { bbox } from './engine/geometry.mjs?v=6b63c217';
+import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=6b63c217';
+import { buildModel, drawShapes, dim, el as svgEl } from './render.js?v=6b63c217';
+import { setUpPlayer, show as showPicture, pause } from './player.js?v=6b63c217';
 
 const KEY = 'moon-zoom', OLD_KEY = 'moon-scale-2', V = new URL(import.meta.url).search; // V: this build's version, so data files are never out of date. OLD_KEY: where scenes were saved before the app was called Moon Zoom
 const $ = id => document.getElementById(id);
@@ -109,11 +109,12 @@ function picture(o, view, w, hgt, pad = 6) {
   s.append(drawShapes(shapes, { ox: w / 2 - (b.x0 + b.x1) / 2 * k, oy: hgt / 2 + (b.y0 + b.y1) / 2 * k, k }));
   return s;
 }
-const thumbs = new WeakMap(); // drawn once: some outlines have thousands of points
-function thumb(o) {
-  if (!thumbs.has(o)) { const t = picture(o, o.kind === 'structure' ? 'side' : 'top', 44, 44, 3); t.setAttribute('class', 'thumb'); thumbs.set(o, t); }
-  return thumbs.get(o);
-}
+/** A picture for the lists, drawn once: some outlines have thousands of points. */
+const pictures = (kind, w, hgt, pad, made = new WeakMap()) => o => {
+  if (!made.has(o)) { const t = picture(o, o.kind === 'structure' ? 'side' : 'top', w, hgt, pad); t.setAttribute('class', kind); made.set(o, t); }
+  return made.get(o);
+};
+const thumb = pictures('thumb', 44, 44, 3), photo = pictures('photo', 320, 180, 14); // the small ones on the category cards, and the large one above each object
 /** The amount box in the Your Debt row. No other object can be changed. */
 function debtForm() {
   const box = h('input', { id: 'debt-amount', type: 'text', inputMode: 'decimal', autocomplete: 'off', value: debtDraft, 'aria-describedby': 'debt-help' }), form = h('form', { className: 'edit' });
@@ -167,7 +168,7 @@ function row(o) {
     was ? refresh(false) : (renderList(), save()); say(`${o.name} was deleted.`);
   });
   const note = !member ? '' : !on ? 'Hidden' : misfit(o) ? "Doesn't fit" : 'Showing';
-  return h('li', { className: on ? '' : 'off' }, thumb(o), h('div', {}, h('b', {}, o.name), h('span', { className: 'hint' }, `${id === DEBT_ID ? o.subtitle + ' \u00b7 ' : ''}${sizeText(o)} \u00b7 ${beside(o) ? moonsAcross(o) : moonShare(o) + ' of the Moon'}`, note && h('span', { className: 'state' }, ` \u00b7 ${note}`))), about(o), h('div', { className: 'acts' }, acts), id === DEBT_ID && debtDraft !== null ? debtForm() : '');
+  return h('li', { className: on ? '' : 'off' }, photo(o), h('div', { className: 'name' }, h('b', {}, o.name), h('span', { className: 'hint' }, `${id === DEBT_ID ? o.subtitle + ' \u00b7 ' : ''}${sizeText(o)} \u00b7 ${beside(o) ? moonsAcross(o) : moonShare(o) + ' of the Moon'}`, note && h('span', { className: 'state' }, ` \u00b7 ${note}`))), about(o), h('div', { className: 'acts' }, acts), id === DEBT_ID && debtDraft !== null ? debtForm() : '');
 }
 function renderList() {
   const focus = document.activeElement?.id, scroller = $('objects').querySelector('.win-inner'), top = scroller.scrollTop;
@@ -193,7 +194,7 @@ const inCategory = id => id === 'showing' ? shown() : [...full.values()].filter(
 function categoryGrid() {
   const card = (id, name, blurb) => {
     const items = inCategory(id).sort(bySize), pick = items.length > 3 ? [items[0], items[items.length >> 1], items.at(-1)] : items;
-    const b = h('button', { className: 'cat', id: 'cat-' + id, disabled: !items.length }, h('span', { className: 'pics' }, pick.map(o => thumb(o).cloneNode(true))), h('b', {}, name),
+    const b = h('button', { className: 'cat', id: 'cat-' + id, disabled: !items.length }, h('b', {}, name), h('span', { className: 'pics' }, pick.map(o => thumb(o).cloneNode(true))),
       h('span', { className: 'hint' }, blurb), h('span', { className: 'n' }, items.length ? `${items.length} object${items.length > 1 ? 's' : ''}` : 'Coming soon'));
     b.onclick = () => openCategory(id);
     return h('li', { className: id === 'showing' ? 'wide' : '' }, b);
