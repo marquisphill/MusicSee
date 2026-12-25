@@ -1,10 +1,10 @@
 // The zoom: starts on the whole Moon and glides through every view in one frame that never changes size.
-import { click, notches } from './haptics.js?v=e94ba9cb';
-import { still } from './gloop.js?v=e94ba9cb';
-import { longest } from './engine/plan.mjs?v=e94ba9cb';
-import { buildModel, makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, realGaps, el, DOCK, aim, inRow, width, globeShapes, globeNames } from './render.js?v=e94ba9cb';
-import { DISC } from './engine/geometry.mjs?v=e94ba9cb';
-import { makeBall, NO_TURN, after, follow, angle, part, matrix } from './spin.js?v=e94ba9cb';
+import { click, notches } from './haptics.js?v=d05a275a';
+import { still } from './gloop.js?v=d05a275a';
+import { longest } from './engine/plan.mjs?v=d05a275a';
+import { buildModel, makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, realGaps, el, DOCK, aim, inRow, width, globeShapes, globeNames } from './render.js?v=d05a275a';
+import { DISC } from './engine/geometry.mjs?v=d05a275a';
+import { makeBall, NO_TURN, after, follow, angle, part, matrix } from './spin.js?v=d05a275a';
 
 const $ = id => document.getElementById(id);
 let push = 0; // views a second from the zoom dot, minus for out
@@ -31,11 +31,11 @@ function samePlace(a, b, p) {
 }
 function draw() {
   // Reduced motion: whole steps, no gliding.
-  const f = cam.at(still() && (dir || push) ? Math.round(pos) : pos), img = $('frame-moon'), disc = $('frame-disc');
+  const f = look(still() && (dir || push) ? Math.round(pos) : pos), img = $('frame-moon'), disc = $('frame-disc');
   img.style.visibility = f.photo && f.sky !== 0 ? '' : 'hidden'; img.style.opacity = f.sky ?? 1;
   disc.style.visibility = f.photo && model.round ? 'visible' : 'hidden';
   if (model.round && !disc.src) disc.src = 'assets/moon-round.webp';
-  if (turned && !f.space) stopSpin(); // the Moon is too close to turn
+  if ((turned || lift) && !turns(f) && !(lift && f.photo)) stopSpin(); // the Moon is too close to turn
   let label;
   if (f.photo) {
     const t = `matrix(${f.photo.map(v => +v.toFixed(5)).join(' ')})`;
@@ -57,11 +57,29 @@ function draw() {
 }
 /* ---------- turning the whole Moon ---------- */
 let turned = null, whirl = null, spinRaf = 0, ball, globe = null, onBall = []; // turned: how far the Moon is turned, or null. whirl: its speed, or its way back. globe: what lies on it. onBall: what shows of that
-/** The Moon on the screen when all of it can be seen and nothing is moving the zoom: { x, y, r }. Otherwise null. */
-function moonAt(f = cam?.at(pos)) {
-  if (!model?.round || !f?.space || dir || held || flight) return null;
+// On the photo only the top of the Moon shows. As soon as someone turns it there, it moves until all of it fits. lift: how far along that is, 0 to 1.
+let lift = 0, goal = 0, liftRaf = 0; // goal: where it is going
+/** What the camera sees at a position, with the Moon lifted as far as it is now. */
+function look(p = pos) {
+  const f = cam.at(p);
+  return lift && f.photo && !f.space ? { ...f, photo: f.photo.map((v, i) => v + (cam.fit[i] - v) * lift) } : f;
+}
+function raise(to) {
+  cancelAnimationFrame(liftRaf); goal = to;
+  if (still()) { lift = to; return; }
+  const from = lift, start = performance.now(), next = now => {
+    const u = Math.min(1, Math.max(0, (now - start) / 480)); lift = from + (to - from) * u * u * (3 - 2 * u); draw();
+    if (u < 1) liftRaf = requestAnimationFrame(next);
+  };
+  liftRaf = requestAnimationFrame(next);
+}
+/** Is this a view where the Moon can be turned: all of it, or the photo? */
+const turns = f => !!f.space || (!!f.photo && pos <= cam.pre + .01);
+/** The Moon on the screen when it can be turned and nothing is moving the zoom: { x, y, r }. Otherwise null. */
+function moonAt(f = cam && look()) {
+  if (!f || !turns(f) || dir || held || flight) return null;
   const [k, , , , x, y] = f.photo, r = DISC.width * k / 2, m = { x: DISC.cx * k + x, y: DISC.cy * k + y, r }, slack = .06 * r;
-  return r > 20 && m.x - r > -slack && m.x + r < cam.W + slack && m.y - r > -slack && m.y + r < cam.H + slack ? m : null;
+  return r > 20 && !f.space || r > 20 && m.x - r > -slack && m.x + r < cam.W + slack && m.y - r > -slack && m.y + r < cam.H + slack ? m : null;
 }
 /** Draw the turned Moon. Near where it started, it blends with the photo. Returns what goes over it. */
 function showBall(f) {
@@ -71,26 +89,26 @@ function showBall(f) {
   canvas.style.transform = `matrix(${t.join(',')}) translate(${DISC.x0}px,${DISC.y0}px)`;
   const { node, seen } = (globe ??= globeShapes(model))(rotation), names = globeNames(seen, t, cam.W);
   node.setAttribute('transform', `matrix(${t.join(' ')})`);
-  names.setAttribute('opacity', f.space.named === undefined ? op : op * Math.max(f.names, .001));
+  names.setAttribute('opacity', f.space?.named === undefined ? op : op * Math.max(f.names, .001));
   onBall = seen.map(({ o, box: b }) => ({ object: o, box: b }));
   return [node, names];
 }
 /** Get the ball ready as soon as there is a whole Moon to turn, so the first turn doesn't wait for its map. */
 function readyBall() {
-  if (!model.round || (ball !== undefined && !ball?.lost())) return;
+  if (ball !== undefined && !ball?.lost()) return;
   const canvas = $('frame-ball'), fresh = canvas.cloneNode(); canvas.replaceWith(fresh); // a canvas that lost its picture can't be used again
   fresh.style.width = `${DISC.width}px`; fresh.style.height = `${DISC.height}px`;
   ball = makeBall(fresh, 'assets/moon-map.webp', () => { if (turned) draw(); });
 }
 const spinClicks = notches(.2, 6); let spun = 0;
-function turnBy(dx, dy) { spinClicks(spun += Math.hypot(dx, dy)); turned = after(follow(dx, dy), turned ?? NO_TURN); $('recenter').hidden = false; draw(); }
-function stopSpin() { cancelAnimationFrame(spinRaf); turned = whirl = null; $('frame-ball').style.visibility = 'hidden'; $('recenter').hidden = true; }
+function turnBy(dx, dy) { spinClicks(spun += Math.hypot(dx, dy)); turned = after(follow(dx, dy), turned ?? NO_TURN); $('recenter').hidden = false; if (!goal && !cam.at(pos).space) raise(1); draw(); }
+function stopSpin() { cancelAnimationFrame(spinRaf); cancelAnimationFrame(liftRaf); lift = goal = 0; turned = whirl = null; $('frame-ball').style.visibility = 'hidden'; $('recenter').hidden = true; }
 /** Turn the Moon back to where it started. */
 export function recenter() {
   $('recenter').hidden = true;
   if (!turned) return;
   if (still()) { stopSpin(); return draw(); }
-  whirl = { from: turned, at: 0 }; whirling();
+  whirl = { from: turned, at: 0 }; if (goal) raise(0); whirling();
 }
 function whirling() {
   cancelAnimationFrame(spinRaf);
@@ -214,7 +232,7 @@ export function show(m, stay) {
   const k = stay && cam && pos > 0 ? aim(model, cam, pos).k : 0;
   pos = 0; if (k) cam = null;
   stopSpin(); globe = null;
-  model = m; shapes = moonShapes(m); box = null; readyBall();
+  model = m; shapes = moonShapes(m); box = null; if (m.round) readyBall(); else setTimeout(readyBall, 1500); // the photo can wait, so it doesn't slow down the start
   measure(true);
   if (k && cam) { pos = whereWide(k); draw(); offTheTurn(); } // the same width is at another position now
   if (cam) buttons();
@@ -228,7 +246,7 @@ function whereWide(k) {
 
 /** The object at a point on the screen, or null. A finger is big, so near is good enough, and a tap on a name counts too. When objects overlap, the smallest one wins. */
 function objectAt(px, py) {
-  const f = cam.at(pos), s = f.scenes.at(-1), spots = [], put = (o, x0, y0, x1, y1) => { if (Math.max(x1 - x0, y1 - y0) > 5) spots.push({ o, x0, y0, x1, y1, area: (x1 - x0) * (y1 - y0) }); };
+  const f = look(), s = f.scenes.at(-1), spots = [], put = (o, x0, y0, x1, y1) => { if (Math.max(x1 - x0, y1 - y0) > 5) spots.push({ o, x0, y0, x1, y1, area: (x1 - x0) * (y1 - y0) }); };
   if (s) for (const { o, seen: b } of inRow(model, s.v, [0, 0, cam.W, cam.H])) put(o, b.x0, b.y0, b.x1, b.y1);
   if (f.photo) {
     const [k, , , d, x, y] = f.photo;
