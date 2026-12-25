@@ -1,7 +1,7 @@
 // The compare score: one number for how big something is, so any two things can be put side by side.
 // 10 points apart means 10 times the size. 0 is the middle of everything: as many times bigger than the smallest length in physics as it is smaller than the universe we can see.
-import { MOON_R } from './geometry.mjs?v=7e6eb140';
-import { longest } from './plan.mjs?v=7e6eb140';
+import { MOON_R } from './geometry.mjs?v=1af88b20';
+import { longest } from './plan.mjs?v=1af88b20';
 
 export const SMALLEST = 1.616e-35, LARGEST = 8.8e26; // metres: the Planck length, and 93 billion light-years
 export const MIDDLE = Math.sqrt(SMALLEST * LARGEST); // 0.12 mm, about the size of a human egg cell
