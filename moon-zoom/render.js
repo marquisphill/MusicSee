@@ -1,8 +1,8 @@
 // Draws the picture as SVG: the objects and names on the Moon, and every view of the zoom.
-import { LAYOUT, MAX_MOON, MAX_ZOOM, planZoom, planMoon, planWrap, planBeside, hasSide, longest } from './engine/plan.mjs?v=f2958726';
-import { placeOnMoon, wrapRing, LIMB, DISC, MOON_R, bbox } from './engine/geometry.mjs?v=f2958726';
-import { apart, distanceText } from './engine/distance.mjs?v=f2958726';
-import { extent, moonShare, beside, LIMITS } from './engine/object-format.mjs?v=f2958726';
+import { LAYOUT, MAX_MOON, MAX_ZOOM, planZoom, planMoon, planWrap, planBeside, hasSide, longest } from './engine/plan.mjs?v=ca520e19';
+import { placeOnMoon, wrapRing, LIMB, DISC, MOON_R, bbox } from './engine/geometry.mjs?v=ca520e19';
+import { apart, distanceText } from './engine/distance.mjs?v=ca520e19';
+import { extent, moonShare, beside, LIMITS } from './engine/object-format.mjs?v=ca520e19';
 
 const NS = 'http://www.w3.org/2000/svg';
 const OR = '#ffd52e', WH = '#ffffff';

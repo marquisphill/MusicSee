@@ -1,17 +1,17 @@
 // The page: what is on the Moon, the Library, adding your own objects, and which buttons show when.
-import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=f2958726';
-import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=f2958726';
-import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE } from './engine/score.mjs?v=f2958726';
-import { bbox } from './engine/geometry.mjs?v=f2958726';
-import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=f2958726';
-import { buildModel, drawShapes, zoomStrip, dim, el as svgEl } from './render.js?v=f2958726';
-import { playIntro } from './intro.js?v=f2958726';
-import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=f2958726';
-import { makeDeck } from './deck.js?v=f2958726';
-import { makeQuick } from './quick.js?v=f2958726';
-import { makeNudge } from './idle.js?v=f2958726';
-import { makeGame } from './game.js?v=f2958726';
-import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot } from './player.js?v=f2958726';
+import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=ca520e19';
+import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=ca520e19';
+import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE } from './engine/score.mjs?v=ca520e19';
+import { bbox } from './engine/geometry.mjs?v=ca520e19';
+import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=ca520e19';
+import { buildModel, drawShapes, zoomStrip, dim, el as svgEl } from './render.js?v=ca520e19';
+import { playIntro } from './intro.js?v=ca520e19';
+import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=ca520e19';
+import { makeDeck } from './deck.js?v=ca520e19';
+import { makeQuick } from './quick.js?v=ca520e19';
+import { makeNudge } from './idle.js?v=ca520e19';
+import { makeGame } from './game.js?v=ca520e19';
+import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot, showFlick } from './player.js?v=ca520e19';
 
 const KEY = 'moon-zoom', OLD_KEY = 'moon-scale-2', V = new URL(import.meta.url).search; // V: this build's version, so data files are never out of date. OLD_KEY: where scenes were saved before the app was called Moon Zoom
 const $ = id => document.getElementById(id);
@@ -286,7 +286,7 @@ let windowOpen = null, cameFrom = [0, 0];
 async function openWindow(id, at = [innerWidth / 2, innerHeight], first = HOME) {
   const was = windowOpen;
   if (was === 'game' && id !== 'game') endGame();
-  windowOpen = id; pause(); quick.close(); showInfo(null); $('toast').textContent = ''; armed = null; debtDraft = null; $('player').inert = !!id;
+  hideTip(); windowOpen = id; pause(); quick.close(); showInfo(null); $('toast').textContent = ''; armed = null; debtDraft = null; $('player').inert = !!id;
   if (id) {
     cameFrom = at;
     for (const w of WINDOWS) $(w).hidden = w !== id;
@@ -462,8 +462,32 @@ const quick = makeQuick($('quick'), {
     if (!sees(o)) say(`${o.name} added. Zoom ${longest(o) > .3 * before ? 'out' : 'in'} to see it.`);
     return true;
   },
-  changed(on) { $('player').classList.toggle('reeling', on); $('toast').textContent = ''; closeSpeeds(); dock(true); if (!on && !windowOpen) $('open-more').focus({ preventScroll: true }); },
+  changed(on) { hideTip(); $('player').classList.toggle('reeling', on); $('toast').textContent = ''; closeSpeeds(); dock(true); if (!on && !windowOpen) $('open-more').focus({ preventScroll: true }); },
 });
+
+/* ---------- showing the flick ---------- */
+const FLICKED = 'moon-zoom-flicked', TIPS = 2; // how many times in a visit it is shown, to someone who has never flicked the dot
+let tips = 0, tipTimer, flicked = false;
+try { flicked = !!localStorage.getItem(FLICKED); } catch { /* storage is blocked */ }
+function learned() { flicked = true; try { localStorage.setItem(FLICKED, '1'); } catch { /* storage is blocked */ } }
+function hideTip() { clearTimeout(tipTimer); $('tip').hidden = true; }
+/** Once the zoom comes to rest, the dot flicks itself twice, and a drop with a few objects on a reel swells out of it. */
+function offerTip() {
+  hideTip();
+  if (flicked || tips >= TIPS) return;
+  tipTimer = setTimeout(() => {
+    if (windowOpen || quick.isOpen || speedsOpen || !zoom.away || zoom.moving || !['info', 'score', 'shade'].every(id => $(id).hidden)) return;
+    tips++;
+    const tip = $('tip'), reel = tip.querySelector('.reel'), row = h('span', {}, fitting(7).map(o => thumb(o).cloneNode(true)));
+    reel.replaceChildren(row); tip.hidden = false;
+    if (!still()) {
+      const turn = i => `translateX(${-i * 44}px)`, spring = 'cubic-bezier(.2,1.3,.4,1)';
+      row.animate([{ transform: turn(0), offset: 0 }, { transform: turn(0), offset: .16, easing: spring }, { transform: turn(2), offset: .4 }, { transform: turn(2), offset: .5, easing: spring }, { transform: turn(4), offset: .74 }, { transform: turn(4), offset: 1 }], { duration: 3000, fill: 'forwards' });
+      for (const at of [480, 1500]) setTimeout(() => { if (!tip.hidden) showFlick(); }, at);
+    }
+    tipTimer = setTimeout(async () => { if (!still()) await tip.animate({ transform: ['none', 'scale(0)'], opacity: [1, .6] }, { duration: 240, easing: 'ease-in' }).finished.catch(() => {}); hideTip(); }, 4600);
+  }, 900);
+}
 
 let speed = 2, speedsOpen = false;
 function closeSpeeds() { if (speedsOpen) toggleSpeeds(); }
@@ -549,6 +573,8 @@ function wire() {
   const closeMenus = () => { startMenu.close(); moreMenu.close(); };
   $('shade').onclick = closeMenus;
   $('zoom-go').onclick = forward;
+  $('tip').onclick = () => { showInfo(null); quick.open(); };
+  window.addEventListener('pointerdown', e => { if (!$('tip').contains(e.target)) hideTip(); }, { capture: true, passive: true });
   $('info').querySelector('.done').onclick = () => { showInfo(null); $('lever').focus({ preventScroll: true }); };
   for (const b of document.querySelectorAll('.to-compare')) b.onclick = () => windowOpen === 'objects' ? visit({ at: 'compare' }) : openWindow('objects', centre(b.lastElementChild), { at: 'compare' }); // always in reach
   document.addEventListener('keydown', e => {
@@ -576,7 +602,7 @@ function wire() {
   drop.ondrop = e => { drop.classList.remove('over'); if (e.dataTransfer.files[0]) { e.preventDefault(); takeObject(e.dataTransfer.files[0]); } };
   let saved; try { saved = +localStorage.getItem(SPEED_KEY); } catch { /* storage is blocked */ }
   setSpeed(SPEEDS.includes(saved) ? saved : 2);
-  setUpPlayer(() => speed, now => { const stopped = zoom.moving && !now.moving; zoom = now; if (now.moving) { closeSpeeds(); showInfo(null); } if (!now.away && !now.canZoom) quick.close(); if (stopped) quick.again(); dock(); nudge?.(); }, toggleSpeeds, () => { showInfo(null); quick.open(); }, (o, x, y) => { quick.close(); showInfo(o, x, y); });
+  setUpPlayer(() => speed, now => { const stopped = zoom.moving && !now.moving, landed = now.away && !now.moving && (stopped || !zoom.away); zoom = now; if (now.moving) { closeSpeeds(); showInfo(null); hideTip(); } if (!now.away && !now.canZoom) quick.close(); if (stopped) quick.again(); if (landed) offerTip(); dock(); nudge?.(); }, toggleSpeeds, () => { learned(); showInfo(null); quick.open(); }, (o, x, y) => { quick.close(); showInfo(o, x, y); });
 }
 async function main() {
   const text = async p => { const r = await fetch(p + V); if (!r.ok) throw new Error(`${p}: ${r.status}`); return r.text(); };
