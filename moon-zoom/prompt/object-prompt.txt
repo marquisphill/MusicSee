@@ -40,12 +40,12 @@ FILE RULES
 - published_area_km2: the official area for an area object. Use null for a structure.
 
 DESCRIPTION (required)
-People read this in the app. It shows them why the size is right, so they can check it themselves.
+The card in the app shows only the name and the summary. The rest is behind a Details button: the math, then how the object was made. Keep all of it short.
 "description": {"summary": "...", "math": [{"title": "...", "text": "..."}], "guesses": [{"title": "...", "text": "..."}]}
-- summary: one or two short sentences on what it is. 240 characters or fewer.
-- math: 2 to 6 steps, in order, from the real numbers to the size you drew. Show the sums with their units, like "0.128 kg × 365.25 days × 73.3 years = 3,427 kg". Say where each number comes from. The last step must give the size in size_m.
-- guesses: 1 to 5 points on what is estimated, simplified or a choice you made, and what would change if it were different.
-- title: 1 to 3 words. text: 400 characters or fewer. Use plain, everyday words and plain text only: no links, no Markdown. Links go in "sources".
+- summary: two short sentences, 120 characters or fewer in all. First, what it is. Second, a hook that makes people want to compare it with something they can picture. The hook must be true, so check it against the real sizes.
+- math: 2 to 4 steps, in order, from the real numbers to the size you drew. One short line each, 90 characters or fewer. Show the sums with their units, like "0.128 kg × 365.25 days × 73.3 years = 3,427 kg". Say where each number comes from. The last step is titled "Size" and gives the size in size_m.
+- guesses: 1 to 3 points, one short line each, 110 characters or fewer. The first is titled "Drawing" and says how it was drawn or what shape you chose. Then only the guesses that would change the size.
+- title: 1 to 3 words. Use plain, everyday words and plain text only: no links, no Markdown. Links go in "sources".
 - Do every sum again before you reply. The numbers here must match size_m and the drawing.
 - Don't work out the share of the Moon. The app does that.
 
@@ -92,15 +92,14 @@ EXAMPLE OF AN AREA (Moon only)
   "side": [],
   "sources": [{"title": "US Census Bureau: state area measurements", "url": "https://www.census.gov/geographies/reference-files/2010/geo/state-area.html"}],
   "description": {
-    "summary": "The US state that looks like a rectangle.",
+    "summary": "The US state that looks like a rectangle. It is wider than Portugal is long.",
     "math": [
-      {"title": "Borders", "text": "It runs from 37 to 41 degrees north and from 102.05 to 109.05 degrees west."},
-      {"title": "South to north", "text": "4 degrees × 111.2 km per degree = 445 km. The borders curve, which adds about 5 km."},
-      {"title": "West to east", "text": "A degree of longitude is 88.8 km along the south border. 7 × 88.8 = 622 km, its widest part."},
-      {"title": "Check", "text": "The published area is 269,601 square km. The drawing is within 1%."}
+      {"title": "South to north", "text": "4 degrees × 111.2 km = 445 km, plus about 5 km for the curved borders."},
+      {"title": "West to east", "text": "7 degrees × 88.8 km = 622 km along the south border, its widest part."},
+      {"title": "Size", "text": "622 km × 450 km. The drawing is within 1% of the published 269,601 square km."}
     ],
     "guesses": [
-      {"title": "Border", "text": "The real border has small kinks from old surveys. They are left out."}
+      {"title": "Drawing", "text": "Traced from its border lines. Small kinks from old surveys are left out."}
     ]
   }
 }
@@ -128,14 +127,13 @@ EXAMPLE OF A STRUCTURE (zoomable)
   ],
   "sources": [{"title": "ISO 668 standard container dimensions", "url": ""}],
   "description": {
-    "summary": "The steel box that carries most of the world's goods.",
+    "summary": "The steel box that carries the world's goods. Stack two and a giraffe can still see over the top.",
     "math": [
-      {"title": "Length", "text": "40 ft × 0.3048 = 12.19 m."},
-      {"title": "Width", "text": "8 ft × 0.3048 = 2.44 m."},
-      {"title": "Height", "text": "8.5 ft × 0.3048 = 2.59 m."}
+      {"title": "Standard", "text": "ISO 668 sets it at 40 ft long, 8 ft wide and 8.5 ft tall."},
+      {"title": "Size", "text": "Each × 0.3048 = 12.19 m long, 2.44 m wide and 2.59 m tall."}
     ],
     "guesses": [
-      {"title": "Walls", "text": "Real walls have many small ridges. Only three lines are drawn."},
+      {"title": "Drawing", "text": "Real walls have many small ridges. Only three lines are drawn."},
       {"title": "Type", "text": "This is the standard height. A high-cube container is 1 ft taller."}
     ]
   }
@@ -165,14 +163,14 @@ EXAMPLE OF A VERY LARGE STRUCTURE (beside the Moon)
   ],
   "sources": [{"title": "NASA: Earth facts", "url": "https://science.nasa.gov/earth/facts/"}],
   "description": {
-    "summary": "Our home planet, standing next to the Moon.",
+    "summary": "Our home planet. More than three Moons would fit across it.",
     "math": [
       {"title": "Width", "text": "NASA gives 12,756 km across at the equator."},
-      {"title": "In metres", "text": "12,756 km × 1,000 = 12,756,000 m. It is drawn as a ball, so width, depth and height are all the same."}
+      {"title": "Size", "text": "12,756 km × 1,000 = 12,756,000 m wide, deep and tall."}
     ],
     "guesses": [
-      {"title": "Shape", "text": "The real Earth is about 43 km shorter from pole to pole than it is wide. That is too little to see here."},
-      {"title": "Land", "text": "The land is a rough sketch of the Americas."}
+      {"title": "Drawing", "text": "A perfect ball, with a rough sketch of the Americas."},
+      {"title": "Shape", "text": "The real Earth is about 43 km shorter from pole to pole. That is too little to see here."}
     ]
   }
 }

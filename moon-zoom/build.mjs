@@ -30,7 +30,7 @@ for (const s of scenes) {
 if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
 writeFileSync('library.json', `[\n${list.map(([o, raw]) => JSON.stringify({ ...raw, id: o.id })).join(',\n')}\n]\n`);
 
-const code = ['index.html', 'app.js', 'player.js', 'intro.js', 'gloop.js', 'deck.js', 'quick.js', 'idle.js', 'game.js', 'render.js', ...readdirSync('engine').map(f => 'engine/' + f)], text = new Map(code.map(f => [f, read(f).replace(/\?v=[0-9a-f]{8}/g, '')]));
+const code = ['index.html', 'app.js', 'player.js', 'intro.js', 'gloop.js', 'deck.js', 'quick.js', 'idle.js', 'game.js', 'spin.js', 'render.js', ...readdirSync('engine').map(f => 'engine/' + f)], text = new Map(code.map(f => [f, read(f).replace(/\?v=[0-9a-f]{8}/g, '')]));
 const v = createHash('sha256').update([...text.values(), ...['style.css', 'library.json', 'categories.json', 'scenes.json', 'prompt/object-prompt.txt'].map(read)].join('\0')).digest('hex').slice(0, 8);
 for (const [f, t] of text) writeFileSync(f, f === 'index.html' ? t.replace(/(href="style\.css|src="app\.js)"/g, `$1?v=${v}"`) : t.replace(/^(import .* from '\.[^']*\.m?js)'/gm, `$1?v=${v}'`));
 console.log(`${list.length} objects, ${scenes.length} scenes, version ${v}`);

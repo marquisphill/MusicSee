@@ -1,5 +1,5 @@
 // Reads, checks and cleans an object file. Files come from strangers' AIs: treat them as data only.
-import { bbox, ringArea, lonLatToMetres } from './geometry.mjs?v=560d0a42';
+import { bbox, ringArea, lonLatToMetres } from './geometry.mjs?v=e13e292b';
 
 export const LIMITS = { bytes: 400_000, shapes: 600, points: 20_000, maxMetres: 3e12, maxArea: 26_000_000, moonMetres: 3_000_000, minMetres: 0.01, zoomMetres: 300_000 };
 /** Too big to lie on the Moon, so it stands beside it. Places never do: they wrap around the Moon instead. */
@@ -128,8 +128,22 @@ export function scaleToPublishedArea(object) {
 
 /* ---------- share of the Moon ---------- */
 export const MOON_KM2 = 37_930_000; // 4 pi r^2 with r = 1,737.4 km
-/** Area inside a list of shapes in square metres, overlaps counted once. */
+/** Area inside a list of shapes in square metres, overlaps counted once. Shapes that are nowhere near each other, such as small islands, are measured on their own, so none slips between the lines below. */
 function covered(shapes) {
+  const groups = [];
+  for (const s of shapes) {
+    let mine = { list: [s], box: bbox(extent([s])) };
+    for (let i = 0; i < groups.length; i++) { // joining one group can make it touch another, so start again
+      const { box: b, list } = groups[i], a = mine.box;
+      if (a.x0 > b.x1 || a.x1 < b.x0 || a.y0 > b.y1 || a.y1 < b.y0) continue;
+      mine = { list: [...list, ...mine.list], box: bbox([[a.x0, a.y0], [a.x1, a.y1], [b.x0, b.y0], [b.x1, b.y1]]) };
+      groups.splice(i, 1); i = -1;
+    }
+    groups.push(mine);
+  }
+  return groups.reduce((sum, { list }) => sum + (list.length > 1 ? together(list) : shapeArea(list[0])), 0);
+}
+function together(shapes) {
   const b = bbox(extent(shapes)), n = 240, step = b.height / n;
   let sum = 0;
   for (let i = 0; i < n; i++) {

@@ -16,6 +16,9 @@ const unit = a => scale(a, 1 / Math.hypot(...a));
 
 const MOON = scale(unit([CENTER[0] - PHOTO.width / 2, CENTER[1] - PHOTO.height / 2, F]), D);
 
+/** The camera in Moon radii, for drawing the Moon as a ball: where the Moon is, and what to take off a photo pixel. */
+export const CAMERA = { moon: scale(MOON, 1 / MOON_R), focal: F, x: PHOTO.width / 2, y: PHOTO.height / 2 };
+
 /** Photo pixel -> unit normal of the surface point under it, or null if the pixel is off the Moon. */
 export function pixelToNormal(px, py) {
   const v = unit([px - PHOTO.width / 2, py - PHOTO.height / 2, F]);
@@ -64,14 +67,14 @@ export const LIMB = Array.from({ length: 180 }, (_, i) => {
 });
 export const DISC = (b => ({ ...b, cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2 }))(bbox(LIMB));
 
-/** A fast version of placeOnMoon for many tries with the same points: gives each point's pixel, or null when it is round the back. */
+/** A fast version of placeOnMoon for many tries with the same points: gives each point's pixel, or null when it is round the back. Those go in `back`, if given, as places on a ball. */
 export function wrapper(pointsKm) {
   const local = pointsKm.map(([x, y]) => { const rho = Math.min(2 * MOON_R, Math.hypot(x, y)), z = 2 * Math.asin(rho / 2 / MOON_R), az = Math.atan2(x, y); return [Math.sin(z) * Math.sin(az), Math.sin(z) * Math.cos(az), Math.cos(z)]; });
-  return normal => {
+  return (normal, back) => {
     const { n, e } = compass(normal);
     const ce = dot(e, TO_CAMERA), cn = dot(n, TO_CAMERA), cu = dot(normal, TO_CAMERA), along = (i, a, b, c) => MOON[i] + MOON_R * (a * e[i] + b * n[i] + c * normal[i]);
     return local.map(([a, b, c]) => {
-      if (a * ce + b * cn + c * cu <= HORIZON) return null;
+      if (a * ce + b * cn + c * cu <= HORIZON) { back?.push([0, 1, 2].map(i => a * e[i] + b * n[i] + c * normal[i])); return null; }
       const z = along(2, a, b, c);
       return [along(0, a, b, c) / z * F + PHOTO.width / 2, along(1, a, b, c) / z * F + PHOTO.height / 2];
     });
@@ -81,20 +84,32 @@ export function wrapper(pointsKm) {
  * Wrap a closed ring (km) that may go past the Moon's edge. Points round the back land outside the disc, so the result must be clipped to LIMB.
  * A ring around the middle of the far side comes out inside out. `fix` is then a big outer ring that turns it the right way (nonzero fill), otherwise null.
  */
-export function wrapRing(ring, normal) {
-  const { n, e } = compass(normal), mid = [DISC.cx, DISC.cy], away = Math.acos(HORIZON);
-  const px = ring.map(([x, y]) => {
+export const wrapRing = (ring, normal) => turnRing(onGlobe(ring, normal));
+/** A ring (km) around `normal` as points on a ball, ready for turnRing. */
+export function onGlobe(ring, normal) {
+  const { n, e } = compass(normal);
+  return { ring, normal, n, e, points: ring.map(([x, y]) => {
     const z = 2 * Math.asin(Math.min(1, Math.hypot(x, y) / 2 / MOON_R)), az = Math.atan2(x, y);
-    const q = add(scale(normal, Math.cos(z)), scale(add(scale(n, Math.cos(az)), scale(e, Math.sin(az))), Math.sin(z))), c = dot(q, TO_CAMERA);
-    if (c >= HORIZON) return toPixel(add(MOON, scale(q, MOON_R)));
+    return add(scale(normal, Math.cos(z)), scale(add(scale(n, Math.cos(az)), scale(e, Math.sin(az))), Math.sin(z)));
+  }) };
+}
+const spun = (m, [x, y, z]) => [m[0] * x + m[1] * y + m[2] * z, m[3] * x + m[4] * y + m[5] * z, m[6] * x + m[7] * y + m[8] * z];
+/** wrapRing for points from onGlobe, after the Moon has been turned. `turn` is a rotation, row by row. `seen` is the box around the points that show, or null. */
+export function turnRing({ ring, normal, n, e, points }, turn) {
+  const mid = [DISC.cx, DISC.cy], away = Math.acos(HORIZON), shown = [];
+  const px = points.map(p => {
+    const q = turn ? spun(turn, p) : p, c = dot(q, TO_CAMERA);
+    if (c >= HORIZON) { const at = toPixel(add(MOON, scale(q, MOON_R))); shown.push(at); return at; }
     const w = sub(q, scale(TO_CAMERA, c)), l = edgeAt(Math.hypot(...w) < 1e-9 ? unit(cross(TO_CAMERA, [0, 1, 0])) : unit(w)), out = 1 + 2 * (Math.acos(Math.max(-1, c)) - away);
     return [mid[0] + (l[0] - mid[0]) * out, mid[1] + (l[1] - mid[1]) * out];
   });
-  const far = scale(TO_CAMERA, -1), z = Math.acos(Math.max(-1, Math.min(1, dot(far, normal)))), az = Math.atan2(dot(far, e), dot(far, n)), rho = 2 * MOON_R * Math.sin(z / 2);
-  if (!inRing(ring, rho * Math.sin(az), rho * Math.cos(az))) return { px, fix: null };
-  const turn = ring.reduce((s, [x, y], i) => { const [u, v] = ring[(i + 1) % ring.length]; return s + x * v - u * y; }, 0) > 0 ? -1 : 1, B = 1e5;
-  return { px, fix: [[1, 0], [0, 1], [-1, 0], [0, -1]].map(([a, b]) => [mid[0] + a * B, mid[1] + turn * b * B]) };
+  const seen = shown.length ? bbox(shown) : null, back = scale(TO_CAMERA, -1), far = turn ? spun([0, 3, 6, 1, 4, 7, 2, 5, 8].map(i => turn[i]), back) : back, z = Math.acos(Math.max(-1, Math.min(1, dot(far, normal)))), az = Math.atan2(dot(far, e), dot(far, n)), rho = 2 * MOON_R * Math.sin(z / 2);
+  if (!inRing(ring, rho * Math.sin(az), rho * Math.cos(az))) return { px, seen, fix: null };
+  const way = ring.reduce((s, [x, y], i) => { const [u, v] = ring[(i + 1) % ring.length]; return s + x * v - u * y; }, 0) > 0 ? -1 : 1, B = 1e5;
+  return { px, seen, fix: [[1, 0], [0, 1], [-1, 0], [0, -1]].map(([a, b]) => [mid[0] + a * B, mid[1] + way * b * B]) };
 }
+/** Points from onGlobe that show after a turn, as [x, y, how much each faces us]. */
+export const turnPoints = ({ points }, turn) => points.flatMap(p => { const q = spun(turn, p), c = dot(q, TO_CAMERA); return c > HORIZON ? [[...toPixel(add(MOON, scale(q, MOON_R))), c - HORIZON]] : []; });
 export function inRing(ring, x, y) {
   let hit = false;
   ring.forEach(([x1, y1], i) => { const [x2, y2] = ring[(i + 1) % ring.length]; if ((y1 > y) !== (y2 > y) && x < x1 + (y - y1) / (y2 - y1) * (x2 - x1)) hit = !hit; });
