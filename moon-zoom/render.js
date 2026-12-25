@@ -1,7 +1,7 @@
 // Draws the picture as SVG: the objects and names on the Moon, and every view of the zoom.
-import { LAYOUT, MAX_MOON, MAX_ZOOM, planZoom, planMoon, planWrap, planBeside, hasSide, longest } from './engine/plan.mjs?v=ab7f0bb2';
-import { placeOnMoon, wrapRing, LIMB, DISC, MOON_R, bbox } from './engine/geometry.mjs?v=ab7f0bb2';
-import { extent, moonShare, beside, LIMITS } from './engine/object-format.mjs?v=ab7f0bb2';
+import { LAYOUT, MAX_MOON, MAX_ZOOM, planZoom, planMoon, planWrap, planBeside, hasSide, longest } from './engine/plan.mjs?v=35344086';
+import { placeOnMoon, wrapRing, LIMB, DISC, MOON_R, bbox } from './engine/geometry.mjs?v=35344086';
+import { extent, moonShare, beside, LIMITS } from './engine/object-format.mjs?v=35344086';
 
 const NS = 'http://www.w3.org/2000/svg';
 const OR = '#ffd52e', WH = '#ffffff';
@@ -487,7 +487,7 @@ export function frameOnMoon(m, W, H) {
 export function drawFrame(m, { v, kind, op }, W, H, top, ruler = true) {
   const win = [0, 0, W, H], k = v.pxPerM, row = inRow(m, v, win), g = el('g', { opacity: op < 1 ? r2(op) : null }, drawScene(m, v, win, row));
   const isTop = kind === 'top', fs = clamp(W * .019, 15, 26);
-  const say = (s, x, y, o = 1, max = W - 24, col = WH) => { const z = fitSize(s, max, fs, 9), w = textWidth(s, z), t = text(s, clamp(x, w / 2 + 12, Math.max(w / 2 + 12, W - w / 2 - 12)), y, r2(z), col, 'middle'); if (o < 1) t.setAttribute('opacity', r2(o)); g.append(t); };
+  const say = (s, x, y, o = 1, max = W - 24, col = WH, id) => { const z = fitSize(s, max, fs, 9), w = textWidth(s, z), t = text(s, clamp(x, w / 2 + 12, Math.max(w / 2 + 12, W - w / 2 - 12)), y, r2(z), col, 'middle'); if (o < 1) t.setAttribute('opacity', r2(o)); if (id) t.dataset.id = id; g.append(t); };
   // Small names first: they sit lowest. A bigger object's name slides up when it would touch one.
   const low = [], roof = top + fs;
   for (const { o, box, seen, big, shows } of [...row].reverse()) {
@@ -500,7 +500,7 @@ export function drawFrame(m, { v, kind, op }, W, H, top, ruler = true) {
     for (const t of low) { const touch = Math.min(x + w / 2, t.x1) - Math.max(x - w / 2, t.x0) + 14; if (touch > 0 && y > t.y - z * 1.25) y = mix(y, t.y - z * 1.25, clamp(touch / 28)); }
     if (y < (ruler ? fs + 6 : roof - 4)) continue;
     low.push({ x0: x - w / 2, x1: x + w / 2, y });
-    say(s, x, y, o1, W * .5);
+    say(s, x, y, o1, W * .5, WH, o.id);
   }
   // Nothing big enough to name yet: circle the spot where the zoom is headed.
   const lead = row.reduce((a, r) => !a || r.big > a.big ? r : a, null), faint = lead ? clamp((.05 * W - lead.big) / (.02 * W)) : 0;

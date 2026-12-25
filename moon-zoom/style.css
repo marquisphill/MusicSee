@@ -20,6 +20,8 @@ b,h2,h3,h4{font-weight:700}
 .white{background:#fff;color:#000}
 .dark{background:var(--grey);color:#fff}
 .line{background:none;color:#fff;box-shadow:inset 0 0 0 2px #4a4a50} /* Details: an outline, so it never looks like Add to Moon */
+.instant{background:none;color:var(--yellow);box-shadow:inset 0 0 0 2px var(--yellow)} /* it adds and goes straight there */
+.instant::before{content:"";width:13px;height:19px;margin-right:8px;background:currentColor;clip-path:polygon(62% 0,0 58%,42% 58%,30% 100%,100% 38%,56% 38%)}
 .round svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 .pill:active,.round:active{scale:1.08 .88;transition-duration:.08s}
 @media (hover:hover){.pill:hover,.round:hover{scale:1.05}}
@@ -71,8 +73,8 @@ b,h2,h3,h4{font-weight:700}
 .show-groups::before{content:"";width:7px;height:7px;margin:4px 8px 0 2px;border:solid var(--yellow);border-width:2.5px 0 0 2.5px;rotate:45deg;transition:rotate .3s,margin .3s}
 .show-groups[aria-expanded=true]::before{rotate:225deg;margin-top:-4px}
 .group-name{font-size:14px;color:var(--soft);max-width:44vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#quick .done{justify-self:end;width:44px;display:grid;place-items:center}
-#quick .done svg{width:20px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}
+.done{justify-self:end;width:44px;min-height:44px;display:grid;place-items:center}
+.done svg{width:20px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}
 #quick .objects{height:112px}
 #quick .groups{height:44px}
 #quick .deck{padding-bottom:0}
@@ -91,6 +93,16 @@ b,h2,h3,h4{font-weight:700}
 @media (max-height:640px),(min-width:640px){#quick{bottom:0;padding-bottom:calc(6px + var(--low));background:linear-gradient(#0000,#000 24px)}.reeling #zoomer,.reeling #zoom-go{display:none!important}}
 
 @media (max-height:460px){#quick .objects{height:80px}.item{height:72px;padding-top:7px;gap:2px}.item .thumb{width:36px;height:36px}.item b{-webkit-line-clamp:1}#quick{padding-top:0}}
+
+/* ---------- about one object, over the zoom ---------- */
+#info{position:absolute;z-index:2;left:50%;translate:-50%;bottom:calc(12px + var(--low));width:min(100% - 24px,400px);height:min(270px,40vh);display:grid;grid-template:auto 1fr/1fr 44px;border-radius:28px;background:var(--card);box-shadow:0 0 0 1.5px #3a3a40,0 0 50px #000;overflow:hidden}
+#info .what{display:flex;align-items:center;gap:12px;min-width:0;padding:12px 0 8px 14px}
+#info h3{font-size:19px;line-height:1.15}
+#info small{display:block;margin-top:2px;font-size:13px;line-height:1.3;color:var(--soft)}
+#info .done{margin:8px 0 0 -6px}
+#info .math{grid-column:1/-1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 18px 18px;font-size:14.5px;outline-offset:-3px}
+#info .math:focus{outline:none}
+@media (min-width:640px){#info{left:auto;right:calc(8px + var(--right));translate:none;bottom:calc(8px + var(--low));width:min(44%,380px);height:min(440px,100% - 16px)}#info.left{right:auto;left:calc(8px + var(--left))}} /* on the side away from the object */
 
 /* ---------- the opening ---------- */
 #intro{position:fixed;z-index:60;inset:0;overflow:hidden;background:#000;transition:opacity .5s;-webkit-user-select:none;user-select:none}
@@ -182,6 +194,7 @@ summary{cursor:pointer;padding:12px 0;font-weight:700}
 .card .size+p:not(.size){margin-top:10px;font-size:15px;line-height:1.45}
 .acts{flex:none;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:12px 14px 16px}
 .acts .pill{flex:1 0 auto;padding:0 14px}
+@media (max-width:349px){.acts .pill{padding:0 9px;font-size:14px}.acts{gap:6px;padding:10px 10px 12px}}
 .math{padding-top:4px;text-align:left;font-size:14px}
 .math h5,#result h5{margin:14px 0 0;font-size:15px}
 .list{padding-left:20px;margin:6px 0}
@@ -191,11 +204,12 @@ summary{cursor:pointer;padding:12px 0;font-weight:700}
 .edit input{margin-top:6px;background:#000;text-align:center}
 .edit input[aria-invalid]{outline:2px solid var(--yellow)}
 .hint{margin-top:8px;font-size:14px;color:var(--soft)}
-@media (max-height:460px){.card{flex-direction:row}.acts{flex-direction:column;flex-wrap:nowrap;justify-content:center}.acts .pill{flex:none}.deck{--w:min(76vw,520px)}.deck{padding-bottom:calc(64px + var(--low))}.photo{max-height:30vh}.bar .pill{min-height:44px}.bar{bottom:calc(8px + var(--low))}.window header{min-height:52px}}
+@media (max-height:460px){.card{flex-direction:row}.acts{flex-direction:column;flex-wrap:nowrap;justify-content:center}.acts .pill{flex:none;min-height:40px}.acts{overflow-y:auto;gap:6px;padding:8px 14px}.acts .pill:first-child{margin-top:auto}.acts .pill:last-child{margin-bottom:auto}.deck{--w:min(76vw,520px)}.deck{padding-bottom:calc(64px + var(--low))}.photo{max-height:30vh}.bar .pill{min-height:44px}.bar{bottom:calc(8px + var(--low))}.window header{min-height:52px}}
 
 /* ---------- comparing sizes ---------- */
 .comparing .deck{--w:min(80vw,400px)}
 .comparing .card{height:calc(100% - 28px)}
+.comparing .acts .pill{padding:0 10px;font-size:15px}
 .strip h3{margin-top:6px}
 .strip>svg{display:block;width:100%;height:auto;margin:14px 0 18px}
 .strip .wait{padding:120px 0;color:var(--soft)}
@@ -243,7 +257,7 @@ textarea{padding:16px 20px;font-size:16px;resize:vertical}
 #scene-list .pics{display:flex;align-items:center;gap:4px;margin-top:12px}
 #scene-list .n{margin-left:8px;font-size:14px;font-weight:700}
 #scene-list .btns{margin:16px 0 0}
-#scene-list .pill:first-child{flex:1}
+#scene-list .pill:not(:last-child){flex:1 0 auto}
 #scene-list .pill{padding:0 16px}
 
 .toast{position:fixed;z-index:40;left:50%;bottom:calc(108px + var(--low));translate:-50%;pointer-events:none;width:max-content;max-width:min(460px,calc(100% - 32px));padding:14px 22px;border-radius:28px;background:#fff;color:#000;font-weight:700;line-height:1.3;text-align:center;animation:rise .4s var(--spring)}
