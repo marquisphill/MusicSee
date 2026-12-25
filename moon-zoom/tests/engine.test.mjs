@@ -108,15 +108,19 @@ test('Your Debt: any amount makes the right stack', () => {
   for (const n of [1, 5, 99, 5000, 105443, 1e6, 25e6, 999999999]) {
     const o = D.makeDebt(base, n);
     const e = G.bbox(O.extent(o.side)); near(e.y1, o.size_m.height, o.size_m.height * .02, dollarsText(n)); near(e.width, base.size_m.width, 1e-9); near(e.y0, 0, 1e-9);
+    const f = o.flat, top = G.bbox(O.extent(o.top)); near(top.width, f.width, 1e-6); near(top.height, f.depth, 1e-6); // laid flat: every bill once, side by side, in a near square
+    assert.equal((f.rows - 1) * f.cols + f.last, n); assert.ok(f.last > 0 && f.last <= f.cols); near(O.footprint(o) * 1e6 / (n * base.size_m.width * base.size_m.depth), 1, .02);
+    if (n > 50) assert.ok(f.width / f.depth > .7 && f.width / f.depth < 1.45, `${n}: ${f.width} x ${f.depth}`);
     checkZoom([o], `debt ${n}`); checkZoom([o, ...zoom.slice(0, 20)], `debt ${n} with others`);
   }
 });
 const dollarsText = D.dollars;
 test('the biggest object is seen whole from the ground when it can stand up', () => {
   const cat = load('cat'), debt = D.makeDebt(load(D.DEBT_ID), 999999999);
+  // Your Debt waits until its bills laid flat have been seen, then its stack still fits on a wide, short screen.
   for (const big of [load('burj-khalifa'), load('golden-gate-bridge'), load('lifetime-poop'), debt]) {
     const p = Z.planZoom([cat, big]), v = p.views.find(v => v.kind === 'side');
-    assert.ok(big.size_m.height < .86 * v.heightM && big.size_m.width / 2 - p.spots.get(big.id) < .76 * v.widthM, big.name);
+    assert.ok(big.size_m.height < (big.flat ? .2 * v.widthM : .86 * v.heightM) && big.size_m.width / 2 - p.spots.get(big.id) < .76 * v.widthM, big.name);
   }
 });
 test('things bigger than the Moon stand beside it, in order, without touching', () => {
