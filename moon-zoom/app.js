@@ -1,17 +1,17 @@
 // The page: what is on the Moon, the Library, adding your own objects, and which buttons show when.
-import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=7e6eb140';
-import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=7e6eb140';
-import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE } from './engine/score.mjs?v=7e6eb140';
-import { bbox } from './engine/geometry.mjs?v=7e6eb140';
-import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=7e6eb140';
-import { buildModel, drawShapes, zoomStrip, dim, el as svgEl } from './render.js?v=7e6eb140';
-import { playIntro } from './intro.js?v=7e6eb140';
-import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=7e6eb140';
-import { makeDeck } from './deck.js?v=7e6eb140';
-import { makeQuick } from './quick.js?v=7e6eb140';
-import { makeNudge } from './idle.js?v=7e6eb140';
-import { makeGame } from './game.js?v=7e6eb140';
-import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot, showFlick } from './player.js?v=7e6eb140';
+import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=469b6858';
+import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=469b6858';
+import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE } from './engine/score.mjs?v=469b6858';
+import { bbox } from './engine/geometry.mjs?v=469b6858';
+import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=469b6858';
+import { buildModel, drawShapes, zoomStrip, dim, el as svgEl } from './render.js?v=469b6858';
+import { playIntro } from './intro.js?v=469b6858';
+import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=469b6858';
+import { makeDeck } from './deck.js?v=469b6858';
+import { makeQuick } from './quick.js?v=469b6858';
+import { makeNudge } from './idle.js?v=469b6858';
+import { makeGame } from './game.js?v=469b6858';
+import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot, showFlick } from './player.js?v=469b6858';
 
 const KEY = 'moon-zoom', OLD_KEY = 'moon-scale-2', V = new URL(import.meta.url).search; // V: this build's version, so data files are never out of date. OLD_KEY: where scenes were saved before the app was called Moon Zoom
 const $ = id => document.getElementById(id);
