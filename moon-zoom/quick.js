@@ -1,6 +1,6 @@
 // Quick add: a small reel of objects over the zoom, and a second reel of categories that slides out of it.
-import { makeDeck } from './deck.js?v=505bbd20';
-import { still, wobble } from './gloop.js?v=505bbd20';
+import { makeDeck } from './deck.js?v=30d7f960';
+import { still, wobble } from './gloop.js?v=30d7f960';
 
 const make = (tag, className, ...kids) => { const e = document.createElement(tag); e.className = className; e.append(...kids); return e; };
 /**

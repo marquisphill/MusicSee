@@ -1,7 +1,7 @@
 // The zoom: starts on the whole Moon and glides through every view in one frame that never changes size.
-import { still } from './gloop.js?v=505bbd20';
-import { longest } from './engine/plan.mjs?v=505bbd20';
-import { buildModel, makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, el, DOCK, aim, inRow, width } from './render.js?v=505bbd20';
+import { still } from './gloop.js?v=30d7f960';
+import { longest } from './engine/plan.mjs?v=30d7f960';
+import { buildModel, makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, el, DOCK, aim, inRow, width } from './render.js?v=30d7f960';
 
 const $ = id => document.getElementById(id);
 let push = 0; // views a second from the zoom dot, minus for out
@@ -15,7 +15,7 @@ function measure(force) {
   cam = makeCamera(model, W, H, H < 460 ? 64 : W < 640 && (model.all.length || model.round || model.placed.length) ? 116 : 96); // on a phone the variety bar is above the caption
   if (old) pos = samePlace(old, cam, pos); // same view, new screen shape
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  names = moonLabels(model, cam, [{ x0: W / 2 - 160, x1: W / 2 + 160, y0: H - DOCK + 20, y1: H }, { x0: W - 74, x1: W, y0: 0, y1: 74 }, { x0: 0, x1: W < 640 ? W : 270, y0: 0, y1: 50 }, W < 640 ? { x0: W - 56, x1: W, y0: H - 142, y1: H - 84 } : { x0: W - 56, x1: W, y0: H - 56, y1: H }]); // names stay clear of the buttons
+  names = moonLabels(model, cam, [{ x0: W / 2 - 160, x1: W / 2 + 160, y0: H - DOCK + 20, y1: H }, { x0: W - 74, x1: W, y0: 0, y1: 74 }, { x0: 0, x1: W < 640 ? W : 270, y0: 0, y1: 50 }]); // names stay clear of the buttons
   box?.remove(); box = null;
   if (model.plan) shapes.append(box = frameOnMoon(model, W, H));
   shownView = null; draw();
