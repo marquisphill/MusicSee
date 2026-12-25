@@ -1,5 +1,5 @@
 // The trash game: things float around with no gravity, and people flick or drag them into a bag on the Moon.
-import { still, wobble } from './gloop.js?v=c588bdd9';
+import { still, wobble } from './gloop.js?v=b6c6afbf';
 
 const CRUISE = 26, THROWN = 110, FASTEST = 1700; // pixels a second: drifting, still counts as thrown, and the top speed
 /**

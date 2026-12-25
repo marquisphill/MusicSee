@@ -872,5 +872,31 @@
       "url": "https://www.eawag.ch/fileadmin/Domain1/Abteilungen/sandec/publikationen/EWM/FS_Quantification_Characterisation/synthetic_human_faeces.pdf#page=3"
     }
   ],
-  "description": {"summary":"Everything an average person poops in a lifetime, in one solid half-ball.","math":[{"title":"Per day","text":"128 g, the middle value in a 2015 review of studies."},{"title":"Lifetime","text":"73.3 years, the UN's world life expectancy for 2024."},{"title":"Weight","text":"0.128 kg × 365.25 days × 73.3 years = 3,427 kg (7,555 lb)."},{"title":"Volume","text":"Fresh poop weighs 1.06 g per ml, or 1,060 kg per cubic metre. 3,427 ÷ 1,060 = 3.23 cubic metres."},{"title":"Size","text":"A half-ball with that volume is 2.31 m wide and 1.16 m tall."}],"guesses":[{"title":"Shape","text":"The half-ball is a choice. A pointier pile would be taller or wider."},{"title":"Amount","text":"It varies a lot with age, diet and person. The same review gives 250 g a day for low-income countries."},{"title":"Childhood","text":"The adult amount is used for every year, so childhood is probably counted too high."},{"title":"Drying","text":"None. It is about 75% water, so a dried pile would be much smaller."}]}
+  "description": {
+    "summary": "Everything you'll poop in a lifetime, in one pile. It's wider than a king-size bed.",
+    "math": [
+      {
+        "title": "Weight",
+        "text": "128 g a day × 365.25 days × 73.3 years = 3,427 kg."
+      },
+      {
+        "title": "Volume",
+        "text": "3,427 kg ÷ 1,060 kg per cubic metre = 3.23 cubic metres."
+      },
+      {
+        "title": "Size",
+        "text": "A half-ball that holds 3.23 cubic metres is 2.31 m wide and 1.16 m tall."
+      }
+    ],
+    "guesses": [
+      {
+        "title": "Drawing",
+        "text": "The half-ball is a choice. A pointier pile would be taller."
+      },
+      {
+        "title": "Amount",
+        "text": "128 g is a middle value from a review of studies. Diet and age change it a lot."
+      }
+    ]
+  }
 }
