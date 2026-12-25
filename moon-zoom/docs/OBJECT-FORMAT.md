@@ -43,10 +43,10 @@ Your Debt's description is written by `engine/debt.mjs`, because the amount can 
 
 ## Library objects
 
-Put a file in `objects/` with a `category`, and run `node build.mjs`. It checks every file and packs them into `library.json`, which is what the page loads. The new object shows up in its category by itself. To add a category, add it to `categories.json`. One with no objects shows as "Coming soon". It starts hidden in the default scene unless `scene-default.json` lists its id under `show`.
+Put a file in `objects/` with a `category`, and run `node build.mjs`. It checks every file and packs them into `library.json`, which is what the page loads. The new object shows up in its category by itself. To add a category, add it to `categories.json`. One with no objects shows as "Coming soon".
 
 Ids must be unique, and can't start with `my-`. That is kept for objects visitors make.
 
 ## What is saved in the browser
 
-`localStorage` key `moon-zoom` (scenes saved under the old key, `moon-scale-2`, are still read): the scene on screen, which objects the visitor switched in the default scene (`changed`), the ids in My scene (`mine`) and which of those are hidden (`hidden`), which starting objects My scene has already had (`given`), the amount for Your Debt (`debt`), and the visitor's own objects in full (`objects`). Everything is checked when it is read back. Damaged entries are skipped.
+`localStorage` key `moon-zoom`, `version` 3: the ids on the Moon (`picked`), the amount for Your Debt (`debt`), and the visitor's own objects in full (`objects`). Version 2, and the older key `moon-scale-2`, are still read: they had two scenes, and what the visitor chose in My scene is kept. Everything is checked when it is read back. Damaged entries are skipped.
