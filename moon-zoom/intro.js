@@ -65,7 +65,7 @@ function moveMoon(img, W, H, t) {
  * Resolves to 'zoom' or 'scenes' once the opening is out of the way.
  */
 export function playIntro({ ready, still }) {
-  const box = document.getElementById('intro'), $ = s => box.querySelector(s), pitch = box.querySelector('.pitch'), canvas = $('canvas'), g = canvas.getContext('2d'), skip = $('.skip'), buttons = [...box.querySelectorAll('.choose button')];
+  const box = document.getElementById('intro'), $ = s => box.querySelector(s), pitch = box.querySelector('.pitch'), link = box.querySelector('.about-link'), about = box.querySelector('dialog'), canvas = $('canvas'), g = canvas.getContext('2d'), skip = $('.skip'), buttons = [...box.querySelectorAll('.choose button')];
   const player = document.getElementById('player');
   let t = still ? T.buttons : 0, last = 0, chosen = false;
   player.inert = true;
@@ -73,10 +73,10 @@ export function playIntro({ ready, still }) {
     if (chosen) return;
     chosen = true;
     const typed = document.activeElement === skip, choices = $('.choose');
-    choices.hidden = pitch.hidden = false; skip.hidden = true;
+    choices.hidden = pitch.hidden = link.hidden = false; skip.hidden = true;
     const c = choices.getBoundingClientRect();
     for (const b of buttons) { const r = b.getBoundingClientRect(); b.style.setProperty('--away', `${c.left + c.width / 2 - r.left - r.width / 2}px`); b.style.setProperty('--cut', `${(r.width - r.height) / 2}px`); }
-    for (const e of [choices, pitch]) e.classList.add(quick ? 'quick' : 'open');
+    for (const e of [choices, pitch, link]) e.classList.add(quick ? 'quick' : 'open');
     if (typed) buttons[0].focus();
   }
   function frame(now) {
@@ -95,6 +95,9 @@ export function playIntro({ ready, still }) {
   const key = e => { if (e.key === 'Escape') jump(); };
   addEventListener('resize', resize); addEventListener('keydown', key); box.onclick = jump;
   $('img').decode().catch(() => {}).then(() => requestAnimationFrame(frame)); // don't spend the fade on a photo that isn't here yet
+  link.onclick = () => { about.showModal(); about.scrollTop = 0; };
+  about.onclick = e => { e.stopPropagation(); if (e.target === about || e.target.closest('.done')) about.close(); }; // the dark part around it counts as the pop-up itself
+  about.querySelector('.start').onclick = () => { about.close(); buttons[0].click(); };
   return new Promise(done => {
     for (const b of buttons) b.onclick = async e => {
       e.stopPropagation(); b.setAttribute('aria-busy', 'true');
