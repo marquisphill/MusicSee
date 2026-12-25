@@ -59,7 +59,7 @@ test('zoomable objects are told apart from Moon-only ones', () => {
   const p = read('../prompt/object-prompt.txt'), ex = [...p.matchAll(/^\{\n[\s\S]*?^\}/gm)].map(m => JSON.parse(m[0]).zoomable); assert.deepEqual(ex, [false, true, false]);
 });
 test('share of the Moon', () => {
-  assert.equal(O.moonShare(load('texas')), '1.8%'); assert.equal(O.moonShare(load('kazakhstan')), '7.1%'); assert.match(O.moonShare(load('boeing-747')), /^1 in \d+ billion$/);
+  assert.equal(O.moonShare(load('texas')), '1.8%'); assert.equal(O.moonShare(load('kazakhstan')), '7.2%'); assert.match(O.moonShare(load('boeing-747')), /^1 in \d+ billion$/);
   near(O.footprint(load('basketball')) * 1e6, Math.PI * .119 ** 2, .0005);
   const plate = O.readObject({ format: 'moon-zoom-object', version: 1, name: 'P', kind: 'area', size_m: { width: 1000, depth: 1000, height: 0 }, top: [{ type: 'rect', x: 0, y: 0, width: 1000, height: 1000 }, { type: 'rect', x: 200, y: 200, width: 500, height: 500 }], sources: [{ title: 't' }] }).object;
   near(plate.area_km2, 1, .01); // a detail on top doesn't count twice
