@@ -11,8 +11,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9'/%3E%3Ccircle cx='16' cy='16' r='7.5' fill='none' stroke='%23ffd52e' stroke-width='5'/%3E%3C/svg%3E">
 <link rel="preload" href="assets/quicksand.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/moon.jpg" as="image">
-<link rel="stylesheet" href="style.css?v=30d7f960">
-<script type="module" src="app.js?v=30d7f960"></script>
+<link rel="stylesheet" href="style.css?v=f2958726">
+<script type="module" src="app.js?v=f2958726"></script>
 </head>
 <body>
 <h1 class="sr">Moon Zoom</h1>
@@ -25,6 +25,7 @@
 <main id="player">
   <div id="frame"><img id="frame-moon" src="assets/moon.jpg" alt=""><img id="frame-disc" alt=""><div id="frame-svg"></div></div>
   <div id="caption" aria-live="polite"><p id="cap-width"></p><p id="cap-see">Loading the Moon&hellip;</p></div>
+  <div id="far" hidden></div>
   <button id="variety" class="variety" hidden></button>
   <div id="shade" hidden></div>
   <div id="more" class="pool" hidden><button id="open-more" class="round" aria-expanded="false" aria-label="Add or change objects"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><div class="choices" hidden></div></div>
@@ -39,7 +40,7 @@
     <button id="p-down" class="round dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button>
   </div>
   <div id="info" role="dialog" aria-labelledby="info-title" hidden><div class="what"></div><button class="done" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="math" tabindex="0" aria-label="Description"></div></div>
-  <button id="compare" hidden>Compare object sizes</button>
+  <button id="compare" class="to-compare" aria-label="Compare object sizes"><span hidden>Compare object sizes</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.5" cy="12" r="7.3"/><circle class="small" cx="20.5" cy="16.7" r="2.7"/></svg></button>
   <div id="quick" role="group" aria-label="Quick add" hidden>
     <div class="groups" hidden></div>
     <div class="top"><button class="show-groups" aria-expanded="false">Categories</button><b class="group-name" aria-live="polite"></b><button class="done" aria-label="Close quick add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
@@ -49,7 +50,7 @@
 <noscript><style>#intro{display:none}</style><p>This page needs JavaScript to draw the Moon.</p></noscript>
 
 <section class="window" id="objects" role="dialog" aria-labelledby="objects-title" hidden>
-  <header><button class="round dark" id="cat-back" aria-label="Back" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg></button><div class="titles"><h2 id="objects-title" tabindex="-1">Library</h2><p id="sub">Add objects of different sizes</p></div><p id="place" aria-live="polite"></p></header>
+  <header><button class="round dark" id="cat-back" aria-label="Back" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg></button><div class="titles"><h2 id="objects-title" tabindex="-1">Library</h2><p id="sub">Add objects of different sizes</p><p id="place" aria-live="polite"></p></div><button class="to-compare" aria-label="Compare object sizes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.5" cy="12" r="7.3"/><circle class="small" cx="20.5" cy="16.7" r="2.7"/></svg></button></header>
   <button id="variety-cards" class="variety" hidden></button>
   <div id="deck" hidden></div>
   <div id="kinds" hidden></div>
@@ -70,6 +71,7 @@
         <li><b>Lake Okeechobee and Lake Superior:</b> GSHHG shoreline by Paul Wessel and Walter Smith (LGPL). Okeechobee is extended to the Herbert Hoover Dike; the dike edge is approximate.</li>
         <li><b>Stadium:</b> MetLife Stadium, 277 x 225 m (Institution of Civil Engineers), 177 ft roof height (SkyscraperPage). Simplified drawing.</li>
         <li><b>Flag:</b> Apollo 11, 3 x 5 ft (Smithsonian) on an 8 ft staff (1969 press report).</li>
+        <li><b>Real distances:</b> averages, from NASA's fact sheets for the Moon, planets and the Sun. Planets move, so the distance between two of them is the average over every position. Betelgeuse: 548 light-years, give or take about 90 (Joyce et al. 2020).</li>
         <li><b>Everything else:</b> drawn for this app from published sizes. Each object's sources are in its math.</li>
         <li><b>Moon share:</b> ground covered, divided by the Moon's whole surface, 37.93 million square km (from its 1,737.4 km radius).</li>
         <li><b>Lettering:</b> Quicksand by the Quicksand Project Authors (SIL Open Font License).</li>
@@ -83,7 +85,7 @@
 </section>
 
 <section class="window" id="add" role="dialog" aria-labelledby="add-title" hidden>
-  <header><h2 id="add-title" tabindex="-1">Make my own</h2></header>
+  <header><h2 id="add-title" tabindex="-1">Make my own</h2><button class="to-compare" aria-label="Compare object sizes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.5" cy="12" r="7.3"/><circle class="small" cx="20.5" cy="16.7" r="2.7"/></svg></button></header>
   <div class="page">
     <div id="step-1">
       <p class="lead">Your own AI can build anything, from a coin to a star.</p>
@@ -103,7 +105,7 @@
   <div class="bar"><button class="close pill white"><span>Go to scene</span></button></div>
 </section>
 <section class="window" id="scenes" role="dialog" aria-labelledby="scenes-title" hidden>
-  <header><h2 id="scenes-title" tabindex="-1">Saved scenes</h2></header>
+  <header><h2 id="scenes-title" tabindex="-1">Saved scenes</h2><button class="to-compare" aria-label="Compare object sizes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.5" cy="12" r="7.3"/><circle class="small" cx="20.5" cy="16.7" r="2.7"/></svg></button></header>
   <div class="page">
     <form id="save-form"><label for="scene-name">Name this scene</label><input type="text" id="scene-name" maxlength="40" autocomplete="off"><button type="submit" class="pill big"><span>Save scene</span></button></form>
     <p class="empty" id="no-scenes">No saved scenes yet. Add something to the Moon, then save it.</p>

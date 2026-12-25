@@ -1,7 +1,8 @@
 // Draws the picture as SVG: the objects and names on the Moon, and every view of the zoom.
-import { LAYOUT, MAX_MOON, MAX_ZOOM, planZoom, planMoon, planWrap, planBeside, hasSide, longest } from './engine/plan.mjs?v=30d7f960';
-import { placeOnMoon, wrapRing, LIMB, DISC, MOON_R, bbox } from './engine/geometry.mjs?v=30d7f960';
-import { extent, moonShare, beside, LIMITS } from './engine/object-format.mjs?v=30d7f960';
+import { LAYOUT, MAX_MOON, MAX_ZOOM, planZoom, planMoon, planWrap, planBeside, hasSide, longest } from './engine/plan.mjs?v=f2958726';
+import { placeOnMoon, wrapRing, LIMB, DISC, MOON_R, bbox } from './engine/geometry.mjs?v=f2958726';
+import { apart, distanceText } from './engine/distance.mjs?v=f2958726';
+import { extent, moonShare, beside, LIMITS } from './engine/object-format.mjs?v=f2958726';
 
 const NS = 'http://www.w3.org/2000/svg';
 const OR = '#ffd52e', WH = '#ffffff';
@@ -393,7 +394,7 @@ export function makeCamera(m, W, H, top = 0, low = DOCK) {
   const whole = { s: s0, x: p0[0], y: p0[1] };
   if (!m.round) return { ...inner, pre: 0, deep: !!m.plan, nameViews: [whole] };
   const { x0, x1, height, row } = m.giants, D = 2 * MOON_R * 1000, small = W < 640, fs = clamp(W * .019, 15, 26);
-  const l = small ? 14 : 24, r = W - l, t = top + fs + 14, b = Math.max(t + 60, small ? H - low : H - low + 24); // clear of the caption and the buttons
+  const l = small ? 14 : 24, r = W - l, t = top + fs + 14, b = Math.max(t + 60, small ? H - low - (row.length ? 38 + 18 * Math.max(1, row.filter(r => apart('moon', r.o.id)).length) : 0) : H - low + 24); // clear of the caption, the note about distances and the buttons
   const near = Math.min(s0, (r - l) / DISC.width, (b - t) / DISC.height); // the whole round Moon fills the space
   const k0 = Math.min((r - l) / (x1 - x0), (b - t) / height), sA = Math.min(k0 * D / DISC.width, s0 * .97);
   const pre = clamp(Math.round(Math.log(s0 / sA) / SPACE_STEP), 2, 60);
@@ -437,6 +438,16 @@ export function drawBeside(m, v, W, H, top, ruler = true) {
   }
   if (ruler) g.append(scaleBar(16, barY(W, H), v.k).node);
   return g;
+}
+/**
+ * How far apart the things beside the Moon really are, for a camera's `space`: a list of [from, to, distance], from the Moon outwards, of what is on the screen right now.
+ * Made-up things have no distance. null when nothing beside the Moon is on the screen.
+ */
+export function realGaps(m, v, W) {
+  const seen = m.giants.row.filter(({ o, x }) => v.x + (x + o.size_m.width / 2) * v.k > .04 * W).map(r => r.o);
+  if (!seen.length) return null;
+  const real = [{ id: 'moon', name: 'Moon' }, ...seen.reverse().filter(o => apart('moon', o.id))];
+  return real.slice(1).map((o, i) => [real[i].name.replace(/^The /, ''), o.name.replace(/^The /, ''), distanceText(apart(real[i].id, o.id))]);
 }
 function spaceCaption(m, cam, pos) {
   const v = cam.space(pos), seen = m.giants.row.filter(({ o, x }) => v.x + (x + o.size_m.width / 2) * v.k > .04 * cam.W), says = o => inWords(o).replace(/^The /, 'the ');
