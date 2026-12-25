@@ -69,6 +69,16 @@ b,h2,h3,h4{font-weight:700}
 @media (max-height:460px){#far{top:42px;max-width:164px;font-size:12px}}
 @media (max-width:639px){.reeling #far{display:none}}
 
+/* A drop out of the zoom dot that shows what a flick does. */
+#tip{--tail:46px;position:absolute;z-index:1;left:50%;translate:-50%;bottom:calc(90px + var(--tail) + var(--low));display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 16px 11px;border-radius:26px;background:var(--yellow);color:var(--on-yellow);font-size:14px;font-weight:700;line-height:1.2;white-space:nowrap;transform-origin:50% calc(100% + var(--tail) + 26px);animation:drop .6s var(--spring)}
+#tip::after{content:"";position:absolute;top:calc(100% - 3px);width:34px;height:calc(var(--tail) + 9px);background:var(--yellow);clip-path:polygon(0 0,100% 0,76% 14%,62% 34%,56% 60%,58% 100%,42% 100%,44% 60%,38% 34%,24% 14%)}
+#tip .reel{width:128px;overflow:hidden;border-radius:20px}
+#tip .reel>span{display:flex;gap:4px;width:max-content}
+#tip .thumb{border-radius:14px;background:#191300}
+@keyframes drop{from{transform:scale(0)}}
+@media (min-width:640px){#tip{--tail:22px}}
+@media (max-height:460px){#tip{--tail:14px;bottom:calc(72px + var(--tail))}}
+
 /* The way back to Compare: small, grey and always in the same corner. It says its name when nothing has been touched for a while. */
 .to-compare{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:44px;height:44px;color:#c4c4ca;transition:scale .35s var(--spring)}
 .to-compare .small{fill:currentColor;stroke:none}

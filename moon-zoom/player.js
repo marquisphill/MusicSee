@@ -1,7 +1,7 @@
 // The zoom: starts on the whole Moon and glides through every view in one frame that never changes size.
-import { still } from './gloop.js?v=f2958726';
-import { longest } from './engine/plan.mjs?v=f2958726';
-import { buildModel, makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, realGaps, el, DOCK, aim, inRow, width } from './render.js?v=f2958726';
+import { still } from './gloop.js?v=ca520e19';
+import { longest } from './engine/plan.mjs?v=ca520e19';
+import { buildModel, makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, realGaps, el, DOCK, aim, inRow, width } from './render.js?v=ca520e19';
 
 const $ = id => document.getElementById(id);
 let push = 0; // views a second from the zoom dot, minus for out
@@ -192,6 +192,18 @@ function swing() {
     moveKnob(knobAt + knobV); spring = requestAnimationFrame(next);
   };
   next();
+}
+/** The dot flicks itself to the side and springs back, to show that it can. It doesn't zoom. */
+export function showFlick() {
+  if (still() || held || dir) return;
+  cancelAnimationFrame(spring);
+  const from = performance.now(), out = now => {
+    if (held || dir) return;
+    const u = Math.min(1, Math.max(0, (now - from) / 130));
+    moveKnob(.95 * u * (2 - u));
+    if (u < 1) spring = requestAnimationFrame(out); else { knobV = 0; swing(); }
+  };
+  spring = requestAnimationFrame(out);
 }
 function pushTo(x) {
   if (!held) { held = true; run(0); $('lever').classList.add('held'); buttons(); }
