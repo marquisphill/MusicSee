@@ -1,17 +1,17 @@
 // The page: what is on the Moon, the Library, adding your own objects, and which buttons show when.
-import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=8bc9f285';
-import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=8bc9f285';
-import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE, NEAR } from './engine/score.mjs?v=8bc9f285';
-import { bbox } from './engine/geometry.mjs?v=8bc9f285';
-import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=8bc9f285';
-import { buildModel, drawShapes, zoomStrip, dim, inWords, capital, el as svgEl } from './render.js?v=8bc9f285';
-import { playIntro } from './intro.js?v=8bc9f285';
-import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=8bc9f285';
-import { makeDeck } from './deck.js?v=8bc9f285';
-import { makeQuick } from './quick.js?v=8bc9f285';
-import { makeNudge } from './idle.js?v=8bc9f285';
-import { makeGame } from './game.js?v=8bc9f285';
-import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot, showFlick, heading, resume } from './player.js?v=8bc9f285';
+import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=24eceba6';
+import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=24eceba6';
+import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE, NEAR } from './engine/score.mjs?v=24eceba6';
+import { bbox } from './engine/geometry.mjs?v=24eceba6';
+import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=24eceba6';
+import { buildModel, drawShapes, zoomStrip, dim, inWords, capital, el as svgEl } from './render.js?v=24eceba6';
+import { playIntro } from './intro.js?v=24eceba6';
+import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=24eceba6';
+import { makeDeck } from './deck.js?v=24eceba6';
+import { makeQuick } from './quick.js?v=24eceba6';
+import { makeNudge } from './idle.js?v=24eceba6';
+import { makeGame } from './game.js?v=24eceba6';
+import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot, showFlick, heading, resume } from './player.js?v=24eceba6';
 
 const KEY = 'moon-zoom', OLD_KEY = 'moon-scale-2', V = new URL(import.meta.url).search; // V: this build's version, so data files are never out of date. OLD_KEY: where scenes were saved before the app was called Moon Zoom
 const $ = id => document.getElementById(id);
@@ -197,22 +197,30 @@ function search(text) {
   const all = plain(text).split(/\s+/).filter(Boolean), starts = o => plain(o.name).startsWith(all.join(' '));
   return all.length ? [...own.values(), ...full.values()].filter(o => { const n = plain(o.name); return all.every(w => n.includes(w)); }).sort((a, b) => starts(b) - starts(a) || bySize(a, b)) : [];
 }
+const LITTLE = new Set(['the', 'and', 'you', 'all', 'one', 'things']), root = w => w.replace(/(ie)?s$|y$/, m => m === 's' ? '' : 'i'); // so "country" finds Countries
+/** The categories that fit what was typed. The start of a word in the name is enough, but a word from the description has to be whole. */
+function searchCategories(text) {
+  const words = t => plain(t).split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 1).map(root), typed = words(text), found = c => typed.every(w => words(c.name).some(n => n.startsWith(w))) ? 2 : typed.every(w => !LITTLE.has(w) && words(c.blurb).includes(w)) ? 1 : 0;
+  return typed.length ? [...(own.size ? [{ id: 'own', name: 'My objects', blurb: '' }] : []), ...categories].filter(c => found(c) && bySizeIn(c.id).length).sort((a, b) => found(b) - found(a)) : [];
+}
+/** Categories in a list of search results: larger than the objects, with how many are inside. */
+const groupList = found => found.length ? h('ul', { className: 'hits kinds' }, found.map(c => { const items = bySizeIn(c.id), b = h('button', {}, h('span', { className: 'pics' }, few(items).map(o => thumb(o).cloneNode(true))), h('span', {}, h('b', {}, c.name), h('small', {}, `Category, ${items.length} object${items.length === 1 ? '' : 's'}`)), h('i', { 'aria-hidden': 'true' }, '\u2192')); b.onclick = () => openCategory(c.id); return h('li', {}, b); })) : '';
 const homeOf = o => own.has(o.id) ? 'own' : o.category, HITS = 30; // HITS: how many a search shows
 const hitList = (hits, act) => h('ul', { className: 'hits' }, hits.slice(0, HITS).map(o => { const b = h('button', {}, thumb(o).cloneNode(true), h('b', {}, o.name)); b.onclick = () => act(o); return h('li', {}, b); }));
 /** Search inside a category: the cards make way for a list, and a tap turns the cards to that object. When something is only in other categories, those are offered. */
 function searchHere() {
-  const text = $('find-here').value.trim(), hits = search(text), here = hits.filter(o => homeOf(o) === view.id), rest = hits.filter(o => homeOf(o) !== view.id);
+  const text = $('find-here').value.trim(), hits = search(text), here = hits.filter(o => homeOf(o) === view.id), rest = hits.filter(o => homeOf(o) !== view.id), groups = searchCategories(text).filter(c => c.id !== view.id);
   $('deck').hidden = $('place').hidden = !!text; $('found').hidden = !text;
   if (!text) return $('found').replaceChildren();
-  $('found').replaceChildren(here.length ? hitList(here, o => show({ ...view, front: o.id })) : h('p', { className: 'empty' }, rest.length ? 'Not in this category, but here:' : 'Nothing with that name.'), here.length ? '' : hitList(rest, o => openCategory(homeOf(o), o.id)));
+  $('found').replaceChildren(groupList(groups), here.length ? hitList(here, o => show({ ...view, front: o.id }))  : groups.length && !rest.length ? '' : h('p', { className: 'empty' }, rest.length ? 'Not in this category, but here:' : 'Nothing with that name.'), here.length ? '' : hitList(rest, o => openCategory(homeOf(o), o.id)));
   $('found').scrollTop = 0;
 }
 /** The Library: every category as a title, the most surprising first, or one kind of them as cards with a few of their objects. Or what a search finds. */
 function renderShelf() {
   const find = $('find').value.trim();
   if (find) {
-    const hits = search(find);
-    return $('list').replaceChildren(hits.length ? hitList(hits, o => openCategory(homeOf(o), o.id)) : h('p', { className: 'empty' }, 'Nothing with that name.'));
+    const hits = search(find), groups = searchCategories(find);
+    return $('list').replaceChildren(groupList(groups), hits.length ? hitList(hits, o => openCategory(homeOf(o), o.id)) : groups.length ? '' : h('p', { className: 'empty' }, 'Nothing with that name.'));
   }
   const card = (id, name, blurb, colour) => {
     const items = bySizeIn(id), added = items.filter(o => picked.has(o.id)).length, dot = h('i', {});
@@ -535,7 +543,7 @@ function fitting(n = 14) {
 const quick = makeQuick($('quick'), {
   groups: () => [FITS, ...(picked.size ? [MISSING] : []), ...(own.size ? [{ id: 'own', name: 'My objects' }] : []), ...categories.filter(c => bySizeIn(c.id).length)],
   items: id => id === FITS.id ? fitting() : id === MISSING.id ? missing() : bySizeIn(id), picture: o => thumb(o), has: o => picked.has(o.id),
-  find: text => search(text).slice(0, HITS),
+  find: text => [...searchCategories(text).map(c => ({ group: c.id, name: c.name, sample: few(bySizeIn(c.id)).slice(0, 2) })), ...search(text).slice(0, HITS)],
   all: (id, at) => openWindow('objects', at, [FITS.id, MISSING.id].includes(id) ? HOME : { at: 'cards', id }),
   toggle({ id }) {
     const o = get(id), wide = viewNow().width, other = newest();

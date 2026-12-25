@@ -139,12 +139,17 @@ b,h2,h3,h4{font-weight:700}
 .on .item i{background:#fff;color:#000;font-size:14px}
 .group{width:100%;min-height:40px;padding:0 8px;border-radius:20px;background:var(--grey);font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .all span{display:grid;place-items:center;flex:none;width:46px;height:46px;border-radius:50%;background:#fff;color:#000;font-size:22px;font-weight:700}
+.kind-card{border-radius:24px;box-shadow:inset 0 0 0 2px var(--yellow)}
+.kind-card span{display:flex}
+.kind-card .thumb{width:36px;height:36px}
+.kind-card .thumb+.thumb{margin-left:-12px}
+.kind-card small{font-size:10.5px;line-height:1;color:var(--soft)}
 .front .group{background:var(--yellow);color:var(--on-yellow)}
 @media (max-height:640px),(min-width:640px){#quick{bottom:0;padding-bottom:calc(6px + var(--low));background:linear-gradient(#0000,#000 24px)}.reeling #zoomer,.reeling #zoom-go,.reeling #speed,.reeling #compare{display:none!important}}
 
 /* While searching, the reel is at the top, so a phone's keyboard never covers it. */
 @media (max-width:639px),(max-height:640px),(pointer:coarse){#quick.finding{top:0;bottom:auto;padding:calc(8px + var(--high)) 0 26px;background:linear-gradient(#000 84%,#0000)}#player:has(.finding)>:is(#caption,#variety,#far){visibility:hidden}}
-@media (max-height:460px){#quick .objects{height:80px}.item{height:72px;padding-top:7px;gap:2px}.item .thumb{width:36px;height:36px}.item b{-webkit-line-clamp:1}#quick{padding-top:0}}
+@media (max-height:460px){.kind-card small{display:none}#quick .objects{height:80px}.item{height:72px;padding-top:7px;gap:2px}.item .thumb{width:36px;height:36px}.item b{-webkit-line-clamp:1}#quick{padding-top:0}}
 
 /* ---------- about one object, over the zoom ---------- */
 #info{position:absolute;z-index:2;left:50%;translate:-50%;bottom:calc(12px + var(--low));width:min(100% - 24px,400px);max-height:min(350px,max(50vh,200px));display:grid;grid-template:auto 1fr/1fr 44px;border-radius:28px;background:var(--card);box-shadow:0 0 0 1.5px #3a3a40,0 0 50px #000;overflow:hidden}
@@ -261,6 +266,14 @@ input[type=search],.edit input,#scene-name,#wish,textarea{width:100%;min-height:
 .titles-only span{font-size:14px;font-weight:700;color:var(--soft)}
 .hits{list-style:none;padding:0;margin-top:12px}
 .hits button{display:flex;align-items:center;gap:14px;width:100%;min-height:60px;text-align:left}
+ul.kinds small{display:block;font-size:14px;color:var(--soft)}
+.kinds button{min-height:72px;margin-bottom:8px;padding:10px 18px 10px 14px;border-radius:28px;background:var(--card)}
+.kinds .pics{flex:none;display:flex}
+.kinds .thumb+.thumb{margin-left:-16px}
+.kinds .pics .thumb{box-shadow:0 0 0 2px var(--card)}
+.kinds button>span:nth-child(2){flex:1;min-width:0;line-height:1.25}
+.kinds b{font-size:19px}
+.kinds i{font-style:normal;font-size:22px;font-weight:700;color:var(--yellow)}
 .empty{padding:24px 4px;color:var(--soft)}
 #about{margin-top:28px;font-size:14px;color:var(--soft)}
 summary{cursor:pointer;padding:12px 0;font-weight:700}
