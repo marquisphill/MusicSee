@@ -15,7 +15,7 @@ Show these in the app under Sources.
 - **Golden Gate Bridge:** Golden Gate Bridge District statistics. Simplified drawing.
 - **Blue whale:** 30 m adult. Proportions are estimated.
 - **Phobos, the asteroid, Central Park, buildings, vehicles, animals, astronaut, ball, card and coin:** drawn for this app from published sizes. Sources and estimates are in each object file.
-- **Lettering:** a subset of DejaVu Sans Bold. License in `assets/moon-sans-LICENSE.txt`.
+- **Lettering:** Quicksand by the Quicksand Project Authors, SIL Open Font License 1.1. License in `assets/quicksand-LICENSE.txt`.
 - **Stadium:** MetLife Stadium, 277 x 225 m (Institution of Civil Engineers), 177 ft roof height (SkyscraperPage). Simplified drawing.
 - **Flag:** Apollo 11, 3 x 5 ft (Smithsonian) on an 8 ft staff (1969 press report).
 

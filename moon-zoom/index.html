@@ -7,11 +7,12 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Moon Zoom</title>
 <meta name="description" content="See how big real things are next to the Moon, all at one true scale. Add your own objects.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a1f14'/%3E%3Ccircle cx='16' cy='16' r='10' fill='%23c9d1cc'/%3E%3Ccircle cx='13' cy='13' r='2.4' fill='%238fa898'/%3E%3Ccircle cx='19' cy='19' r='3' fill='%238fa898'/%3E%3C/svg%3E">
-<link rel="preload" href="assets/moon-sans-bold.woff2" as="font" type="font/woff2" crossorigin>
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9'/%3E%3Ccircle cx='16' cy='16' r='7.5' fill='none' stroke='%23ffd52e' stroke-width='5'/%3E%3C/svg%3E">
+<link rel="preload" href="assets/quicksand.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/moon.jpg" as="image">
-<link rel="stylesheet" href="style.css?v=3781de53">
-<script type="module" src="app.js?v=3781de53"></script>
+<link rel="stylesheet" href="style.css?v=c64be784">
+<script type="module" src="app.js?v=c64be784"></script>
 </head>
 <body>
 <h1 class="sr">Moon Zoom</h1>
@@ -20,34 +21,32 @@
   <button class="skip">Skip</button>
   <div class="choose" hidden><button data-go="zoom"><span>Zoom the Moon</span></button><button data-go="library"><span>View library</span></button></div>
 </div>
+<svg class="sr" aria-hidden="true"><filter id="goo" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="9" result="soft"/><feColorMatrix in="soft" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 22 -9" result="liquid"/><feComposite in="SourceGraphic" in2="liquid" operator="atop"/></filter></svg>
 <main id="player">
-  <div id="frame"><img id="frame-moon" src="assets/moon.jpg" alt=""><img id="frame-disc" alt=""><div id="frame-svg"></div>
-    <div id="caption" aria-live="polite"><p id="cap-count">Loading the Moon&hellip;</p><p id="cap-width"></p><p id="cap-see"></p><p id="cap-compare"></p><p id="cap-zoom"></p></div>
-    <div id="tools"><button class="wbtn default" id="open-add" aria-expanded="false" aria-controls="add" disabled>Add object</button><button class="wbtn" id="open-objects" aria-expanded="false" aria-controls="objects" disabled>Objects</button></div>
-    <svg id="lever" viewBox="-40 -40 300 350" role="slider" tabindex="0" aria-label="Zoom lever. Hold right to zoom in, left to zoom out." aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Stopped">
-      <path class="edge" d="M0 262Q102 58 209 0"/><path class="track" d="M0 262Q102 58 209 0"/><path class="hit" d="M0 262Q102 58 209 0"/>
-      <text x="58" y="290">Zoom out</text><text x="256" y="50" style="text-anchor:end">Zoom in</text>
-      <g id="knob"><circle r="27"/><path d="M-9 -6L-17 0L-9 6M9 -6L17 0L9 6"/></g>
-    </svg></div>
-  <div class="vplay" id="player-bar"><button class="wbtn" id="p-up" aria-pressed="false">&#9650;&#xFE0E; Thrusters up</button><button class="wbtn" id="p-pause">&#10074;&#10074; Pause</button><button class="wbtn" id="p-down" aria-pressed="false">&#9660;&#xFE0E; Thrusters down</button>
-    <fieldset><legend>Views a second</legend><label><input type="radio" name="speed" value="1"><span>1</span></label><label><input type="radio" name="speed" value="2" checked><span>2</span></label><label><input type="radio" name="speed" value="5"><span>5</span></label><label><input type="radio" name="speed" value="10"><span>10</span></label></fieldset></div>
+  <div id="frame"><img id="frame-moon" src="assets/moon.jpg" alt=""><img id="frame-disc" alt=""><div id="frame-svg"></div></div>
+  <div id="caption" aria-live="polite"><p id="cap-width"></p><p id="cap-see">Loading the Moon&hellip;</p></div>
+  <div id="shade" hidden></div>
+  <div id="more" class="pool" hidden><button id="open-more" class="round" aria-expanded="false" aria-label="Add or change objects"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><div class="choices" hidden></div></div>
+  <div id="start" class="pool" hidden><div class="choices" hidden></div><button id="open-start" class="pill big" aria-expanded="false"><span></span></button></div>
+  <button id="zoom-go" class="pill big white" hidden><span>Zoom the Moon</span></button>
+  <div id="zoomer" class="pool" hidden>
+    <div id="speeds" class="choices" role="group" aria-label="Zoom speed" hidden></div>
+    <button id="p-up" class="round dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button>
+    <svg id="lever" viewBox="-90 -32 180 64" role="slider" tabindex="0" aria-label="Zoom dot. Hold the right arrow to zoom in, the left arrow to zoom out. Press Enter to change the speed." aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Stopped">
+      <path class="track" d="M-84 0H84"/><path id="stretch"/><circle id="knob" r="23"/><text id="speed-now" y="5.5"></text><rect class="hit" x="-90" y="-32" width="180" height="64"/>
+    </svg>
+    <button id="p-down" class="round dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button>
+  </div>
 </main>
 <noscript><style>#intro{display:none}</style><p>This page needs JavaScript to draw the Moon.</p></noscript>
 
-<aside class="window" id="objects" role="dialog" aria-labelledby="objects-title" hidden>
-  <div class="titlebar"><h2 class="ttl" id="objects-title" tabindex="-1">Objects</h2></div>
-  <div class="win-inner">
-    <section>
-      <fieldset class="pick"><legend>Scene on screen</legend><label><input type="radio" name="scene" value="default" checked><span>Default scene</span></label><label><input type="radio" name="scene" value="mine"><span id="mine-label">My scene</span></label></fieldset>
-      <p id="counts"></p><p class="msg" id="misfit" hidden></p>
-      <button class="wbtn" id="reset" hidden>Reset the default scene</button>
-    </section>
-    <section>
-      <div class="pick" role="tablist" aria-label="Lists"><button role="tab" id="tab-full" aria-controls="list" aria-selected="true"></button><button role="tab" id="tab-own" aria-controls="list" aria-selected="false" tabindex="-1"></button></div>
-      <input type="search" id="find" placeholder="Find an object" aria-label="Find an object" autocomplete="off">
-      <div id="list" role="tabpanel" aria-labelledby="tab-full"></div>
-    </section>
-    <section>
+<section class="window" id="objects" role="dialog" aria-labelledby="objects-title" hidden>
+  <header><button class="round dark" id="cat-back" aria-label="All categories" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg></button><h2 id="objects-title" tabindex="-1">Library</h2><p id="place" aria-live="polite"></p></header>
+  <div id="deck" hidden></div>
+  <div id="shelf">
+    <input type="search" id="find" placeholder="Search" aria-label="Search every object" autocomplete="off">
+    <div id="list"></div>
+    <div id="about">
       <details><summary>Credits</summary>
       <ul class="credits">
         <li><b>Photo:</b> NASA, Artemis II crew, April 2026. The exact image ID was not confirmed. NASA does not endorse this app.</li>
@@ -63,32 +62,36 @@
         <li><b>Flag:</b> Apollo 11, 3 x 5 ft (Smithsonian) on an 8 ft staff (1969 press report).</li>
         <li><b>Everything else:</b> drawn for this app from published sizes. Each object's sources are in its math.</li>
         <li><b>Moon share:</b> ground covered, divided by the Moon's whole surface, 37.93 million square km (from its 1,737.4 km radius).</li>
-        <li><b>Lettering:</b> DejaVu Sans Bold (Bitstream Vera license).</li>
+        <li><b>Lettering:</b> Quicksand by the Quicksand Project Authors (SIL Open Font License).</li>
       </ul>
       <p class="hint">The zoom objects stand side by side so the zoom works. Those are not real locations.</p></details>
       <details><summary>About Moon Zoom</summary>
       <p>Real things on the Moon at one true scale, from giant stars down to a coin. Some objects are made up or estimated, and their math says so.</p></details>
-    </section>
+    </div>
   </div>
-  <button class="close">Go to scene</button>
-</aside>
+  <button class="close pill white"><span>Go to scene</span></button>
+</section>
 
-<aside class="window" id="add" role="dialog" aria-labelledby="add-title" hidden>
-  <div class="titlebar"><h2 class="ttl" id="add-title" tabindex="-1">Add object</h2></div>
-  <div class="win-inner"><section>
-    <p><b>1. Copy the prompt.</b> Give it to your own AI, and replace the <b>NEEDS INPUT</b> part with your object. It can be anything from a coin to a star. Your AI also writes a description with the math.</p>
-    <div class="btns"><button class="wbtn default" id="copy-prompt">Copy the prompt</button></div>
-    <details><summary>Read the prompt</summary><textarea id="prompt-text" readonly rows="10" aria-label="The prompt"></textarea></details>
-    <p class="step"><b>2. Bring back the file.</b> Paste the whole reply, or choose or drop the .json file.</p>
-    <div id="drop">
-      <textarea id="paste" rows="4" aria-label="Paste your AI's reply" placeholder="Paste your AI's reply here" spellcheck="false" autocomplete="off"></textarea>
-      <div class="btns"><button class="wbtn default" id="read-paste">Check it</button><button class="wbtn" id="choose-file">Choose a file</button><input type="file" id="file" accept=".json,.txt,application/json,text/plain" hidden></div>
+<section class="window" id="add" role="dialog" aria-labelledby="add-title" hidden>
+  <header><h2 id="add-title" tabindex="-1">Make my own</h2></header>
+  <div class="page">
+    <div id="step-1">
+      <p class="lead">Your own AI can build anything, from a coin to a star.</p>
+      <p>Copy the prompt, give it to your AI, and replace the <b>NEEDS INPUT</b> part with your object. It also writes the math.</p>
+      <div class="btns"><button class="pill big" id="copy-prompt"><span>Copy the prompt</span></button><button class="pill dark" id="have-file"><span>I have my object</span></button></div>
+      <details><summary>Read the prompt</summary><textarea id="prompt-text" readonly rows="10" aria-label="The prompt"></textarea></details>
+    </div>
+    <div id="step-2" hidden>
+      <p class="lead">Bring back what your AI made.</p>
+      <div id="drop">
+        <textarea id="paste" rows="6" aria-label="Paste your AI's reply" placeholder="Paste the whole reply here" spellcheck="false" autocomplete="off"></textarea>
+        <div class="btns"><button class="pill" id="read-paste"><span>Check it</span></button><button class="pill dark" id="choose-file"><span>Choose a file</span></button><button class="pill dark" id="step-back"><span>Back to the prompt</span></button><input type="file" id="file" accept=".json,.txt,application/json,text/plain" hidden></div>
+      </div>
     </div>
     <div id="result" tabindex="-1"></div>
-    <p class="hint step">Your object goes into My objects and My scene.</p>
-  </section></div>
-  <button class="close">Go to scene</button>
-</aside>
+  </div>
+  <button class="close pill white"><span>Go to scene</span></button>
+</section>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

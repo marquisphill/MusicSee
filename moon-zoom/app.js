@@ -1,23 +1,21 @@
-// The page: which objects show in each scene, the two lists, and adding your own objects.
-import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=3781de53';
-import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=3781de53';
-import { bbox } from './engine/geometry.mjs?v=3781de53';
-import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=3781de53';
-import { buildModel, drawShapes, dim, el as svgEl } from './render.js?v=3781de53';
-import { playIntro } from './intro.js?v=3781de53';
-import { setUpPlayer, show as showPicture, pause } from './player.js?v=3781de53';
+// The page: what is on the Moon, the Library, adding your own objects, and which buttons show when.
+import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=c64be784';
+import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=c64be784';
+import { bbox } from './engine/geometry.mjs?v=c64be784';
+import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=c64be784';
+import { buildModel, drawShapes, dim, el as svgEl } from './render.js?v=c64be784';
+import { playIntro } from './intro.js?v=c64be784';
+import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=c64be784';
+import { makeDeck } from './deck.js?v=c64be784';
+import { setUpPlayer, forward, show as showPicture, pause } from './player.js?v=c64be784';
 
 const KEY = 'moon-zoom', OLD_KEY = 'moon-scale-2', V = new URL(import.meta.url).search; // V: this build's version, so data files are never out of date. OLD_KEY: where scenes were saved before the app was called Moon Zoom
 const $ = id => document.getElementById(id);
-const full = new Map(), own = new Map(); // the two lists: objects by id
-/**
- * default: every object in the Library. `changed` holds only what the visitor switched, so new objects and a new starting set still arrive.
- * mine: a few starting objects, plus the ones the visitor picked or made. Hidden ones stay in the scene but not in the picture.
- */
-const state = { scene: 'default', changed: new Map(), mine: new Set(), hidden: new Set(), given: new Set() }; // given: starting objects My scene has already had, so taking one out is for good
+const full = new Map(), own = new Map(); // the Library, and the visitor's own objects, by id
+const picked = new Set(); // ids of everything on the Moon. It starts empty.
 let debt = DEBT_START, debtBase = null, debtDraft = null; // dollars; the object as it came; what is typed while editing, or null
-let startSet = new Set(), startMine = [], model, tab = 'full';
-let categories = [], open = null; // the Library's categories, and the id of the open one. 'showing' is everything on screen.
+let example = [], model, categories = []; // example: a ready-made set, for people who want to look before they pick
+let open = null, deck = null; // the open category ('own' and 'moon' are the visitor's objects and everything on the Moon), and its cards
 const mathOpen = new Set(); // objects whose Details are open
 
 /** Build an HTML element. Strings become text, never markup. */
@@ -38,72 +36,48 @@ const get = id => own.get(id) ?? full.get(id);
 const sizeText = o => o.kind === 'area' ? `${dim(o.size_m.width)} x ${dim(o.size_m.depth)}` : `${dim(o.size_m.width)} x ${dim(o.size_m.depth)}, ${dim(o.size_m.height)} tall`;
 const bySize = (a, b) => longest(b) - longest(a);
 
-/* ---------- scenes ---------- */
-const isMine = () => state.scene === 'mine';
-const inScene = (id, scene = state.scene) => scene === 'mine' ? state.mine.has(id) : full.has(id);
-const showing = (id, scene = state.scene) => inScene(id, scene) && (scene === 'mine' ? !state.hidden.has(id) : state.changed.get(id) ?? startSet.has(id));
-const shown = (scene = state.scene) => [...(scene === 'mine' ? state.mine : full.keys())].filter(id => showing(id, scene)).map(get);
+/* ---------- what is on the Moon ---------- */
+const onMoon = () => [...picked].map(get);
 const limit = o => o.zoomable ? MAX_ZOOM : MAX_MOON;
-const roomFor = (o, scene) => shown(scene).filter(x => x.zoomable === o.zoomable).length < limit(o);
-const fullText = o => o.zoomable ? `The zoom already shows ${MAX_ZOOM} objects` : `The Moon already shows ${MAX_MOON} big objects`;
-function setShowing(id, on, scene = state.scene) {
-  if (scene === 'mine') on ? state.hidden.delete(id) : state.hidden.add(id);
-  else on === startSet.has(id) ? state.changed.delete(id) : state.changed.set(id, on);
-}
-/** Draw the scene again. `keep` stays at the same zoom. */
-function refresh(keep) {
-  const list = shown();
-  model = buildModel({ moon: list.filter(o => !o.zoomable), zoom: list.filter(o => o.zoomable) });
-  showPicture(model, isMine() ? 'My scene' : 'Default scene', keep);
-  renderList(); save();
-}
+const roomFor = o => onMoon().filter(x => x.zoomable === o.zoomable).length < limit(o);
 const misfit = o => model.overflow.includes(o);
-const misfitText = o => `${o.name} doesn't fit on the Moon with the others at true scale. Hide a big one to make room.`;
-function toggle(id) {
-  const o = get(id), on = !showing(id);
-  if (on && !roomFor(o)) return say(`${fullText(o)}. Hide one first.`);
-  setShowing(id, on); refresh(true);
-  say(on && misfit(o) ? misfitText(o) : `${o.name} is ${on ? 'showing' : 'hidden'}.`);
+/** Draw the Moon again, and save. */
+function refresh() {
+  const list = onMoon();
+  model = buildModel({ moon: list.filter(o => !o.zoomable), zoom: list.filter(o => o.zoomable) });
+  showPicture(model); save();
 }
-/** Put an object in My scene. When the scene is full it arrives hidden. */
-function addToMine(id) {
-  const o = get(id), room = roomFor(o, 'mine');
-  state.mine.add(id); room ? state.hidden.delete(id) : state.hidden.add(id);
-  return room ? '' : ` ${fullText(o)} there, so it's hidden for now.`;
+/** Put an object on the Moon. Returns why not when it can't go there. */
+function add(id) {
+  const o = get(id);
+  if (!roomFor(o)) return `The Moon already has ${limit(o)} ${o.zoomable ? 'small' : 'big'} objects. Take one off first.`;
+  picked.add(id); refresh();
+  if (!model.overflow.length) return '';
+  picked.delete(id); refresh();
+  return `${o.name} doesn't fit beside the others at true scale. Take a big one off first.`;
 }
-function switchScene(scene) {
-  state.scene = scene; refresh(false);
-}
+function takeOff(id) { picked.delete(id); refresh(); }
 let storageWorks = true;
 function save() {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ version: 2, scene: state.scene, changed: [...state.changed], mine: [...state.mine], hidden: [...state.hidden], given: [...state.given], debt, objects: [...own.values()] }));
+    localStorage.setItem(KEY, JSON.stringify({ version: 3, picked: [...picked], debt, objects: [...own.values()] }));
     storageWorks = true;
-  } catch { if (storageWorks && (own.size || state.mine.size)) say("This browser can't save any more, so your latest changes won't be here next time."); storageWorks = false; }
+  } catch { if (storageWorks && picked.size) say("This browser can't save any more, so your latest changes won't be here next time."); storageWorks = false; }
 }
 /** Bring back the last visit. Anything damaged is left out, so one bad entry never loses the rest. */
 function load() {
   let raw = null;
   try { raw = JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem(OLD_KEY)); } catch { /* storage is blocked or damaged: start fresh */ }
-  if (raw?.version !== 2) return giveStart();
+  if (raw?.version !== 2 && raw?.version !== 3) return;
   const arr = x => Array.isArray(x) ? x : [];
   for (const x of arr(raw.objects)) { try { const { object } = readObject(x); if (object?.id.startsWith('my-')) own.set(object.id, object); } catch { /* skip it */ } }
-  for (const e of arr(raw.changed)) if (Array.isArray(e) && full.has(e[0]) && typeof e[1] === 'boolean') setShowing(e[0], e[1], 'default');
-  for (const id of arr(raw.mine)) if (get(id)) state.mine.add(id);
-  for (const id of arr(raw.hidden)) if (state.mine.has(id)) state.hidden.add(id);
-  for (const id of arr(raw.given)) state.given.add(id);
-  if (raw.scene === 'mine') state.scene = 'mine';
+  // Version 2 had two scenes. Keep what the visitor chose: not what they had hidden, nor what every scene was given to start with.
+  const drop = [...arr(raw.hidden), ...arr(raw.given)], ids = raw.version === 3 ? arr(raw.picked) : arr(raw.mine).filter(id => !drop.includes(id));
+  for (const id of ids) if (get(id) && roomFor(get(id))) picked.add(id); // the limits always hold, even if an object changed since then
   if (Number.isInteger(raw.debt) && raw.debt >= 1 && raw.debt <= DEBT_MAX) debt = raw.debt;
-  // The limits always hold, even if the starting set or an object changed since then.
-  for (const scene of ['default', 'mine']) for (const z of [true, false]) for (const o of shown(scene).filter(o => o.zoomable === z).slice(z ? MAX_ZOOM : MAX_MOON)) setShowing(o.id, false, scene);
-  giveStart();
-}
-/** Put the starting objects in My scene, once each. A visitor who already made the same one keeps theirs. */
-function giveStart() {
-  for (const id of startMine) if (!state.given.has(id)) { state.given.add(id); if (!state.mine.has('my-' + id)) addToMine(id); }
 }
 
-/* ---------- the lists ---------- */
+/* ---------- the Library ---------- */
 function picture(o, view, w, hgt, pad = 6) {
   const shapes = view === 'side' ? o.side : o.top, b = bbox(extent(shapes)), k = Math.min((w - 2 * pad) / b.width, (hgt - 2 * pad) / Math.max(b.height, 1e-9));
   const s = svgEl('svg', { viewBox: `0 0 ${w} ${hgt}`, 'aria-hidden': 'true' });
@@ -115,12 +89,12 @@ const pictures = (kind, w, hgt, pad, made = new WeakMap()) => o => {
   if (!made.has(o)) { const t = picture(o, o.kind === 'structure' ? 'side' : 'top', w, hgt, pad); t.setAttribute('class', kind); made.set(o, t); }
   return made.get(o);
 };
-const thumb = pictures('thumb', 44, 44, 3), photo = pictures('photo', 320, 180, 14); // the small ones on the category cards, and the large one above each object
-/** The amount box in the Your Debt row. No other object can be changed. */
+const thumb = pictures('thumb', 48, 48, 9), photo = pictures('photo', 320, 220, 22); // the small ones on the category cards, and the large one on each object's card
+/** The amount box on the Your Debt card. No other object can be changed. */
 function debtForm() {
   const box = h('input', { id: 'debt-amount', type: 'text', inputMode: 'decimal', autocomplete: 'off', value: debtDraft, 'aria-describedby': 'debt-help' }), form = h('form', { className: 'edit' });
-  const done = text => { debtDraft = null; renderList(); $('edit-' + DEBT_ID)?.focus(); if (text) say(text); };
-  const cancel = h('button', { type: 'button', className: 'wbtn' }, 'Cancel'), help = h('p', { className: 'hint', id: 'debt-help' }, 'The amount is only saved in this browser.');
+  const done = text => { debtDraft = null; deck.refill(); $('edit-' + DEBT_ID)?.focus(); if (text) say(text); };
+  const cancel = h('button', { type: 'button', className: 'pill dark' }, h('span', {}, 'Cancel')), help = h('p', { className: 'hint', id: 'debt-help' }, 'The amount is only saved in this browser.');
   box.oninput = () => { debtDraft = box.value; };
   box.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); done(); } };
   cancel.onclick = () => done();
@@ -129,11 +103,11 @@ function debtForm() {
     const n = readDollars(box.value);
     if (!n) { box.setAttribute('aria-invalid', 'true'); help.textContent = `Type an amount from $1 to ${dollars(DEBT_MAX)}.`; help.className = 'msg'; return box.focus(); }
     debt = n; full.set(DEBT_ID, makeDebt(debtBase, n)); debtDraft = null;
-    showing(DEBT_ID) ? refresh(true) : (renderList(), save());
+    picked.has(DEBT_ID) ? refresh() : save(); renew(DEBT_ID);
     $('edit-' + DEBT_ID)?.focus();
     say(`${dollars(n)} is ${get(DEBT_ID).subtitle}: a stack ${dim(get(DEBT_ID).size_m.height)} tall.`);
   };
-  form.append(h('label', { for: 'debt-amount' }, 'How much do you owe, in US dollars?'), box, h('div', { className: 'btns' }, h('button', { type: 'submit', className: 'wbtn default' }, 'Save'), cancel), help);
+  form.append(h('label', { for: 'debt-amount' }, 'How much do you owe, in US dollars?'), box, h('div', { className: 'btns' }, h('button', { type: 'submit', className: 'pill' }, h('span', {}, 'Save')), cancel), help);
   return form;
 }
 const steps = list => list.map(s => h('li', {}, h('b', {}, s.title + ': '), s.text));
@@ -147,88 +121,119 @@ function breakdown(o) {
     h('h5', {}, 'Sources'), links.length ? h('ul', { className: 'list' }, links) : h('p', {}, 'None listed.'),
   ].filter(Boolean);
 }
-/** The Details button at the bottom of a card, and what it opens: the math, the guesses and the sources. */
-function details(o) {
-  const box = h('div', { className: 'math', id: 'math-' + o.id }), b = h('button', { className: 'more', id: 'details-' + o.id, 'aria-controls': box.id, 'aria-label': `Details: ${o.name}` }, 'Details');
-  const set = open => { b.setAttribute('aria-expanded', open); box.hidden = !open; if (open && !box.children.length) box.append(...breakdown(o)); };
-  set(mathOpen.has(o.id));
-  b.onclick = () => { const open = box.hidden; open ? mathOpen.add(o.id) : mathOpen.delete(o.id); set(open); };
-  return [b, box];
-}
-let armed = null; // the object whose Delete button was tapped once
-function row(o) {
-  const id = o.id, member = inScene(id), on = showing(id), acts = [];
-  const button = (key, text, label, act, main) => { const b = h('button', { className: main ? 'wbtn default' : 'wbtn', id: `${key}-${id}`, 'aria-label': `${label}: ${o.name}` }, text); b.onclick = act; acts.push(b); };
-  if (member) button('show', on ? 'Hide' : 'Show', on ? 'Hide' : 'Show', () => toggle(id));
-  if (state.mine.has(id)) button('mine', isMine() ? 'Take out' : 'Take out of My scene', 'Take out of My scene', () => { state.mine.delete(id); state.hidden.delete(id); isMine() ? refresh(false) : (renderList(), save()); say(`${o.name} is out of My scene.`); });
-  else button('mine', 'Add to My scene', 'Add to My scene', () => { const note = addToMine(id); isMine() ? refresh(false) : (renderList(), save()); say(isMine() && !note && misfit(o) ? misfitText(o) : `${o.name} is in My scene.${note}`); }, true);
-  if (id === DEBT_ID && debtDraft === null) button('edit', 'Edit amount', 'Edit amount', () => { debtDraft = debt.toLocaleString('en-US'); renderList(); $('debt-amount').focus(); $('debt-amount').select(); });
-  if (own.has(id)) button('delete', armed === id ? 'Tap again to delete' : 'Delete', armed === id ? 'Tap again to delete' : 'Delete', () => {
-    if (armed !== id) { armed = id; return renderList(); }
-    armed = null; const was = showing(id); own.delete(id); state.mine.delete(id); state.hidden.delete(id);
-    was ? refresh(false) : (renderList(), save()); say(`${o.name} was deleted.`);
+let armed = null; // what a "tap again" button is waiting for
+/** Tap twice to do something that can't be undone. */
+function twice(key, act) { if (armed === key) { armed = null; act(); } else { armed = key; deck.refill(); } }
+/** Put an object on its card: picture, name and summary, with its buttons under them. */
+function fillCard(card, o) {
+  o = get(o.id) ?? o; // Your Debt may have changed
+  const id = o.id, on = picked.has(id), full = mathOpen.has(id), acts = [], keep = card.querySelector('.inside')?.scrollTop ?? 0;
+  const button = (key, text, look, act, props = {}) => { const b = h('button', { className: 'pill ' + look, id: `${key}-${id}`, 'aria-label': `${text}: ${o.name}`, ...props }, h('span', {}, text)); b.onclick = () => act(b); acts.push(b); return b; };
+  button('put', on ? 'Take off' : 'Add to Moon', on ? 'dark' : '', () => {
+    if (on) { takeOff(id); if (open === 'moon') return openCategory(picked.size ? 'moon' : null); } else { const no = add(id); if (no) return say(no); }
+    deck.refill(); wobble($('put-' + id)); if (!on) wobble($('objects').querySelector('.close'));
+    $('put-' + id).focus({ preventScroll: true });
   });
-  const note = !member ? '' : !on ? 'Hidden' : misfit(o) ? "Doesn't fit" : 'Showing';
-  return h('li', { className: on ? '' : 'off' }, photo(o), h('div', { className: 'name' }, h('b', {}, o.name), h('span', { className: 'hint' }, `${id === DEBT_ID ? o.subtitle + ' \u00b7 ' : ''}${sizeText(o)} \u00b7 ${beside(o) ? moonsAcross(o) : moonShare(o) + ' of the Moon'}`, note && h('span', { className: 'state' }, ` \u00b7 ${note}`))), h('p', {}, o.description?.summary || 'This object was made before descriptions were added.'), h('div', { className: 'acts' }, acts), id === DEBT_ID && debtDraft !== null ? debtForm() : '', details(o));
+  button('details', 'Details', 'line', b => { full ? mathOpen.delete(id) : mathOpen.add(id); deck.refill(); $('details-' + id).focus({ preventScroll: true }); if (!full) $('math-' + id).scrollIntoView({ block: 'start', behavior: still() ? 'auto' : 'smooth' }); }, { 'aria-expanded': full, 'aria-controls': 'math-' + id });
+  if (id === DEBT_ID && debtDraft === null) button('edit', 'Edit amount', 'dark', () => { debtDraft = debt.toLocaleString('en-US'); deck.refill(); $('debt-amount').focus(); $('debt-amount').select(); });
+  if (own.has(id)) button('delete', armed === id ? 'Tap again' : 'Delete', 'dark', () => twice(id, () => { own.delete(id); picked.has(id) ? takeOff(id) : save(); openCategory(own.size ? 'own' : null); say(`${o.name} was deleted.`); }));
+  const inside = h('div', { className: 'inside' }, photo(o), h('h3', {}, o.name), h('p', { className: 'size' }, `${id === DEBT_ID ? o.subtitle + ' \u00b7 ' : ''}${sizeText(o)}`), h('p', { className: 'size' }, beside(o) ? moonsAcross(o) : moonShare(o) + ' of the Moon'),
+    id === DEBT_ID && debtDraft !== null ? debtForm() : h('p', {}, o.description?.summary || 'This object was made before descriptions were added.'), full ? h('div', { className: 'math', id: 'math-' + id }, breakdown(o)) : '');
+  card.setAttribute('aria-label', o.name); card.classList.toggle('on', on);
+  card.replaceChildren(inside, h('div', { className: 'acts' }, acts));
+  inside.scrollTop = keep;
 }
-function renderList() {
-  const focus = document.activeElement?.id, scroller = $('objects').querySelector('.win-inner'), top = scroller.scrollTop;
-  const list = shown(), zoom = list.filter(o => o.zoomable).length;
-  $('counts').textContent = `Showing ${list.length - zoom} of ${MAX_MOON} big objects on the Moon, and ${zoom} of ${MAX_ZOOM} in the zoom.`;
-  const no = model.overflow; $('misfit').hidden = !no.length;
-  $('misfit').textContent = no.length ? `Doesn't fit at true scale: ${no.map(o => o.name).join(', ')}. Nothing gets shrunk, so hide a big one to make room.` : '';
-  $('mine-label').textContent = `My scene (${state.mine.size})`;
-  for (const r of document.querySelectorAll('[name=scene]')) r.checked = r.value === state.scene;
-  $('reset').hidden = isMine() || !state.changed.size;
-  $('tab-full').textContent = `Library (${full.size})`; $('tab-own').textContent = `My objects (${own.size})`;
-  for (const t of ['full', 'own']) { $('tab-' + t).setAttribute('aria-selected', t === tab); $('tab-' + t).tabIndex = t === tab ? 0 : -1; }
-  $('list').setAttribute('aria-labelledby', 'tab-' + tab);
-  const objects = [...(tab === 'full' ? full : own).values()], find = $('find').value.trim().toLowerCase(), hits = objects.filter(o => o.name.toLowerCase().includes(find)).sort(bySize);
-  $('find').hidden = objects.length < 9; $('find').placeholder = tab === 'full' ? 'Search the whole Library' : 'Find an object';
-  const group = (title, items) => items.length ? [h('h3', {}, title), h('ul', { className: 'rows' }, items.map(row))] : [];
-  $('list').replaceChildren(...(tab === 'full' && !find ? open ? categoryPage() : [categoryGrid()] : !objects.length ? [emptyList()] : hits.length || !find ? [...group('Big: on the Moon, or beside it', hits.filter(o => !o.zoomable)), ...group('Small: on the Moon and in the zoom', hits.filter(o => o.zoomable))] : [h('p', { className: 'empty' }, 'Nothing with that name.')]));
-  if (focus && document.activeElement?.id !== focus) $(focus)?.focus({ preventScroll: true });
-  scroller.scrollTop = top;
-}
-const inCategory = id => id === 'showing' ? shown() : [...full.values()].filter(o => o.category === id);
-/** Every category as a button with a few of its objects. Empty ones are shown, so people know what is coming. */
-function categoryGrid() {
-  const card = (id, name, blurb) => {
-    const items = inCategory(id).sort(bySize), pick = items.length > 3 ? [items[0], items[items.length >> 1], items.at(-1)] : items;
+const renew = () => deck?.refill();
+const bySizeIn = id => (id === 'own' ? [...own.values()] : id === 'moon' ? onMoon() : [...full.values()].filter(o => o.category === id)).sort(bySize);
+const COLOURS = ['#ff5a5f', '#ff9f1c', '#7bd88f', '#2ec4b6', '#4d9dff', '#8f7bff', '#ff6fb5', '#c6e265', '#5fd4ff', '#ff7a45']; // one small dot for each category
+/** The Library: every category as a card with a few of its objects, or what a search finds. */
+function renderShelf() {
+  const find = $('find').value.trim().toLowerCase(), all = [...own.values(), ...full.values()];
+  if (find) {
+    const hits = all.filter(o => o.name.toLowerCase().includes(find)).sort(bySize).slice(0, 30);
+    return $('list').replaceChildren(hits.length ? h('ul', { className: 'hits' }, hits.map(o => { const b = h('button', {}, thumb(o).cloneNode(true), h('b', {}, o.name)); b.onclick = () => openCategory(own.has(o.id) ? 'own' : o.category, o.id); return h('li', {}, b); })) : h('p', { className: 'empty' }, 'Nothing with that name.'));
+  }
+  const card = (id, name, blurb, colour) => {
+    const items = bySizeIn(id), pick = items.length > 3 ? [items[0], items[items.length >> 1], items.at(-1)] : items, dot = h('i', {});
+    dot.style.background = colour;
     const b = h('button', { className: 'cat', id: 'cat-' + id, disabled: !items.length }, h('b', {}, name), h('span', { className: 'pics' }, pick.map(o => thumb(o).cloneNode(true))),
-      h('span', { className: 'hint' }, blurb), h('span', { className: 'n' }, items.length ? `${items.length} object${items.length > 1 ? 's' : ''}` : 'Coming soon'));
+      h('span', { className: 'blurb' }, blurb), h('span', { className: 'n' }, dot, items.length ? `${items.length} object${items.length > 1 ? 's' : ''}` : 'Coming soon'));
     b.onclick = () => openCategory(id);
-    return h('li', { className: id === 'showing' ? 'wide' : '' }, b);
+    return h('li', {}, b);
   };
-  return h('ul', { className: 'cats' }, card('showing', 'On screen now', 'Everything in the scene you are looking at.'), categories.map(c => card(c.id, c.name, c.blurb)));
+  $('list').replaceChildren(h('ul', { className: 'cats' }, picked.size ? card('moon', 'On the Moon', 'Everything you have added.', '#fff') : '', own.size ? card('own', 'My objects', 'Made by you and your AI.', '#ffd52e') : '', categories.map((c, i) => card(c.id, c.name, c.blurb, COLOURS[i % COLOURS.length]))));
 }
-function categoryPage() {
-  const c = open === 'showing' ? { name: 'On screen now', blurb: 'Hide one to make room for another.' } : categories.find(c => c.id === open), items = inCategory(open).sort(bySize);
-  const back = h('button', { className: 'wbtn', id: 'cat-back' }, '\u2039 All categories');
-  back.onclick = () => openCategory(null);
-  return [back, h('h3', { id: 'cat-title', tabIndex: -1 }, `${c.name} (${items.length})`), h('p', { className: 'hint' }, c.blurb), items.length ? h('ul', { className: 'rows' }, items.map(row)) : h('p', { className: 'empty' }, 'Nothing is showing.')];
-}
-/** Open a category, or go back to all of them with null. */
-function openCategory(id) {
+/** Open a category as cards to swipe through, with one object in front, or go back to all of them with null. */
+function openCategory(id, front) {
   const from = open;
-  open = id; armed = null; debtDraft = null; renderList();
-  (id ? $('cat-title') : $('cat-' + from))?.focus({ preventScroll: true });
-  (id ? $('list') : $('cat-' + from))?.scrollIntoView({ block: id ? 'start' : 'center' });
+  open = id; armed = null; debtDraft = null; deck = null;
+  $('shelf').hidden = !!id; $('deck').hidden = $('cat-back').hidden = $('place').hidden = !id;
+  if (!id) {
+    $('deck').replaceChildren(); $('objects-title').textContent = 'Library'; renderShelf();
+    if (from) { $('cat-' + from)?.scrollIntoView({ block: 'center' }); ($('cat-' + from) ?? $('objects-title')).focus({ preventScroll: true }); }
+    return;
+  }
+  const items = bySizeIn(id), place = i => { $('place').textContent = `${i + 1} of ${items.length}`; };
+  $('objects-title').textContent = id === 'moon' ? 'On the Moon' : id === 'own' ? 'My objects' : categories.find(c => c.id === id).name;
+  const start = Math.max(0, items.findIndex(o => o.id === front));
+  deck = makeDeck(items, fillCard, start, place); place(start);
+  $('deck').replaceChildren(deck.node); $('objects-title').focus({ preventScroll: true });
 }
-function emptyList() {
-  const b = h('button', { className: 'wbtn default' }, 'Add object');
-  b.onclick = () => openWindow('add');
-  return h('div', { className: 'empty' }, h('p', {}, "You haven't made any objects yet."), h('div', { className: 'btns' }, b));
+/** Open a window out of a point on the screen, or close them with null. */
+let windowOpen = null, cameFrom = [0, 0];
+async function openWindow(id, at = [innerWidth / 2, innerHeight]) {
+  const was = windowOpen;
+  windowOpen = id; pause(); $('toast').textContent = ''; armed = null; debtDraft = null; $('player').inert = !!id;
+  if (id) {
+    cameFrom = at;
+    for (const w of ['objects', 'add']) $(w).hidden = w !== id;
+    $(id).getAnimations().forEach(a => a.cancel());
+    if (id === 'objects') { $('find').value = ''; open = null; openCategory(null); $('shelf').scrollTop = 0; } else showStep(1);
+    $(id + '-title').focus({ preventScroll: true });
+    pop($(id).querySelector('.close')); iris($(id), at);
+  } else if (was) {
+    dock(true); await iris($(was), cameFrom, true);
+    if (windowOpen !== was) $(was).hidden = true;
+    if (!windowOpen) { $('deck').replaceChildren(); deck = null; ['open-start', 'zoom-go', 'lever'].map($).find(b => b.checkVisibility())?.focus({ preventScroll: true }); }
+  }
 }
-/** Open one window, or close them with null. */
-function openWindow(id) {
-  const was = ['objects', 'add'].find(w => !$(w).hidden);
-  pause(); armed = null; debtDraft = null;
-  for (const w of ['objects', 'add']) { $(w).hidden = w !== id; $('open-' + w).setAttribute('aria-expanded', w === id); }
-  document.documentElement.classList.toggle('docked', !!id);
-  if (id === 'objects') renderList();
-  if (id) $(id + '-title').focus({ preventScroll: true }); else if (was) $('open-' + was).focus({ preventScroll: true });
+
+/* ---------- which buttons show ---------- */
+let zoom = { canZoom: false, away: false, moving: false }, showing = null, startMenu, moreMenu;
+/** Only the next step shows. An empty Moon asks for an object. Then it offers the zoom. The zoom control comes out once the zoom has started. */
+function dock(again) {
+  const next = zoom.away ? 'zoomer' : zoom.canZoom ? 'zoom-go' : 'start', old = showing;
+  $('more').hidden = next === 'start' || zoom.moving;
+  if (next === 'start') $('open-start').firstElementChild.textContent = startMenu.open ? 'Close' : picked.size ? 'Add something small' : 'Add an object';
+  if (next === old && !again) return;
+  showing = next;
+  if (next !== 'zoomer') closeSpeeds();
+  const at = $('zoom-go');
+  for (const id of ['start', 'zoom-go', 'zoomer']) $(id).hidden = id !== next;
+  if (next === 'zoomer') { if (old === 'zoom-go') { at.hidden = false; spill($('zoomer'), [$('p-up'), $('lever'), $('p-down')], at); at.hidden = true; if (document.activeElement === document.body) $('p-down').focus({ preventScroll: true }); } }
+  else pop(next === 'start' ? $('open-start') : $(next));
+  if (again && !$('more').hidden) pop($('open-more'));
 }
+const choices = () => [
+  !picked.size && ['Show me an example', () => { for (const id of example) picked.add(id); refresh(); }, 'dark'],
+  picked.size && ['Clear the Moon', () => { picked.clear(); refresh(); say('The Moon is empty.'); }, 'dark'],
+  picked.size && [`On the Moon (${picked.size})`, at => { openWindow('objects', at); openCategory('moon'); }, 'dark'],
+  ['Make my own', at => openWindow('add', at), 'white'],
+  ['Library', at => openWindow('objects', at)],
+].filter(Boolean);
+
+let speed = 2, speedsOpen = false;
+function closeSpeeds() { if (speedsOpen) toggleSpeeds(); }
+/** The speeds spill out of the zoom dot. */
+function toggleSpeeds(typed) {
+  const box = $('speeds'), pool = $('zoomer');
+  speedsOpen = !speedsOpen; pool.classList.toggle('open', speedsOpen);
+  if (!speedsOpen) { if (box.contains(document.activeElement)) $('lever').focus({ preventScroll: true }); return spill(box, [...box.children], $('knob'), true).then(() => { if (!speedsOpen) box.hidden = true; }); }
+  pause();
+  box.replaceChildren(...SPEEDS.map(v => { const b = h('button', { className: 'round ' + (v === speed ? '' : 'dark'), 'aria-label': `${v} times speed`, 'aria-pressed': String(v === speed) }, h('span', {}, v + '\u00d7')); b.onclick = () => { setSpeed(v); toggleSpeeds(); }; return b; }));
+  box.hidden = false; spill(box, [...box.children], $('knob')); if (typed) box.children[SPEEDS.indexOf(speed)].focus();
+}
+function setSpeed(v) { speed = v; $('speed-now').textContent = v + '\u00d7'; try { localStorage.setItem(SPEED_KEY, v); } catch { /* storage is blocked */ } }
 
 /* ---------- adding an object ---------- */
 async function copy(text, field) {
@@ -241,34 +246,35 @@ function check(input) {
   r.object ? showPreview(r.object, r.warnings) : showErrors(r.errors);
   $('result').focus(); $('result').scrollIntoView({ block: 'nearest' });
 }
+/** One step at a time: get the prompt, bring back the file, then look at the object. */
+function showStep(n) { $('step-1').hidden = n !== 1; $('step-2').hidden = n !== 2; $('result').replaceChildren(); }
 function showErrors(errors) {
   const list = errors.slice(0, 12), note = h('textarea', { readOnly: true, rows: 6, hidden: true, 'aria-label': 'Message for your AI' });
   note.value = `The app could not use your moon-zoom-object file. Problems:\n${list.map(e => '- ' + e).join('\n')}\n\nPlease fix them, keep to the same file rules, and send the whole file again.`;
-  const b = h('button', { className: 'wbtn default' }, 'Copy for your AI');
+  const b = h('button', { className: 'pill' }, h('span', {}, 'Copy for your AI'));
   b.onclick = async () => { const ok = await copy(note.value); if (!ok) { note.hidden = false; note.focus(); note.select(); } say(ok ? 'Copied. Paste it to your AI.' : 'Copying is blocked here. The text is selected, so copy it yourself.'); };
   $('result').replaceChildren(h('h4', {}, "That file can't be used yet"), h('ul', { className: 'list' }, list.map(e => h('li', {}, e))), h('p', { className: 'hint' }, 'Nothing was added.'), h('div', { className: 'btns' }, b), note);
 }
 function showPreview(o, warnings) {
   const box = $('result'), off = o.area_km2 && o.published_area_km2 && Math.abs(o.area_km2 / o.published_area_km2 - 1) > .05;
+  $('step-1').hidden = $('step-2').hidden = true;
   const kids = [h('h4', {}, o.name + (o.subtitle ? ` (${o.subtitle})` : '')), h('p', {}, sizeText(o)), picture(o, 'top', 360, 180, 12)];
   if (o.side.length) kids.push(picture(o, 'side', 360, 180, 12), h('p', { className: 'hint' }, 'Seen from above, then from the ground.'));
   if (warnings.length) kids.push(h('b', {}, 'Worth checking'), h('ul', { className: 'list' }, warnings.map(w => h('li', {}, w))));
   if (off) {
-    const b = h('button', { className: 'wbtn' }, 'Match published area');
+    const b = h('button', { className: 'pill dark' }, h('span', {}, 'Match published area'));
     b.onclick = () => { showPreview(scaleToPublishedArea(o), warnings.filter(w => !w.includes('published area'))); say('The outline now matches the published area.'); box.focus(); };
     kids.push(h('div', { className: 'btns' }, b));
   }
   kids.push(h('p', {}, o.description.summary), ...breakdown(o));
-  const add = h('button', { className: 'wbtn default' }, 'Add it'), no = h('button', { className: 'wbtn' }, 'Cancel');
-  no.onclick = () => { box.replaceChildren(); $('paste').focus(); };
-  add.onclick = () => {
-    const id = keep(o), note = addToMine(id);
-    box.replaceChildren(); $('paste').value = '';
-    tab = 'own'; $('find').value = ''; state.scene = 'mine';
-    openWindow('objects'); refresh(false);
-    say(!note && misfit(get(id)) ? misfitText(get(id)) : `${o.name} is in My objects and My scene.${note}`);
+  const yes = h('button', { className: 'pill big' }, h('span', {}, 'Add to Moon')), no = h('button', { className: 'pill dark' }, h('span', {}, 'Cancel'));
+  no.onclick = () => { showStep(2); $('paste').focus(); };
+  yes.onclick = () => {
+    const id = keep(o), problem = picked.has(id) ? '' : add(id);
+    save(); $('paste').value = ''; openWindow(null);
+    say(problem ? `${o.name} is saved in My objects. ${problem}` : `${o.name} is on the Moon.`);
   };
-  box.replaceChildren(...kids, h('p', { className: 'msg' }, o.zoomable ? 'It goes on the Moon and in the zoom.' : beside(o) ? 'It is too big to lie on the Moon, so it stands beside it.' : 'It goes on the Moon only. It is big enough to see without zooming.'), h('div', { className: 'btns' }, add, no));
+  box.replaceChildren(...kids, h('p', { className: 'msg' }, o.zoomable ? 'It goes on the Moon and in the zoom.' : beside(o) ? 'It is too big to lie on the Moon, so it stands beside it.' : 'It goes on the Moon only. It is big enough to see without zooming.'), h('div', { className: 'btns' }, yes, no));
 }
 const near = (a, b) => typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 1e-3 + 1e-6 * Math.abs(a)
   : a && b && typeof a === 'object' && typeof b === 'object' ? Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => near(a[k], b[k])) : a === b;
@@ -288,19 +294,23 @@ async function readFile(file, limit, use) {
 const takeObject = file => readFile(file, 400_000, (t, err) => { if (err) { showErrors([err]); $('result').focus(); } else check(t); });
 
 /* ---------- start ---------- */
-const SPEED_KEY = 'moon-zoom-speed';
+const SPEED_KEY = 'moon-zoom-speed', SPEEDS = [1, 2, 5, 10];
 function wire() {
-  for (const w of ['objects', 'add']) { $('open-' + w).onclick = () => openWindow($(w).hidden ? w : null); $(w).querySelector('.close').onclick = () => openWindow(null); }
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.querySelector('.window:not([hidden])')) openWindow(null); });
-  for (const r of document.querySelectorAll('[name=scene]')) r.onchange = () => { switchScene(r.value); say(isMine() && !state.mine.size ? 'My scene is empty. Tap Add to My scene on any object.' : ''); };
-  $('reset').onclick = () => { state.changed.clear(); refresh(true); say('The default scene is back to how it started.'); $('objects-title').focus({ preventScroll: true }); };
-  const tabs = ['full', 'own'], pickTab = t => { tab = t; open = null; armed = null; $('find').value = ''; renderList(); };
-  for (const t of tabs) {
-    $('tab-' + t).onclick = () => pickTab(t);
-    $('tab-' + t).onkeydown = e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const other = tabs.find(x => x !== t); pickTab(other); $('tab-' + other).focus(); } };
-  }
-  $('find').oninput = renderList;
-  $('copy-prompt').onclick = async () => say(await copy($('prompt-text').value, $('prompt-text')) ? 'Copied. Replace the NEEDS INPUT part with your object.' : 'Copying is blocked here. The prompt is selected, so copy it yourself.');
+  for (const w of ['objects', 'add']) $(w).querySelector('.close').onclick = () => openWindow(null);
+  const dim = on => { $('shade').hidden = !on; dock(); };
+  startMenu = makeMenu($('start'), $('open-start'), choices, dim); moreMenu = makeMenu($('more'), $('open-more'), () => choices().reverse(), dim);
+  const closeMenus = () => { startMenu.close(); moreMenu.close(); };
+  $('shade').onclick = closeMenus;
+  $('zoom-go').onclick = forward;
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { if (windowOpen === 'objects' && open) openCategory(null); else if (windowOpen) openWindow(null); else { closeMenus(); closeSpeeds(); } }
+    if (deck && windowOpen && !e.target.closest('input,textarea') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); deck.next(e.key === 'ArrowRight' ? 1 : -1); }
+  });
+  $('cat-back').onclick = () => openCategory(null);
+  $('find').oninput = renderShelf;
+  $('copy-prompt').onclick = async () => { const ok = await copy($('prompt-text').value, $('prompt-text')); say(ok ? 'Copied. Replace the NEEDS INPUT part with your object.' : 'Copying is blocked here. The prompt is selected, so copy it yourself.'); if (ok) showStep(2); };
+  $('have-file').onclick = () => { showStep(2); $('paste').focus(); };
+  $('step-back').onclick = () => showStep(1);
   $('read-paste').onclick = () => check($('paste').value);
   $('choose-file').onclick = () => $('file').click();
   $('file').onchange = e => { takeObject(e.target.files[0]); e.target.value = ''; };
@@ -308,29 +318,28 @@ function wire() {
   for (const t of ['dragover', 'drop']) window.addEventListener(t, e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
   drop.ondragover = () => drop.classList.add('over'); drop.ondragleave = () => drop.classList.remove('over');
   drop.ondrop = e => { drop.classList.remove('over'); if (e.dataTransfer.files[0]) { e.preventDefault(); takeObject(e.dataTransfer.files[0]); } };
-  const speeds = [...document.querySelectorAll('[name=speed]')];
-  try { const saved = localStorage.getItem(SPEED_KEY), r = speeds.find(r => r.value === saved); if (r) r.checked = true; } catch { /* storage is blocked */ }
-  for (const r of speeds) r.onchange = () => { try { localStorage.setItem(SPEED_KEY, r.value); } catch { /* storage is blocked */ } };
-  setUpPlayer(() => +speeds.find(r => r.checked).value, () => say(model.placed.length ? 'Nothing small to zoom in on. Tap Objects and add something from the Small list.' : 'This scene is empty. Tap Objects to add something.'));
+  let saved; try { saved = +localStorage.getItem(SPEED_KEY); } catch { /* storage is blocked */ }
+  setSpeed(SPEEDS.includes(saved) ? saved : 2);
+  setUpPlayer(() => speed, now => { zoom = now; if (now.moving) closeSpeeds(); dock(); }, toggleSpeeds);
 }
 async function main() {
   const text = async p => { const r = await fetch(p + V); if (!r.ok) throw new Error(`${p}: ${r.status}`); return r.text(); };
-  const [library, start, cats, prompt] = await Promise.all([text('library.json'), text('scene-default.json'), text('categories.json'), text('prompt/object-prompt.txt'), document.fonts.load('bold 20px MoonSans').catch(() => {})]);
+  const [library, start, cats, prompt] = await Promise.all([text('library.json'), text('scene-default.json'), text('categories.json'), text('prompt/object-prompt.txt'), document.fonts.load('bold 20px Quicksand').catch(() => {})]);
   for (const raw of JSON.parse(library)) { // one bad file never stops the others
     let r; try { r = readObject(raw); } catch (e) { r = { errors: [e.message] }; }
     if (r.object) full.set(r.object.id, r.object); else console.error('Skipped an object:', raw?.name, r.errors);
   }
   categories = JSON.parse(cats);
-  const first = JSON.parse(start);
-  startSet = new Set(first.show.filter(id => full.has(id))); startMine = first.my_scene.filter(id => full.has(id));
+  example = JSON.parse(start).show.filter(id => full.has(id));
   $('prompt-text').value = prompt;
   debtBase = full.get(DEBT_ID); wire(); load();
   if (debtBase) full.set(DEBT_ID, makeDebt(debtBase, debt));
-  refresh(false);
-  $('open-objects').disabled = $('open-add').disabled = false;
+  refresh();
 }
-const ready = main().catch(e => { console.error(e); $('cap-count').textContent = "The Moon couldn't load. Check your connection and refresh the page."; });
-playIntro({ ready, still: matchMedia('(prefers-reduced-motion: reduce)').matches }).then(go => {
-  if (go !== 'library' || $('open-objects').disabled) return;
-  openWindow('objects'); $('tab-full').scrollIntoView({ block: 'start' });
+const ready = main().catch(e => { console.error(e); $('cap-see').textContent = "The Moon couldn't load. Check your connection and refresh the page."; });
+let loaded = false;
+ready.then(() => { loaded = !!model; });
+playIntro({ ready, still: still() }).then(go => {
+  if (!loaded) return;
+  if (go === 'library') openWindow('objects'); else if (zoom.canZoom) forward(); else dock(true);
 });
