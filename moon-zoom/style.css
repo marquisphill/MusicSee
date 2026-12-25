@@ -200,7 +200,7 @@ b,h2,h3,h4{font-weight:700}
 .bar .pill{transition:scale .35s var(--spring),flex-grow .5s cubic-bezier(.3,1.35,.5,1),margin .5s var(--spring),opacity .12s}
 #shelf,.page{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px calc(16px + var(--right)) calc(96px + var(--low)) calc(16px + var(--left))}
 #shelf>*,.page>*{max-width:1000px;margin-inline:auto}
-input[type=search],.edit input,#scene-name,textarea{width:100%;min-height:50px;padding:10px 20px;font:inherit;font-size:16px;color:#fff;background:var(--card);border:0;border-radius:25px;-webkit-appearance:none;appearance:none}
+input[type=search],.edit input,#scene-name,#wish,textarea{width:100%;min-height:50px;padding:10px 20px;font:inherit;font-size:16px;color:#fff;background:var(--card);border:0;border-radius:25px;-webkit-appearance:none;appearance:none}
 #find{display:block}
 :is(input,textarea):focus-visible{outline:2px solid var(--yellow);outline-offset:0}
 ::placeholder{color:var(--soft);opacity:1}
@@ -304,6 +304,8 @@ summary{cursor:pointer;padding:12px 0;font-weight:700}
 .lead{margin:12px 0;font-size:24px;font-weight:700;line-height:1.25}
 .btns{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0 8px}
 textarea{padding:16px 20px;font-size:16px;resize:vertical}
+#wish-form label{display:block;margin-bottom:8px;font-weight:700}
+#wish-help{margin-top:10px;font-size:15px;color:var(--soft)}
 #prompt-text{font:13px/1.45 ui-monospace,Consolas,monospace}
 #drop.over{outline:2px dashed var(--yellow);outline-offset:6px;border-radius:25px}
 #result{outline:none}

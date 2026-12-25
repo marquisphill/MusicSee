@@ -13,8 +13,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9'/%3E%3Ccircle cx='16' cy='16' r='7.5' fill='none' stroke='%23ffd52e' stroke-width='5'/%3E%3C/svg%3E">
 <link rel="preload" href="assets/quicksand.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/moon.jpg" as="image">
-<link rel="stylesheet" href="style.css?v=282ac042">
-<script type="module" src="app.js?v=282ac042"></script>
+<link rel="stylesheet" href="style.css?v=bd0104b7">
+<script type="module" src="app.js?v=bd0104b7"></script>
 </head>
 <body>
 <h1 class="sr">Moon Zoom</h1>
@@ -101,8 +101,9 @@
   <div class="page">
     <div id="step-1">
       <p class="lead">Your own AI can build anything, from a coin to a star.</p>
-      <p>Copy the prompt, give it to your AI, and replace the <b>NEEDS INPUT</b> part with your object. It also writes the math.</p>
-      <div class="btns"><button class="pill big" id="copy-prompt"><span>Copy the prompt</span></button><button class="pill dark" id="have-file"><span>I have my object</span></button></div>
+      <form id="wish-form"><label for="wish">What do you want to see on the Moon?</label><input type="text" id="wish" maxlength="200" placeholder="A giant donut, or all my shoes" autocomplete="off" enterkeyhint="done" aria-describedby="wish-help">
+      <p id="wish-help">Type a thing or an idea. It goes into the prompt, so you only have to copy it and paste it to your AI.</p>
+      <div class="btns"><button type="submit" class="pill big" id="copy-prompt"><span>Copy the prompt</span></button><button type="button" class="pill dark" id="have-file"><span>I have my object</span></button></div></form>
       <details><summary>Read the prompt</summary><textarea id="prompt-text" readonly rows="10" aria-label="The prompt"></textarea></details>
     </div>
     <div id="step-2" hidden>
