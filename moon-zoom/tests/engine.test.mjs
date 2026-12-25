@@ -80,7 +80,7 @@ function checkZoom(list, label) {
   return { p, least };
 }
 test('the default scene fits, and every view has something big in it', () => {
-  const show = JSON.parse(read('../scene-default.json')).show.map(load), zoom = show.filter(o => o.zoomable), moon = show.filter(o => !o.zoomable);
+  const show = JSON.parse(read('example-scene.json')).show.map(load), zoom = show.filter(o => o.zoomable), moon = show.filter(o => !o.zoomable);
   assert.ok(zoom.length <= Z.MAX_ZOOM && moon.length <= Z.MAX_MOON);
   const { p, least } = checkZoom(zoom, 'default'); assert.ok(least >= .35, `least ${least}`);
   assert.deepEqual(Z.planMoon(moon, p.list[0], p.center).overflow, []);

@@ -49,4 +49,4 @@ Ids must be unique, and can't start with `my-`. That is kept for objects visitor
 
 ## What is saved in the browser
 
-`localStorage` key `moon-zoom`, `version` 3: the ids on the Moon (`picked`), the amount for Your Debt (`debt`), and the visitor's own objects in full (`objects`). Version 2, and the older key `moon-scale-2`, are still read: they had two scenes, and what the visitor chose in My scene is kept. Everything is checked when it is read back. Damaged entries are skipped.
+`localStorage` key `moon-zoom`, `version` 4: the saved scenes (`scenes`, each with a `name`, its `ids`, and the `debt` amount when Your Debt is in it), the amount for Your Debt (`debt`), and the visitor's own objects in full (`objects`). What is on the Moon is only kept when the visitor saves it as a scene. The amount and the objects are still read from versions 2 and 3, and from the older key `moon-scale-2`. Everything is checked when it is read back. Damaged entries are skipped.

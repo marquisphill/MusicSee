@@ -104,7 +104,7 @@ b,h2,h3,h4{font-weight:700}
 .bar .pill{transition:scale .35s var(--spring),flex-grow .5s cubic-bezier(.3,1.35,.5,1),margin .5s var(--spring),opacity .12s}
 #shelf,.page{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px calc(16px + var(--right)) calc(96px + var(--low)) calc(16px + var(--left))}
 #shelf>*,.page>*{max-width:1000px;margin-inline:auto}
-input[type=search],.edit input,textarea{width:100%;min-height:50px;padding:10px 20px;font:inherit;font-size:16px;color:#fff;background:var(--card);border:0;border-radius:25px;-webkit-appearance:none;appearance:none}
+input[type=search],.edit input,#scene-name,textarea{width:100%;min-height:50px;padding:10px 20px;font:inherit;font-size:16px;color:#fff;background:var(--card);border:0;border-radius:25px;-webkit-appearance:none;appearance:none}
 #find{display:block}
 :is(input,textarea):focus-visible{outline:2px solid var(--yellow);outline-offset:0}
 ::placeholder{color:var(--soft);opacity:1}
@@ -119,6 +119,8 @@ input[type=search],.edit input,textarea{width:100%;min-height:50px;padding:10px 
 .thumb{flex:none;width:40px;height:40px;border-radius:50%;background:#2e2e32}
 .cat .blurb{font-size:14px;line-height:1.35;color:var(--soft)}
 .cat .n{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700}
+.cat em{color:var(--yellow);font-style:normal}
+.cat .n{flex-wrap:wrap;column-gap:8px;row-gap:0}
 .cat i{width:10px;height:10px;border-radius:50%}
 .cat:disabled{opacity:.5;cursor:default}
 .hits{list-style:none;padding:0;margin-top:12px}
@@ -181,7 +183,20 @@ textarea{padding:16px 20px;font-size:16px;resize:vertical}
 #result h4{margin-top:12px;font-size:24px;line-height:1.2}
 .msg{margin-top:12px;font-size:15px;color:var(--yellow)}
 
+/* ---------- saved scenes ---------- */
+#save-form{display:grid;gap:12px;margin-bottom:28px}
+#save-form label{font-weight:700}
+#scene-list{list-style:none;padding:0;display:grid;gap:14px}
+#scene-list li{padding:18px;border-radius:28px;background:var(--card)}
+#scene-list b{display:block;font-size:20px;line-height:1.2;overflow-wrap:anywhere}
+#scene-list .pics{display:flex;align-items:center;gap:4px;margin-top:12px}
+#scene-list .n{margin-left:8px;font-size:14px;font-weight:700}
+#scene-list .btns{margin:16px 0 0}
+#scene-list .pill:first-child{flex:1}
+#scene-list .pill{padding:0 16px}
+
 .toast{position:fixed;z-index:40;left:50%;bottom:calc(108px + var(--low));translate:-50%;pointer-events:none;width:max-content;max-width:min(460px,calc(100% - 32px));padding:14px 22px;border-radius:28px;background:#fff;color:#000;font-weight:700;line-height:1.3;text-align:center;animation:rise .4s var(--spring)}
 .toast:empty{display:none}
 .window:not([hidden])~.toast{top:calc(80px + var(--high));bottom:auto} /* clear of the buttons on a card */
+#scenes:not([hidden])~.toast{top:auto;bottom:calc(88px + var(--low))}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01s!important;animation-delay:0s!important;animation-iteration-count:1!important;transition:none!important}}
