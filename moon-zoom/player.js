@@ -1,7 +1,7 @@
 // The zoom: starts on the whole Moon and glides through every view in one frame that never changes size.
-import { still } from './gloop.js?v=505bbd20';
-import { longest } from './engine/plan.mjs?v=505bbd20';
-import { buildModel, makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, el, DOCK, aim, inRow, width } from './render.js?v=505bbd20';
+import { still } from './gloop.js?v=f2958726';
+import { longest } from './engine/plan.mjs?v=f2958726';
+import { buildModel, makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, realGaps, el, DOCK, aim, inRow, width } from './render.js?v=f2958726';
 
 const $ = id => document.getElementById(id);
 let push = 0; // views a second from the zoom dot, minus for out
@@ -44,11 +44,20 @@ function draw() {
   const views = f.scenes.map(s => drawFrame(model, s, cam.W, cam.H, cam.top));
   quiet = f.photo ? 0 : Math.min(...views.map(v => v.quiet));
   shot.replaceChildren(...(f.space ? [drawBeside(model, f.space, cam.W, cam.H, cam.top)] : []), ...(f.photo ? [shapes, ...(f.names ? [label] : [])] : []), ...views);
+  showGaps(f.space && f.space.op > .5 ? realGaps(model, f.space, cam.W) : null);
   if (f.view !== shownView) {
     shownView = f.view;
     const c = caption(model, f.view, cam);
     for (const k of ['width', 'see']) { $('cap-' + k).textContent = c[k]; $('cap-' + k).hidden = !c[k]; }
   }
+}
+/** The note next to things bigger than the Moon: they stand close together here, and this is how far apart they really are. */
+function showGaps(gaps) {
+  const box = $('far'), key = JSON.stringify(gaps);
+  if (box.dataset.now === key) return;
+  box.dataset.now = key; box.hidden = !gaps;
+  const line = (tag, ...text) => { const e = document.createElement(tag); e.append(...text); return e; };
+  box.replaceChildren(...(gaps ? [line('p', gaps.length ? 'Distance not to scale. Really about:' : 'Distance not to scale'), ...gaps.map(([a, b, d]) => line('p', `${a} to ${b}: `, line('b', d)))] : []));
 }
 const ICONS = { out: 'M5 12h14', in: 'M12 5v14M5 12h14', pause: 'M9 6v12M15 6v12', again: 'M18.5 9A7 7 0 1 0 19 13M19 5v4.5h-4.5' };
 function buttons() {

@@ -2,6 +2,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync, readdirSync } from 'node:fs';
 import * as G from '../engine/geometry.mjs'; import * as O from '../engine/object-format.mjs'; import * as Z from '../engine/plan.mjs'; import * as D from '../engine/debt.mjs';
 import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, SMALLEST, LARGEST } from '../engine/score.mjs';
+import { apart, distanceText } from '../engine/distance.mjs';
 const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
 const DESCRIBE = { describe: true }, load = id => { const r = O.readObject(read(`../objects/${id}.json`), DESCRIBE); assert.deepEqual(r.errors, []); return r.object; };
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} got ${a}, want ${b}`);
@@ -182,4 +183,12 @@ test('the compare score: 10 points for every 10 times, 0 in the middle of everyt
   close(variety([thing(1), thing(1)]), one);
   assert.ok(variety([thing(1), thing(2)]) > one && variety([thing(1), thing(1000)]) > variety([thing(1), thing(2)]));
   assert.ok(variety(Array.from({ length: 200 }, (_, i) => thing(1e-3 * 10 ** (i / 12)))) <= 1);
+});
+test('real distances: averages both ways round, and none for made-up things', () => {
+  assert.equal(distanceText(apart('moon', 'earth')), '384,400 km');
+  assert.equal(distanceText(apart('earth', 'sun')), '150 million km');
+  assert.equal(distanceText(apart('moon', 'betelgeuse')), '550 light-years');
+  for (const [a, b] of [['earth', 'jupiter'], ['jupiter', 'saturn'], ['sun', 'saturn'], ['sun', 'betelgeuse']]) assert.ok(apart(a, b) > 0 && Math.abs(apart(a, b) / apart(b, a) - 1) < 1e-9);
+  assert.ok(apart('earth', 'jupiter') > 588e6 && apart('earth', 'jupiter') < 968e6); // between NASA's nearest and furthest
+  for (const id of ['lifetime-steps', 'world-serpent', 'my-planet']) { assert.equal(apart('moon', id), null); assert.equal(apart(id, 'betelgeuse'), null); }
 });

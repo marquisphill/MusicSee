@@ -61,6 +61,14 @@ b,h2,h3,h4{font-weight:700}
 @media (max-height:460px){#start,#zoomer,#zoom-go{bottom:calc(10px + var(--low))}#start .choices{flex-direction:row}#caption{top:8px}#cap-width{font-size:20px}}
 @media (max-width:319px){#lever{width:140px}}
 
+/* How far apart the things beside the Moon really are. */
+#far{position:absolute;left:calc(16px + var(--left));bottom:calc(148px + var(--low));max-width:calc(100% - 32px);font-size:13px;line-height:1.4;color:#d6d6da;pointer-events:none;text-shadow:0 0 6px #000,0 0 2px #000}
+#far p:first-child{color:var(--soft)}
+#far b{color:#fff;white-space:nowrap}
+@media (min-width:640px),(max-height:460px){#far{bottom:auto;top:calc(48px + var(--high));max-width:30vw}}
+@media (max-height:460px){#far{top:42px;max-width:164px;font-size:12px}}
+@media (max-width:639px){.reeling #far{display:none}}
+
 /* The way back to Compare: small, grey and always in the same corner. It says its name when nothing has been touched for a while. */
 .to-compare{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:44px;height:44px;color:#c4c4ca;transition:scale .35s var(--spring)}
 .to-compare .small{fill:currentColor;stroke:none}

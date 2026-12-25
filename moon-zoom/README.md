@@ -13,6 +13,7 @@ See how big real things are next to the Moon, all at one true scale, from giant 
 | `quick.js` | Quick add: the small reels of objects and categories over the zoom. A flick of the zoom dot opens it. |
 | `game.js` | The trash game: throwing floating things into a bag on the Moon |
 | `engine/score.mjs` | The compare score, and how varied the sizes on the Moon are |
+| `engine/distance.mjs` | How far apart the Moon, planets and stars really are. A new one in the Library needs a line here. |
 | `idle.js` | Shows the name of the Compare button when nothing has been touched for a while |
 | `gloop.js` | The gloopy button motion |
 | `intro.js` | The opening: photo, dot, the word MoonZoom and the two buttons. `T` holds the timing. |
