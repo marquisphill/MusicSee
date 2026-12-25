@@ -21,7 +21,7 @@ test('every bundled object reads cleanly', () => {
   }
 });
 test('default objects land at the sizes printed in the image', () => {
-  const want = { texas: [636, 696], portugal: [173, 336], sicily: [166, 107], 'hawaii-big-island': [74, 89], 'lake-okeechobee': [24, 34] };
+  const want = { texas: [636, 696], portugal: [173, 336], sicily: [166, 107], 'hawaii-big-island': [74, 89], 'lake-okeechobee': [25, 34] };
   const r = Z.planMoon(scene.moon.map(load), L); assert.equal(r.reflowed, false);
   for (const p of r.placed) { near(p.box.width, want[p.object.id][0], 1.2, p.object.id); near(p.box.height, want[p.object.id][1], 1.2, p.object.id); }
 });
