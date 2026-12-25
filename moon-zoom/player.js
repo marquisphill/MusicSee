@@ -1,9 +1,9 @@
 // The zoom: starts on the whole Moon and glides through every view in one frame that never changes size.
-import { still } from './gloop.js?v=e13e292b';
-import { longest } from './engine/plan.mjs?v=e13e292b';
-import { buildModel, makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, realGaps, el, DOCK, aim, inRow, width, globeShapes, globeNames } from './render.js?v=e13e292b';
-import { DISC } from './engine/geometry.mjs?v=e13e292b';
-import { makeBall, NO_TURN, after, follow, angle, part, matrix } from './spin.js?v=e13e292b';
+import { still } from './gloop.js?v=282ac042';
+import { longest } from './engine/plan.mjs?v=282ac042';
+import { buildModel, makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, realGaps, el, DOCK, aim, inRow, width, globeShapes, globeNames } from './render.js?v=282ac042';
+import { DISC } from './engine/geometry.mjs?v=282ac042';
+import { makeBall, NO_TURN, after, follow, angle, part, matrix } from './spin.js?v=282ac042';
 
 const $ = id => document.getElementById(id);
 let push = 0; // views a second from the zoom dot, minus for out
@@ -19,14 +19,13 @@ function measure(force) {
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   names = moonLabels(model, cam, [{ x0: W / 2 - 160, x1: W / 2 + 160, y0: H - DOCK + 20, y1: H }, { x0: W - 74, x1: W, y0: 0, y1: 74 }, { x0: 0, x1: W < 640 ? W : 270, y0: 0, y1: 50 }, W < 640 ? { x0: W - 56, x1: W, y0: H - 142, y1: H - 84 } : { x0: W - 56, x1: W, y0: H - 56, y1: H }]); // names stay clear of the buttons
   box?.remove(); box = null;
-  if (model.plan) shapes.append(box = frameOnMoon(model, W, H));
+  shapes.append(box = frameOnMoon(model, W, H));
   shownView = null; draw();
 }
 /** Where a position on one camera lands on another: beside the Moon, on the photo, or in the views. */
 function samePlace(a, b, p) {
   if (p <= 0) return 0;
   if (p < a.pre) return p / a.pre * b.pre;
-  if (!a.deep || !b.deep) return b.pre;
   return p >= a.start ? p - a.start + b.start : b.pre + (p - a.pre) / (a.start - a.pre) * (b.start - b.pre);
 }
 function draw() {
@@ -153,13 +152,13 @@ function showGaps(gaps) {
 }
 const ICONS = { out: 'M5 12h14', in: 'M12 5v14M5 12h14', pause: 'M9 6v12M15 6v12', again: 'M18.5 9A7 7 0 1 0 19 13M19 5v4.5h-4.5' };
 function buttons() {
-  const end = cam.end && pos >= cam.end, face = (id, icon, label) => { $(id).querySelector('path').setAttribute('d', ICONS[icon]); $(id).setAttribute('aria-label', label); };
+  const end = pos >= cam.end, face = (id, icon, label) => { $(id).querySelector('path').setAttribute('d', ICONS[icon]); $(id).setAttribute('aria-label', label); };
   face('p-down', dir > 0 ? 'pause' : end ? 'again' : 'in', dir > 0 ? 'Pause' : end ? 'Start over' : 'Zoom in');
   face('p-up', dir < 0 ? 'pause' : 'out', dir < 0 ? 'Pause' : 'Zoom out');
   $('p-up').setAttribute('aria-disabled', !dir && pos <= 0);
   $('caption').setAttribute('aria-live', dir || push ? 'off' : 'polite');
-  if (!dir && !push && cam.deep && pos >= cam.start) $('cap-width').textContent = `${width(cam.W / aim(model, cam, pos).k)} wide`; // on the way it says the nearest step
-  changed({ canZoom: cam.end > 0, away: pos > 0 || !!dir || held, moving: !!dir || held });
+  if (!dir && !push && pos >= cam.start) $('cap-width').textContent = `${width(cam.W / aim(model, cam, pos).k)} wide`; // on the way it says the nearest step
+  changed({ away: pos > 0 || !!dir || held, moving: !!dir || held, end });
 }
 /** d: 1 zooms in, -1 zooms out, 0 stops. */
 function run(d) {
@@ -174,7 +173,7 @@ function settle() {
   offTheTurn();
 }
 function offTheTurn() {
-  const turn = model.plan?.mode === 'turn' ? pos - cam.start - (model.plan.tops - 1) : 0;
+  const turn = model.plan.mode === 'turn' ? pos - cam.start - (model.plan.tops - 1) : 0;
   if (turn > 0 && turn < 1) { pos = cam.start + model.plan.tops - 1 + Math.round(turn); draw(); }
 }
 function tick(now) {
@@ -192,7 +191,14 @@ function tick(now) {
   if (push && (before <= 0) !== (pos <= 0)) buttons();
   if (dir || push) raf = requestAnimationFrame(tick);
 }
-export function forward() { if (!cam?.end) return; if (pos >= cam.end) { pos = 0; draw(); } run(1); }
+const FIRST_STOP = 1000; // metres: how wide the view is where the first trip to an empty Moon ends. Landmarks and monsters fit there.
+export function forward() {
+  if (!cam) return;
+  const stop = model.all.length ? 0 : whereWide(cam.W / FIRST_STOP);
+  if (pos < stop - .5) return fly(stop, 3.6);
+  if (pos >= cam.end) { pos = 0; draw(); }
+  run(1);
+}
 /** Stop on the next whole view in that direction. */
 function step(d) { run(0); recenter(); pos = Math.min(cam.end, Math.max(0, d > 0 ? Math.floor(pos + 1.001) : Math.ceil(pos - 1.001))); draw(); buttons(); }
 export const pause = () => { letGo(); if (dir) run(0); };
@@ -200,17 +206,19 @@ export const pause = () => { letGo(); if (dir) run(0); };
 /** Show a picture, from the whole Moon. With `stay`, the view keeps the width it had. */
 export function show(m, stay) {
   if (cam) { letGo(); if (dir || push || !stay) run(0); }
-  const k = stay && cam?.deep && pos > 0 ? aim(model, cam, pos).k : 0;
+  const k = stay && cam && pos > 0 ? aim(model, cam, pos).k : 0;
   pos = 0; if (k) cam = null;
   stopSpin(); globe = null;
   model = m; shapes = moonShapes(m); box = null; readyBall();
   measure(true);
-  if (k && cam?.deep) { // the same width is at another position now
-    let a = 0, b = cam.end;
-    for (let i = 0; i < 40; i++) { const c = (a + b) / 2; if (aim(m, cam, c).k < k) a = c; else b = c; }
-    pos = b; draw(); offTheTurn();
-  }
+  if (k && cam) { pos = whereWide(k); draw(); offTheTurn(); } // the same width is at another position now
   if (cam) buttons();
+}
+/** The position where a metre is k pixels. */
+function whereWide(k) {
+  let a = 0, b = cam.end;
+  for (let i = 0; i < 40; i++) { const c = (a + b) / 2; if (aim(model, cam, c).k < k) a = c; else b = c; }
+  return b;
 }
 
 /** The object at a point on the screen, or null. A finger is big, so near is good enough, and a tap on a name counts too. When objects overlap, the smallest one wins. */
@@ -228,8 +236,8 @@ function objectAt(px, py) {
 }
 /** The best place to look at these objects: one fills about half the view, and for several it is where the most of them can be seen well. */
 function bestFor(ids) {
-  const mine = o => ids.includes(o.id), win = [0, 0, cam.W, cam.H], turn = model.plan?.mode === 'turn' ? cam.start + model.plan.tops - 1 : NaN;
-  if (!cam.deep || !model.all.some(mine)) return 0; // the big ones are seen from all the way out
+  const mine = o => ids.includes(o.id), win = [0, 0, cam.W, cam.H], turn = model.plan.mode === 'turn' ? cam.start + model.plan.tops - 1 : NaN;
+  if (!model.all.some(mine)) return 0; // the big ones are seen from all the way out
   const alone = model.all.filter(mine).length === 1;
   let best = cam.end, top = -Infinity;
   for (let p = cam.start; p <= cam.end + 1e-6; p += .1) {
@@ -242,12 +250,13 @@ function bestFor(ids) {
 }
 /** Fly straight to the best view of these objects. */
 export function flyTo(ids) {
-  if (!cam) return;
+  if (cam) fly(bestFor(ids));
+}
+function fly(to, seconds = Math.min(3.6, 1.4 + Math.abs(to - pos) * .05)) {
   letGo(); run(0); recenter();
-  const to = bestFor(ids);
-  if (still()) { pos = to; draw(); return buttons(); }
+  if (still()) { pos = to; draw(); offTheTurn(); return buttons(); }
   if (Math.abs(to - pos) < .05) return;
-  flight = { from: pos, to, at: 0, length: Math.min(3.6, 1.4 + Math.abs(to - pos) * .05) }; dir = Math.sign(to - pos);
+  flight = { from: pos, to, at: 0, length: seconds }; dir = Math.sign(to - pos);
   swing(); go(); buttons();
 }
 /** How wide the view is right now, in metres, and whether it looks from the ground. */

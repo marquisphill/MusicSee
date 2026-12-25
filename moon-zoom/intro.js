@@ -1,5 +1,5 @@
 // The opening: the photo fades in, the camera drifts into the dark side, a yellow dot becomes the word MoonZoom,
-// the camera flies through one of its o's, and a second dot opens into the two buttons.
+// the camera flies through one of its o's, and a second dot opens into the two buttons, under what the app is about.
 const YELLOW = '#ffd52e', LINE = .46; // LINE: how thick the letters are, when an o has a radius of 1
 // When each part starts and ends, in seconds.
 const T = { fade: [0, 1.8], drift: [1, 6.6], dot: [4, 4.7], ring: [4.7, 6], letters: [5, 6.2], grow: [6.7, 10.4], os: [6.7, 9.9], aim: [7.9, 9.8], buttons: 10.5 };
@@ -62,10 +62,10 @@ function moveMoon(img, W, H, t) {
 
 /**
  * Play the opening over the page. `ready` settles when the app has loaded. `still` skips straight to the buttons, for people who ask for less motion.
- * Resolves to 'zoom' or 'library' once the opening is out of the way.
+ * Resolves to 'zoom' or 'scenes' once the opening is out of the way.
  */
 export function playIntro({ ready, still }) {
-  const box = document.getElementById('intro'), $ = s => box.querySelector(s), canvas = $('canvas'), g = canvas.getContext('2d'), skip = $('.skip'), buttons = [...box.querySelectorAll('.choose button')];
+  const box = document.getElementById('intro'), $ = s => box.querySelector(s), pitch = box.querySelector('.pitch'), canvas = $('canvas'), g = canvas.getContext('2d'), skip = $('.skip'), buttons = [...box.querySelectorAll('.choose button')];
   const player = document.getElementById('player');
   let t = still ? T.buttons : 0, last = 0, chosen = false;
   player.inert = true;
@@ -73,10 +73,10 @@ export function playIntro({ ready, still }) {
     if (chosen) return;
     chosen = true;
     const typed = document.activeElement === skip, choices = $('.choose');
-    choices.hidden = false; skip.hidden = true;
+    choices.hidden = pitch.hidden = false; skip.hidden = true;
     const c = choices.getBoundingClientRect();
     for (const b of buttons) { const r = b.getBoundingClientRect(); b.style.setProperty('--away', `${c.left + c.width / 2 - r.left - r.width / 2}px`); b.style.setProperty('--cut', `${(r.width - r.height) / 2}px`); }
-    choices.classList.add(quick ? 'quick' : 'open');
+    for (const e of [choices, pitch]) e.classList.add(quick ? 'quick' : 'open');
     if (typed) buttons[0].focus();
   }
   function frame(now) {

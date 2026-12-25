@@ -17,7 +17,7 @@ for (const f of readdirSync('objects').filter(f => f.endsWith('.json')).sort()) 
   if (object.id.startsWith('my-')) problems.push(`${f}: ids that start with "my-" are kept for visitors' own objects.`);
   seen.set(object.id, f); list.push([object, JSON.parse(read(`objects/${f}`))]);
 }
-// The ready-made scenes on the Compare page.
+// The ready-made scenes under Scenes.
 const SCENE_KINDS = ['human', 'natural'], scenes = JSON.parse(read('scenes.json')), objects = new Map(list.map(([o]) => [o.id, o]));
 if (new Set(scenes.map(s => s.id)).size < scenes.length) problems.push('scenes.json: two scenes have the same id.');
 for (const s of scenes) {

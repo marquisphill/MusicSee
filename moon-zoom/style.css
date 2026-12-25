@@ -38,7 +38,7 @@ b,h2,h3,h4{font-weight:700}
 #frame.spinning{cursor:grabbing}
 #recenter{position:absolute;z-index:1;left:50%;translate:-50%;bottom:calc(98px + var(--low));min-height:44px;animation:rise .4s var(--spring)}
 .reeling #recenter{display:none}
-#recenter:not([hidden])~#compare span{display:none}
+#recenter:not([hidden])~#compare span,#tip:not([hidden])~#compare span,#ending:not([hidden])~#compare span{display:none} /* one hint at a time */
 @media (min-width:640px){#recenter{left:calc(50% + 150px);translate:none;bottom:calc(36px + var(--low))}}
 @media (max-height:460px){#recenter{bottom:calc(17px + var(--low))}}
 #frame-svg,#frame-svg svg{position:absolute;inset:0;width:100%;height:100%}
@@ -53,9 +53,8 @@ b,h2,h3,h4{font-weight:700}
 #more .choices{right:8px;top:72px;flex-direction:column;align-items:flex-end}
 #more svg{transition:rotate .4s var(--spring)}
 #more.open svg{rotate:45deg}
-#start,#zoomer,#zoom-go{left:50%;translate:-50%;bottom:calc(28px + var(--low))}
+#zoomer,#zoom-go{left:50%;translate:-50%;bottom:calc(28px + var(--low))}
 #zoom-go{position:absolute}
-#start .choices{left:50%;translate:-50%;bottom:76px;flex-direction:column;align-items:center}
 #zoomer{display:flex;align-items:center;gap:6px}
 #speeds{left:50%;translate:-50%;bottom:66px;padding:14px}
 #lever{width:180px;height:64px;overflow:visible;outline:none;touch-action:none}
@@ -66,7 +65,7 @@ b,h2,h3,h4{font-weight:700}
 #lever .hit{fill:transparent;cursor:grab}
 #lever.held .hit{cursor:grabbing}
 #lever:focus-visible #knob{stroke:#fff;stroke-width:3}
-@media (max-height:460px){#start,#zoomer,#zoom-go{bottom:calc(10px + var(--low))}#start .choices{flex-direction:row}#caption{top:8px}#cap-width{font-size:20px}}
+@media (max-height:460px){#zoomer,#zoom-go{bottom:calc(10px + var(--low))}#caption{top:8px}#cap-width{font-size:20px}}
 @media (max-width:319px){#lever{width:140px}}
 
 /* How far apart the things beside the Moon really are. */
@@ -87,7 +86,12 @@ b,h2,h3,h4{font-weight:700}
 @media (min-width:640px){#tip{--tail:22px}}
 @media (max-height:460px){#tip{--tail:14px;bottom:calc(72px + var(--tail))}}
 
-/* The way back to Compare: small, grey and always in the same corner. It says its name when nothing has been touched for a while. */
+/* At the smallest object of a scene: where to go next. */
+#ending{z-index:1;left:50%;translate:-50%;bottom:calc(148px + var(--low));display:flex;gap:8px;animation:rise .45s var(--spring)}
+@media (min-width:640px){#ending{bottom:calc(100px + var(--low))}}
+@media (max-height:460px){#ending{bottom:calc(76px + var(--low))}#ending .pill{min-height:44px}}
+
+/* The way to the scenes: small, grey and always in the same corner. It says its name until a scene has been opened, and after that when nothing has been touched for a while. */
 .to-compare{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:44px;height:44px;color:#c4c4ca;transition:scale .35s var(--spring)}
 .to-compare .small{fill:currentColor;stroke:none}
 .to-compare:active{scale:1.08 .88}
@@ -121,13 +125,14 @@ b,h2,h3,h4{font-weight:700}
 .front .item i,.on .item i{opacity:1}
 .on .item i{background:#fff;color:#000;font-size:14px}
 .group{width:100%;min-height:40px;padding:0 8px;border-radius:20px;background:var(--grey);font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.all span{display:grid;place-items:center;flex:none;width:46px;height:46px;border-radius:50%;background:#fff;color:#000;font-size:22px;font-weight:700}
 .front .group{background:var(--yellow);color:var(--on-yellow)}
 @media (max-height:640px),(min-width:640px){#quick{bottom:0;padding-bottom:calc(6px + var(--low));background:linear-gradient(#0000,#000 24px)}.reeling #zoomer,.reeling #zoom-go,.reeling #compare{display:none!important}}
 
 @media (max-height:460px){#quick .objects{height:80px}.item{height:72px;padding-top:7px;gap:2px}.item .thumb{width:36px;height:36px}.item b{-webkit-line-clamp:1}#quick{padding-top:0}}
 
 /* ---------- about one object, over the zoom ---------- */
-#info{position:absolute;z-index:2;left:50%;translate:-50%;bottom:calc(12px + var(--low));width:min(100% - 24px,400px);max-height:min(270px,max(40vh,200px));display:grid;grid-template:auto 1fr/1fr 44px;border-radius:28px;background:var(--card);box-shadow:0 0 0 1.5px #3a3a40,0 0 50px #000;overflow:hidden}
+#info{position:absolute;z-index:2;left:50%;translate:-50%;bottom:calc(12px + var(--low));width:min(100% - 24px,400px);max-height:min(350px,max(50vh,200px));display:grid;grid-template:auto 1fr/1fr 44px;border-radius:28px;background:var(--card);box-shadow:0 0 0 1.5px #3a3a40,0 0 50px #000;overflow:hidden}
 #info .what{display:flex;align-items:center;gap:12px;min-width:0;padding:12px 0 8px 14px}
 #info h3{font-size:19px;line-height:1.15}
 #info small{display:block;margin-top:2px;font-size:13px;line-height:1.3;color:var(--soft)}
@@ -135,6 +140,12 @@ b,h2,h3,h4{font-weight:700}
 #info .math{grid-column:1/-1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 18px 18px;font-size:14.5px;outline-offset:-3px}
 #info .math:focus{outline:none}
 #info .math>p:first-child{font-size:16px;line-height:1.4}
+.partner{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;margin-top:8px;padding:6px 14px 6px 6px;border-radius:26px;background:var(--grey);text-align:left;font-size:14.5px;line-height:1.2;transition:scale .35s var(--spring)}
+.partner:active{scale:1.03 .94}
+.partner>span{flex:1;min-width:0}
+.partner small{margin:0!important}
+.partner i{flex:none;width:28px;height:28px;border-radius:50%;background:var(--yellow);color:var(--on-yellow);font:700 19px/28px Quicksand,sans-serif;text-align:center}
+.partner:disabled{cursor:default}.partner:disabled i{background:#fff;color:#000;font-size:15px}
 #info-more{margin-top:12px;min-height:44px}
 .math .size:first-child{margin-top:8px}
 @media (min-width:640px){#info{left:auto;right:calc(8px + var(--right));translate:none;bottom:calc(8px + var(--low));width:min(44%,380px);height:min(440px,100% - 16px)}#info.left{right:auto;left:calc(8px + var(--left))}} /* on the side away from the object */
@@ -146,6 +157,11 @@ b,h2,h3,h4{font-weight:700}
 #intro canvas{position:absolute;inset:0;width:100%;height:100%}
 #intro .skip{position:absolute;right:calc(12px + env(safe-area-inset-right));top:calc(12px + env(safe-area-inset-top));min-width:64px;min-height:44px;border-radius:22px;color:rgba(255,255,255,.75);font-size:15px}
 .choose{position:absolute;inset:0;margin:auto;width:max-content;max-width:calc(100% - 24px);height:max-content;display:flex;justify-content:center;gap:12px}
+.pitch{position:absolute;left:50%;translate:-50%;bottom:calc(50% + 56px);width:min(100% - 48px,440px);margin:0;text-align:center;text-wrap:balance;font-size:17px;line-height:1.4;color:#e4e4e8;text-shadow:0 0 14px #000}
+.pitch b{display:block;margin-bottom:8px;font-size:clamp(26px,7.6vw,36px);line-height:1.15;color:#fff}
+.pitch.open{animation:appear .6s 1.3s both}
+.pitch.quick{animation:appear .3s}
+@media (max-height:460px){.pitch{bottom:calc(50% + 40px);width:min(100% - 48px,560px);font-size:15px}.pitch b{font-size:24px;margin-bottom:4px}}
 .choose button{min-height:56px;padding:0 20px;border-radius:28px;background:#ffd52e;color:#191300;font-size:16px;font-weight:700;white-space:nowrap}
 .choose button:first-child{background:#fff}
 .choose button:focus-visible{outline:3px solid #fff;outline-offset:4px}
@@ -247,17 +263,22 @@ summary{cursor:pointer;padding:12px 0;font-weight:700}
 .hint{margin-top:8px;font-size:14px;color:var(--soft)}
 @media (max-height:460px){.card{flex-direction:row}.acts{flex-direction:column;flex-wrap:nowrap;justify-content:center}.acts .pill{flex:none;min-height:40px}.acts{overflow-y:auto;gap:6px;padding:8px 14px}.acts .pill:first-child{margin-top:auto}.acts .pill:last-child{margin-bottom:auto}.deck{--w:min(76vw,520px)}.deck{padding-bottom:calc(64px + var(--low))}.photo{max-height:30vh}.bar .pill{min-height:44px}.bar{bottom:calc(8px + var(--low))}.window header{min-height:52px}}
 
-/* ---------- comparing sizes ---------- */
-.comparing .deck{--w:min(80vw,400px)}
-.comparing .card{height:calc(100% - 28px)}
-.comparing .acts .pill{padding:0 10px;font-size:15px}
+/* ---------- scenes ---------- */
+#tabs{flex:none;display:flex;gap:6px;width:min(100% - 32px,440px);margin:0 auto 4px;padding:4px;border-radius:26px;background:var(--card)}
+#tabs button{flex:1 1 auto;min-height:44px;padding:0 8px;border-radius:22px;font-size:15px;font-weight:700;color:var(--soft);white-space:nowrap;transition:scale .35s var(--spring)}
+#tabs button:active{scale:1.05 .9}
+#tabs [aria-selected=true]{background:#fff;color:#000}
+@media (max-height:460px){#tabs{position:absolute;right:16px;top:6px;width:330px;margin:0}#tabs button{min-height:40px}}
+.scenic .deck{--w:min(80vw,400px)}
+.scenic .card{height:calc(100% - 28px)}
+.scenic .acts .pill{padding:0 10px;font-size:15px}
 .strip h3{margin-top:6px}
 .strip>svg{display:block;width:100%;height:auto;margin:14px 0 18px}
 .strip .wait{padding:120px 0;color:var(--soft)}
 .names{list-style:none;padding:0;margin:0;text-align:left}
 .names li{display:flex;align-items:center;gap:12px;padding:5px 0;font-size:14px;color:var(--soft)}
 .names b{display:block;color:#fff;font-size:15px;line-height:1.25}
-@media (max-height:460px){.comparing .deck{--w:min(84vw,600px)}}
+@media (max-height:460px){.scenic .deck{--w:min(84vw,600px)}}
 
 /* ---------- more kinds of objects ---------- */
 .asks h2{text-align:center;font-size:min(26px,6.4vw);text-wrap:balance}
@@ -364,5 +385,7 @@ textarea{padding:16px 20px;font-size:16px;resize:vertical}
 @media (max-width:639px){.toast{bottom:calc(146px + var(--low))}} /* clear of the Compare button */
 #player.reeling~.toast{top:calc(84px + var(--high));bottom:auto}
 .window:not([hidden])~.toast{top:calc(80px + var(--high));bottom:auto} /* clear of the buttons on a card */
-#scenes:not([hidden])~.toast{top:auto;bottom:calc(88px + var(--low))}
+#objects.scenic:not([hidden])~.toast{top:auto;bottom:calc(88px + var(--low))}
+@media (max-width:639px) and (min-height:461px){#player:is(.reeling,:has(#info:not([hidden])))~.toast{top:calc(106px + var(--high))!important}} /* under the caption */
+#player:has(#info:not([hidden]))~.toast{top:calc(84px + var(--high));bottom:auto}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01s!important;animation-delay:0s!important;animation-iteration-count:1!important;transition:none!important}}
