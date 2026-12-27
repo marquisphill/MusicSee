@@ -1,6 +1,6 @@
 // A wheel of names standing on its edge: the chosen one is in front at the bottom, and the rest roll up and away over the top.
-import { still } from './gloop.js?v=e94ba9cb';
-import { click } from './haptics.js?v=e94ba9cb';
+import { still } from './gloop.js?v=d05a275a';
+import { click } from './haptics.js?v=d05a275a';
 
 const ROW = 46, TURN = .3, R = ROW / TURN, ROUNDS = 5; // ROUNDS: how many times the names go around, so the wheel seems to have no end. ROW: how far to scroll for one name. TURN: how far the wheel turns for it.
 /**

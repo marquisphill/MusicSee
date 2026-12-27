@@ -1,18 +1,18 @@
 // The page: what is on the Moon, the Library, adding your own objects, and which buttons show when.
-import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=e94ba9cb';
-import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=e94ba9cb';
-import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE, NEAR } from './engine/score.mjs?v=e94ba9cb';
-import { bbox } from './engine/geometry.mjs?v=e94ba9cb';
-import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=e94ba9cb';
-import { buildModel, drawShapes, zoomStrip, dim, inWords, capital, el as svgEl } from './render.js?v=e94ba9cb';
-import { playIntro } from './intro.js?v=e94ba9cb';
-import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=e94ba9cb';
-import { click, setUpHaptics } from './haptics.js?v=e94ba9cb';
-import { makeDeck } from './deck.js?v=e94ba9cb';
-import { makeQuick } from './quick.js?v=e94ba9cb';
-import { makeNudge } from './idle.js?v=e94ba9cb';
-import { makeGame } from './game.js?v=e94ba9cb';
-import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot, showFlick, heading, resume } from './player.js?v=e94ba9cb';
+import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=d05a275a';
+import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=d05a275a';
+import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE, NEAR } from './engine/score.mjs?v=d05a275a';
+import { bbox } from './engine/geometry.mjs?v=d05a275a';
+import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=d05a275a';
+import { buildModel, drawShapes, zoomStrip, dim, inWords, capital, el as svgEl } from './render.js?v=d05a275a';
+import { playIntro } from './intro.js?v=d05a275a';
+import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=d05a275a';
+import { click, setUpHaptics } from './haptics.js?v=d05a275a';
+import { makeDeck } from './deck.js?v=d05a275a';
+import { makeQuick } from './quick.js?v=d05a275a';
+import { makeNudge } from './idle.js?v=d05a275a';
+import { makeGame } from './game.js?v=d05a275a';
+import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot, showFlick, heading, resume } from './player.js?v=d05a275a';
 
 const KEY = 'moon-zoom', OLD_KEY = 'moon-scale-2', V = new URL(import.meta.url).search; // V: this build's version, so data files are never out of date. OLD_KEY: where scenes were saved before the app was called Moon Zoom
 const $ = id => document.getElementById(id);
@@ -534,7 +534,7 @@ function partnerButton(p, how, o) {
 const whereTo = (o, wide) => sees(o) ? '' : ` Zoom ${longest(o) > .3 * wide ? 'out' : 'in'} to see it.`;
 
 /* ---------- quick add ---------- */
-const FITS = { id: 'fits', name: 'Fits this view' }, MISSING = { id: 'missing', name: 'What\u2019s missing?', start: list => closest(scoreAt(.3 * viewNow().width))(list) };
+const FITS = { id: 'fits', name: 'Fits this view' }, MISSING = { id: 'missing', name: 'Sizes you don\u2019t have yet', start: list => closest(scoreAt(.3 * viewNow().width))(list) };
 let groupsShown = false; // the categories slide out by themselves once a visit, after the first object
 /** The objects closest in size to the view, so whatever is added can be seen right away. */
 function fitting(n = 14) {
