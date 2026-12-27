@@ -1,7 +1,7 @@
 // Quick add: a small reel of objects over the zoom, and a wheel of categories that rolls up out of it.
-import { makeDeck } from './deck.js?v=d05a275a';
-import { makeWheel } from './wheel.js?v=d05a275a';
-import { still, wobble, centre } from './gloop.js?v=d05a275a';
+import { makeDeck } from './deck.js?v=ea758137';
+import { makeWheel } from './wheel.js?v=ea758137';
+import { still, wobble, centre } from './gloop.js?v=ea758137';
 
 const make = (tag, className, ...kids) => { const e = document.createElement(tag); e.className = className; e.append(...kids); return e; };
 /**

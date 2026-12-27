@@ -378,19 +378,24 @@ textarea{padding:16px 20px;font-size:16px;resize:vertical}
 #scene-list .pill{padding:0 16px}
 
 /* ---------- the compare score ---------- */
-.variety{position:relative;display:flex;align-items:center;gap:10px;min-height:44px;font-size:13px;font-weight:700;color:var(--soft)}
+.variety{position:relative;display:flex;flex-direction:column;justify-content:center;gap:5px;min-height:44px;font-size:13px;line-height:16px;font-weight:700;color:var(--soft);text-align:left}
 #variety{position:absolute;left:calc(16px + var(--left));right:calc(74px + var(--right));top:calc(2px + var(--high));text-shadow:0 0 6px #000}
-.variety .line{position:relative;flex:1;height:10px;border-radius:5px;background:#ffffff2e}
-.variety .line i{position:absolute;top:0;height:100%;width:6.667%;translate:-50%;border-radius:5px;background:var(--yellow);animation:swell .55s var(--spring)}
-.variety .line .moon{width:14px;height:14px;top:-2px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px #000;animation:none}
-.variety .line .next{background:none;box-shadow:inset 0 0 0 2px #fff;height:18px;top:-4px;border-radius:9px;animation:none;transition:left .35s var(--spring)}
-.variety b{color:#fff;font-size:14px;min-width:34px;text-align:right}
+.variety .says{white-space:nowrap}
+.variety b{display:inline-block;color:#fff}
+.variety .line{display:flex;align-items:center;gap:3px;height:16px;background:none;box-shadow:none}
+.variety .line i{flex:1;min-width:0;height:10px;border-radius:5px;background:#0006;box-shadow:inset 0 0 0 1.5px #8c8c94}
+.variety .line .on{background:var(--yellow);box-shadow:none;animation:swell .55s var(--spring)}
+.variety .line .moon{background:#fff;box-shadow:none}
+.variety .line .next{flex:none;width:18px;height:18px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--yellow);background:linear-gradient(var(--yellow) 0 0) 50%/8px 2px no-repeat,linear-gradient(var(--yellow) 0 0) 50%/2px 8px no-repeat,#000;animation:beckon 1s .6s ease-in-out 2}
 #variety-cards{flex:none;margin:-6px calc(20px + var(--right)) 0 calc(20px + var(--left));max-width:480px}
 @media (min-width:560px){#variety-cards{width:480px;margin-inline:auto}}
 @keyframes swell{from{scale:0 .4}}
-@media (max-width:639px) and (min-height:461px){.varied #caption{top:calc(40px + var(--high))}}
+@keyframes beckon{50%{scale:1.35}}
+.burst{position:fixed;z-index:50;inset:0;pointer-events:none;overflow:hidden}
+.burst i{position:absolute;border-radius:50%}
+@media (max-width:639px) and (min-height:461px){.varied #caption{top:calc(48px + var(--high))}}
 @media (min-width:640px),(max-height:460px){#variety{right:auto;width:min(230px,28vw)}}
-@media (max-height:460px){#variety-cards{position:absolute;right:80px;top:4px;width:200px;margin:0}}
+@media (max-height:460px){#variety-cards{display:none}} /* no room beside the search */
 .chip{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin:2px 0 -6px;font-size:14px;font-weight:700}
 .chip b{min-width:38px;padding:3px 9px;border-radius:14px;background:#fff;color:#000;font-size:15px;line-height:1.35}
 @media (min-height:461px){.card:has(.acts .pill:nth-child(4)) .photo{max-height:15vh}} /* room for more buttons */
@@ -414,6 +419,14 @@ textarea{padding:16px 20px;font-size:16px;resize:vertical}
 .ladder .you>i{background:var(--yellow)}.ladder .you>b{color:var(--yellow)}
 .ladder .moon>i{background:#fff}.ladder .moon>b{color:#fff}
 .ladder small{display:block;font-size:13px;color:var(--soft)}
+.sizes{list-style:none;padding:0;margin:14px 0}
+.sizes li{padding:3px 0}
+.sizes li,.sizes button{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;text-align:left;line-height:1.25}
+.sizes i{flex:none;width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1.5px #8c8c94}
+.sizes .on i{background:var(--yellow);box-shadow:none}.sizes .moon i{background:#fff;box-shadow:none}
+.sizes span{flex:1;min-width:0;font-size:16px}
+.sizes small{display:block;font-size:13px;color:var(--soft)}
+.sizes em{flex:none;padding:5px 12px;border-radius:16px;box-shadow:inset 0 0 0 1.5px var(--yellow);color:var(--yellow);font-size:14px;font-style:normal;font-weight:700}
 .sheet h3{margin-top:18px;font-size:17px}
 @media (min-width:640px){#score{place-items:center}}
 

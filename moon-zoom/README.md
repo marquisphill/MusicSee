@@ -14,7 +14,7 @@ See how big real things are next to the Moon, all at one true scale, from giant 
 | `haptics.js` | Tiny vibration clicks for buttons, reels, scrolling and the zoom dot, on phones that can |
 | `spin.js` | Turning the round Moon: NASA's map of it on a ball (WebGL), and the turns |
 | `game.js` | The trash game: throwing floating things into a bag on the Moon |
-| `engine/score.mjs` | The compare score, and how varied the sizes on the Moon are |
+| `engine/score.mjs` | The compare score, and the 14 sizes from tiny to giant |
 | `engine/distance.mjs` | How far apart the Moon, planets and stars really are. A new one in the Library needs a line here. |
 | `idle.js` | Shows the name of the Scenes button: always until a scene has been opened, then only when nothing has been touched for a while |
 | `gloop.js` | The gloopy button motion |

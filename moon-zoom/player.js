@@ -1,10 +1,10 @@
 // The zoom: starts on the whole Moon and glides through every view in one frame that never changes size.
-import { click, notches } from './haptics.js?v=d05a275a';
-import { still } from './gloop.js?v=d05a275a';
-import { longest } from './engine/plan.mjs?v=d05a275a';
-import { buildModel, makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, realGaps, el, DOCK, aim, inRow, width, globeShapes, globeNames } from './render.js?v=d05a275a';
-import { DISC } from './engine/geometry.mjs?v=d05a275a';
-import { makeBall, NO_TURN, after, follow, angle, part, matrix } from './spin.js?v=d05a275a';
+import { click, notches } from './haptics.js?v=ea758137';
+import { still } from './gloop.js?v=ea758137';
+import { longest } from './engine/plan.mjs?v=ea758137';
+import { buildModel, makeCamera, moonShapes, moonLabels, frameOnMoon, drawFrame, drawBeside, caption, realGaps, el, DOCK, aim, inRow, width, globeShapes, globeNames } from './render.js?v=ea758137';
+import { DISC } from './engine/geometry.mjs?v=ea758137';
+import { makeBall, NO_TURN, after, follow, angle, part, matrix } from './spin.js?v=ea758137';
 
 const $ = id => document.getElementById(id);
 let push = 0; // views a second from the zoom dot, minus for out

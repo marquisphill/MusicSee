@@ -1,8 +1,8 @@
 // Run: node --test tests/
 import test from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync, readdirSync } from 'node:fs';
 import * as G from '../engine/geometry.mjs'; import * as O from '../engine/object-format.mjs'; import * as Z from '../engine/plan.mjs'; import * as D from '../engine/debt.mjs';
-import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, SMALLEST, LARGEST } from '../engine/score.mjs';
-import { apart, distanceText } from '../engine/distance.mjs';
+import { score, scoreAt, average, sizeOf, SIZES, MOON_SLOT, slotOf, slotAt, bySlot, filled, MOON_WIDE, SMALLEST, LARGEST } from '../engine/score.mjs';
+import { buildModel } from '../render.js'; import { apart, distanceText } from '../engine/distance.mjs';
 const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
 const DESCRIBE = { describe: true }, load = id => { const r = O.readObject(read(`../objects/${id}.json`), DESCRIBE); assert.deepEqual(r.errors, []); return r.object; };
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} got ${a}, want ${b}`);
@@ -189,24 +189,30 @@ test('every ready-made scene has 8 objects or more, of very different sizes, and
     assert.ok(!byShape.overflow.length || !Z.planWrap(flat).overflow.length, s.id);
   }
 });
-test('the compare score: 10 points for every 10 times, 0 in the middle of everything, and variety only grows with a new size', () => {
+test('the compare score: 10 points for every 10 times, 0 in the middle of everything', () => {
   const thing = m => ({ size_m: { width: m, depth: m / 2, height: m / 3 } }), close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
   close(score(thing(50)) - score(thing(5)), 10);
   close(scoreAt(LARGEST), -scoreAt(SMALLEST));
   assert.equal(Math.round(scoreAt(MOON_WIDE)), 105);
   close(average([thing(1), thing(100)]), score(thing(10)));
   close(sizeOf(score(thing(7))), 7);
-  assert.equal(variety([]), 0);
-  const one = variety([thing(1)]);
-  close(variety([thing(1), thing(1)]), one);
-  assert.ok(variety([thing(1), thing(2)]) > one && variety([thing(1), thing(1000)]) > variety([thing(1), thing(2)]));
-  assert.ok(variety(Array.from({ length: 200 }, (_, i) => thing(1e-3 * 10 ** (i / 12)))) <= 1);
+});
+const FULL = ['honey-bee', 'hedgehog', 'cat', 'giraffe', 'eiffel-tower', 'golden-gate-bridge', 'mount-everest', 'new-york-city', 'earth', 'jupiter', 'sun', 'pollux', 'betelgeuse'];
+test('tiny to giant: a size counts once, the Moon fills its own, and a real scene can fill them all', () => {
+  const thing = m => ({ size_m: { width: m, depth: m / 2, height: m / 3 } });
+  assert.equal(filled([]), 1); assert.equal(filled([thing(1)]), 2); assert.equal(filled([thing(1), thing(1.1)]), 2); assert.equal(filled([thing(1), thing(1000)]), 3);
+  assert.equal(SIZES[MOON_SLOT], 'the Moon'); assert.equal(slotAt(-50), 0); assert.equal(slotAt(500), SIZES.length - 1);
+  const list = FULL.map(load), slots = bySlot(list), big = list.filter(o => !o.zoomable);
+  slots.forEach((has, i) => assert.equal(has.length, i === MOON_SLOT ? 0 : 1, SIZES[i]));
+  assert.ok(big.length <= Z.MAX_MOON && list.length - big.length <= Z.MAX_ZOOM);
+  assert.equal(buildModel({ moon: big, zoom: list.filter(o => o.zoomable) }).overflow.length, 0);
+  assert.ok(SIZES.length - 1 - MOON_SLOT <= Z.MAX_MOON); // every size bigger than the Moon needs a big object
 });
 test('real distances: averages both ways round, and none for made-up things', () => {
   assert.equal(distanceText(apart('moon', 'earth')), '384,400 km');
   assert.equal(distanceText(apart('earth', 'sun')), '150 million km');
   assert.equal(distanceText(apart('moon', 'betelgeuse')), '550 light-years');
-  for (const [a, b] of [['earth', 'jupiter'], ['jupiter', 'saturn'], ['sun', 'saturn'], ['sun', 'betelgeuse']]) assert.ok(apart(a, b) > 0 && Math.abs(apart(a, b) / apart(b, a) - 1) < 1e-9);
+  for (const [a, b] of [['earth', 'jupiter'], ['jupiter', 'saturn'], ['sun', 'saturn'], ['sun', 'betelgeuse'], ['rigel', 'betelgeuse'], ['pollux', 'rigel']]) assert.ok(apart(a, b) > 0 && Math.abs(apart(a, b) / apart(b, a) - 1) < 1e-9);
   assert.ok(apart('earth', 'jupiter') > 588e6 && apart('earth', 'jupiter') < 968e6); // between NASA's nearest and furthest
   for (const id of ['lifetime-steps', 'world-serpent', 'my-planet']) { assert.equal(apart('moon', id), null); assert.equal(apart(id, 'betelgeuse'), null); }
 });

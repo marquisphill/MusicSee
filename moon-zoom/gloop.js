@@ -20,6 +20,17 @@ export function spill(pool, items, from, back) {
 export function pop(b) { if (!still()) b.animate([{ transform: 'scale(0)' }, { transform: 'none' }], { duration: 420, easing: SPRING }); }
 /** A quick squash, to say "got it". */
 export function wobble(b) { if (!still()) b.animate([{ transform: 'none' }, { transform: 'scale(1.12,.84)' }, { transform: 'scale(.94,1.1)' }, { transform: 'scale(1.04,.97)' }, { transform: 'none' }], { duration: 420 }); }
+/** A few drops of color fly out of a point and fall. */
+export function burst([x, y], colors = ['#ffd52e', '#ff6b5e', '#5ec8ff', '#7be37b', '#c58bff', '#fff']) {
+  if (still()) return;
+  const box = document.createElement('div'); box.className = 'burst'; box.setAttribute('aria-hidden', 'true'); document.body.append(box);
+  const drops = Array.from({ length: 30 }, (_, i) => {
+    const d = document.createElement('i'), a = Math.PI * 2 * i / 30, far = 70 + Math.random() * 130, dx = Math.cos(a) * far, dy = Math.sin(a) * far * .7, size = 7 + Math.random() * 9;
+    d.style.cssText = `left:${x}px;top:${y}px;width:${size}px;height:${size}px;background:${colors[i % colors.length]}`; box.append(d);
+    return d.animate([{ transform: 'scale(0)' }, { transform: `translate(${dx}px,${dy}px)`, offset: .4, easing: 'ease-in' }, { transform: `translate(${dx * 1.25}px,${dy + 190}px) scale(0)` }], { duration: 1300 + Math.random() * 500, easing: 'cubic-bezier(.1,.8,.3,1)', fill: 'both' }).finished;
+  });
+  Promise.allSettled(drops).then(() => box.remove());
+}
 /** A screen opens as a circle growing out of a point, or closes back into it. */
 export function iris(e, [x, y], back) {
   if (still()) return Promise.resolve();
