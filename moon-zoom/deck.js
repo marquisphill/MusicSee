@@ -1,6 +1,6 @@
 // Cards floating in space, one behind the other on a wheel. Swipe, use the arrow keys, or tap the card beside the one in front.
-import { click } from './haptics.js?v=d05a275a';
-import { still } from './gloop.js?v=d05a275a';
+import { click } from './haptics.js?v=ea758137';
+import { still } from './gloop.js?v=ea758137';
 
 /**
  * items: what the cards show. fill(card, item): puts one item on its card. start: the card in front. moved(i): the card in front changed.

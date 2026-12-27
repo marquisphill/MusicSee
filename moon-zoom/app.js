@@ -1,18 +1,18 @@
 // The page: what is on the Moon, the Library, adding your own objects, and which buttons show when.
-import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=d05a275a';
-import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=d05a275a';
-import { score, scoreAt, average, sizeOf, variety, MOON_WIDE, MIDDLE, LARGEST, RANGE, NEAR } from './engine/score.mjs?v=d05a275a';
-import { bbox } from './engine/geometry.mjs?v=d05a275a';
-import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=d05a275a';
-import { buildModel, drawShapes, zoomStrip, dim, inWords, capital, el as svgEl } from './render.js?v=d05a275a';
-import { playIntro } from './intro.js?v=d05a275a';
-import { still, spill, pop, wobble, iris, centre, makeMenu } from './gloop.js?v=d05a275a';
-import { click, setUpHaptics } from './haptics.js?v=d05a275a';
-import { makeDeck } from './deck.js?v=d05a275a';
-import { makeQuick } from './quick.js?v=d05a275a';
-import { makeNudge } from './idle.js?v=d05a275a';
-import { makeGame } from './game.js?v=d05a275a';
-import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot, showFlick, heading, resume } from './player.js?v=d05a275a';
+import { readObject, scaleToPublishedArea, extent, moonShare, moonsAcross, beside } from './engine/object-format.mjs?v=ea758137';
+import { longest, MAX_MOON, MAX_ZOOM } from './engine/plan.mjs?v=ea758137';
+import { score, scoreAt, average, sizeOf, MOON_WIDE, MIDDLE, LARGEST, SIZES, MOON_SLOT, slotOf, slotFrom, bySlot, filled } from './engine/score.mjs?v=ea758137';
+import { bbox } from './engine/geometry.mjs?v=ea758137';
+import { DEBT_ID, DEBT_START, DEBT_MAX, dollars, readDollars, makeDebt } from './engine/debt.mjs?v=ea758137';
+import { buildModel, drawShapes, zoomStrip, dim, inWords, capital, el as svgEl } from './render.js?v=ea758137';
+import { playIntro } from './intro.js?v=ea758137';
+import { still, spill, pop, wobble, burst, iris, centre, makeMenu } from './gloop.js?v=ea758137';
+import { click, setUpHaptics } from './haptics.js?v=ea758137';
+import { makeDeck } from './deck.js?v=ea758137';
+import { makeQuick } from './quick.js?v=ea758137';
+import { makeNudge } from './idle.js?v=ea758137';
+import { makeGame } from './game.js?v=ea758137';
+import { setUpPlayer, forward, show as showPicture, pause, viewNow, sees, flyTo, zoomSpot, showFlick, heading, resume } from './player.js?v=ea758137';
 
 const KEY = 'moon-zoom', OLD_KEY = 'moon-scale-2', V = new URL(import.meta.url).search; // V: this build's version, so data files are never out of date. OLD_KEY: where scenes were saved before the app was called Moon Zoom
 const $ = id => document.getElementById(id);
@@ -59,8 +59,9 @@ function refresh(stay) {
 function add(id, stay) {
   const o = get(id);
   if (!roomFor(o)) return `The Moon already has ${limit(o)} ${o.zoomable ? 'small' : 'big'} objects. Take one off first.`;
+  const had = filled(onMoon());
   picked.add(id); refresh(stay);
-  if (!model.overflow.length) return '';
+  if (!model.overflow.length) { if (had < SIZES.length && filled(onMoon()) === SIZES.length) celebrate(); return ''; }
   picked.delete(id); refresh(stay);
   return `${o.name} doesn't fit beside the others at true scale. Take a big one off first.`;
 }
@@ -367,20 +368,24 @@ function chip(items, act) {
   const b = h('button', { className: 'chip', type: 'button' }, items.length > 1 ? 'Average compare score' : 'Compare score', h('b', {}, items.length ? points(average(items)) : '0'));
   b.onclick = act; return b;
 }
-/** The bar of sizes: small things on the left, big ones on the right, a yellow patch for each object, the Moon in white, and an outline where the card in front would go. */
+/** Tiny to giant: one spot for each size, yellow when something on the Moon has it, and white for the Moon itself. A + marks one empty spot: the closest one to what was added last, or where the card in front would go. */
 function showVariety() {
-  const list = onMoon(), part = Math.round(variety(list) * 100), at = s => `${Math.min(97, Math.max(3, (s - RANGE[0]) / (RANGE[1] - RANGE[0]) * 100)).toFixed(2)}%`;
+  const list = onMoon(), slots = bySlot(list), n = filled(list), open = i => i !== MOON_SLOT && !slots[i].length;
   for (const box of [$('variety'), $('variety-cards')]) {
-    const cards = box.id === 'variety-cards', o = cards && view.at === 'cards' && get(view.front), old = new Map([...box.querySelectorAll('i')].map(i => [i.dataset.id, i]));
+    const cards = box.id === 'variety-cards', o = cards && view.at === 'cards' && get(view.front);
     box.hidden = !list.length || cards && view.at !== 'cards';
     if (box.hidden) { box.replaceChildren(); continue; }
-    const mark = (id, s, look) => { const i = old.get(id) ?? h('i', { className: look }); i.dataset.id = id; i.style.left = at(s); return i; }; // the ones already there stay, so only a new one swells up
-    const marks = [...list.map(x => mark(x.id, score(x), '')), mark('the-moon', scoreAt(MOON_WIDE), 'moon'), ...(o && !picked.has(o.id) ? [mark('the-next', score(o), 'next')] : [])];
-    if (box.firstChild) { const line = box.querySelector('.line'); for (const i of old.values()) if (!marks.includes(i)) i.remove(); for (const m of marks) if (m.parentNode !== line) line.append(m); }
-    else box.append(h('span', {}, 'Variety'), h('span', { className: 'line' }, marks), h('b', {}));
-    const b = box.querySelector('b'); if (b.textContent && b.textContent !== part + '%') wobble(b);
-    b.textContent = part + '%'; box.setAttribute('aria-label', `Size variety on your Moon: ${part} percent. What does it mean?`);
+    if (!box.firstChild) box.append(h('span', { className: 'says' }, 'Tiny to giant: ', h('b', {})), h('span', { className: 'line' }, SIZES.map(() => h('i', {}))));
+    const next = cards ? (o && !picked.has(o.id) && open(slotOf(o)) ? slotOf(o) : -1) : nextSize(slots), b = box.querySelector('b'), text = `${n} of ${SIZES.length} sizes`;
+    box.querySelectorAll('i').forEach((e, i) => { e.className = i === MOON_SLOT ? 'moon' : slots[i].length ? 'on' : i === next ? 'next' : ''; });
+    if (b.textContent && b.textContent !== text) wobble(b);
+    b.textContent = text; box.setAttribute('aria-label', `Tiny to giant: your Moon has ${text}. See which ones are missing`);
   }
+}
+/** The empty size closest to what was added last, out of those that still have room for something from the Library. -1 when there is none. */
+function nextSize(slots) {
+  const at = slotOf(newest()), can = new Set([...full.values()].filter(roomFor).map(slotOf));
+  return SIZES.map((_, i) => i).filter(i => i !== MOON_SLOT && !slots[i].length && can.has(i)).sort((a, b) => Math.abs(a - at) - Math.abs(b - at) || b - a)[0] ?? -1;
 }
 const newest = () => get([...picked].at(-1)); // what was put on the Moon last
 let ruleSaid = false; // what points mean is said once a visit
@@ -395,50 +400,100 @@ function partner(o, gap) {
   const { ground } = viewNow(), off = x => Math.abs(score(x) - score(o) - gap) + (x.category === o.category ? .7 : 0);
   return [...own.values(), ...full.values()].filter(x => x.id !== o.id && !picked.has(x.id) && !(ground && x.zoomable && !x.side.length) && Math.abs(score(x) - score(o) - gap) <= 1).sort((a, b) => off(a) - off(b))[0];
 }
-/** Sizes the Moon doesn't have yet: up to two objects of different kinds for each empty stretch of the bar. */
-function missing() {
-  const taken = [scoreAt(MOON_WIDE), ...onMoon().map(score)], all = [...full.values()].filter(o => !picked.has(o.id)), out = [];
-  for (let s = RANGE[0] + 5; s < RANGE[1]; s += 10) {
-    if (taken.some(t => Math.abs(t - s) < 5)) continue;
-    const near = all.filter(o => Math.abs(score(o) - s) <= 5).sort((a, b) => Math.abs(score(a) - s) - Math.abs(score(b) - s)), other = near.find(o => o.category !== near[0].category);
-    out.push(...near.slice(0, 1), ...(other ? [other] : []));
-  }
-  return out.sort(bySize);
+/** Objects of one size that aren't on the Moon yet. The small ones come first, because more of those fit, and then a different category each time. */
+function ofSize(i, most) {
+  const all = [...full.values()].filter(o => slotOf(o) === i && !picked.has(o.id)), rank = new Map(), seen = {};
+  for (const o of all) { const k = `${o.category}${o.zoomable}`; seen[k] = (seen[k] ?? -1) + 1; rank.set(o, seen[k] + (o.zoomable || !all.some(x => x.zoomable) ? 0 : 1000)); }
+  return all.sort((a, b) => rank.get(a) - rank.get(b)).slice(0, most);
 }
+/** Sizes the Moon doesn't have yet: two objects of each. */
+const missing = () => bySlot(onMoon()).flatMap((has, i) => i === MOON_SLOT || has.length ? [] : ofSize(i, 2)).sort(bySize);
 const closest = s => list => list.reduce((a, o, i) => Math.abs(score(o) - s) < Math.abs(score(list[a]) - s) ? i : a, 0);
-/** A tap on an empty part of the bar opens the reel at that size. Anywhere else on it explains the bar. */
-function tapVariety(e) {
-  const r = $('variety').querySelector('.line').getBoundingClientRect(), s = RANGE[0] + (e.clientX - r.left) / r.width * (RANGE[1] - RANGE[0]);
-  if (!e.detail || e.clientX < r.left || e.clientX > r.right || [scoreAt(MOON_WIDE), ...onMoon().map(score)].some(t => Math.abs(t - s) < NEAR)) return showScore(onMoon(), { title: 'Your Moon', whole: true });
-  showInfo(null); quick.openAt(MISSING.id, closest(s));
+/** Open the reel with objects of one size. */
+async function openSize(i) {
+  if (windowOpen) await openWindow(null);
+  if (windowOpen) return;
+  showInfo(null); $('toast').textContent = ''; oneSize = { id: 'size', name: `Size of ${SIZES[i]}`, slot: i }; quick.openAt('size');
 }
+/** A tap on an empty spot of the bar opens the reel at that size. The spots are small, so a tap right beside one counts too. Anywhere else, the sheet shows every size. */
+function tapVariety(e) {
+  const spots = [...$('variety').querySelectorAll('i')], i = spots.findIndex(s => { const r = s.getBoundingClientRect(); return !['on', 'moon'].includes(s.className) && e.clientX > r.left - 4 && e.clientX < r.right + 4 && e.clientY > r.top - 10; });
+  if (!e.detail || i < 0) showSizes(); else openSize(i);
+}
+/** Every size from giant to tiny, with what fills it. An empty one is a button that finds something for it. */
+function sizeList() {
+  return h('ol', { className: 'sizes' }, bySlot(onMoon()).map((has, i) => {
+    const names = has.length || i !== MOON_SLOT ? has.map(o => o.name) : ['Already there'], from = dim(+slotFrom(i).toPrecision(2)), to = dim(+slotFrom(i + 1).toPrecision(2)), range = i === SIZES.length - 1 ? `Over ${from}` : i ? `${from} to ${to}` : `Up to ${to}`;
+    const line = [h('i', {}), h('span', {}, h('b', {}, capital(SIZES[i])), h('small', {}, names.length ? names.slice(0, 2).join(', ') + (names.length > 2 ? ` and ${names.length - 2} more` : '') : range))];
+    if (names.length || i === MOON_SLOT) return h('li', { className: i === MOON_SLOT ? 'moon' : 'on' }, line);
+    const b = h('button', { 'aria-label': `Find something the size of ${SIZES[i]}` }, line, h('em', {}, 'Find one')); b.onclick = () => { hideScore(); openSize(i); };
+    return h('li', {}, b);
+  }).reverse());
+}
+/** The sheet behind the bar. */
+function showSizes() {
+  const list = onMoon(), n = filled(list), all = n === SIZES.length;
+  openSheet('Tiny to giant', [
+    h('p', { className: 'big' }, h('b', {}, String(n)), h('span', {}, all ? `of ${SIZES.length} sizes. Your Moon has something at every one.` : `of ${SIZES.length} sizes. Can you put something at every one, from a fingertip to a giant star?`)),
+    sizeList(),
+    h('h3', {}, 'How it works'), h('p', {}, 'Each size is 10 times the one before. The Moon counts as one. Only 5 big objects fit at once, which is just enough: one for each size bigger than the Moon.'),
+    h('h3', {}, 'Why compare?'), h('p', {}, WHY),
+    h('p', {}, `The average compare score here is ${points(average(list))}. The Moon's is ${points(scoreAt(MOON_WIDE))}.`),
+  ], all ? fullButtons() : []);
+}
+let cheered = false; // the sheet comes by itself once a visit
+/** Every size is filled: the bar does a wave, a few colors fly, and a sheet offers what to do with the scene. */
+function celebrate() {
+  setTimeout(() => {
+    quick.close(); // a search covers the bar
+    const bar = [$('variety-cards'), $('variety')].find(e => e.checkVisibility()), line = bar?.querySelector('.line');
+    if (line && !still()) { [...line.children].forEach((e, i) => e.animate([{ transform: 'none' }, { transform: 'translateY(-7px) scale(1.25,1.4)' }, { transform: 'none' }], { duration: 420, delay: 250 + i * 55, easing: 'ease-out' })); setTimeout(() => burst(centre(line)), 750); }
+  }, 150);
+  for (const i of [0, 1, 2]) setTimeout(() => click(20), 900 + i * 110);
+  if (cheered) return;
+  cheered = true;
+  setTimeout(() => {
+    const list = onMoon().sort(bySize), top = list[0], end = list.at(-1);
+    if (filled(list) < SIZES.length) return; // something was taken off again
+    openSheet('You did it!', [
+      h('p', { className: 'big' }, h('b', {}, String(SIZES.length)), h('span', {}, `of ${SIZES.length} sizes. One scene, with something at every size from tiny to giant.`)),
+      h('p', {}, `Your biggest is ${inWords(top)}, and your smallest is ${inWords(end)}. One is ${count(longest(top) / longest(end))} times as big as the other, and the Moon is in between.`),
+      sizeList(),
+    ], fullButtons());
+  }, still() ? 0 : 1900);
+}
+const fullButtons = () => [
+  ...(isSaved() ? [] : [['Save this scene', '', () => { scenes.unshift({ name: 'Tiny to giant', ...now() }); if (save()) say('Saved. Find it under Scenes, in Yours.'); }]]),
+  ['Zoom through it', 'white', async () => { await openWindow(null); if (windowOpen) return; refresh(); forward(); }],
+];
+const WHY = "It's a way to put things into perspective. One thing alone is wonderful. But in relation to another thing, that is beautiful.";
 let scoreFrom = null;
 function hideScore() { $('score').hidden = true; if (scoreFrom?.checkVisibility?.()) scoreFrom.focus({ preventScroll: true }); }
-/** Explain a score: of one object, of a scene, or, with `whole`, of what is on the Moon. `buttons` go under it. */
-function showScore(items, { title, whole, buttons = [] } = {}) {
+/** Fill the sheet and open it. `buttons`: [text, class, act], under it. */
+function openSheet(title, kids, buttons = []) {
+  $('score-title').textContent = title; $('score').querySelector('.body').replaceChildren(...kids);
+  $('score').querySelector('.btns').replaceChildren(...buttons.map(([text, look, act]) => { const b = h('button', { className: 'pill ' + look }, h('span', {}, text)); b.onclick = () => { hideScore(); act(); }; return b; }));
+  scoreFrom = document.activeElement; showInfo(null); $('toast').textContent = ''; $('score').hidden = false; $('score').querySelector('.body').scrollTop = 0; $('score-title').focus({ preventScroll: true });
+}
+/** Explain a score, of one object or of a scene. `buttons` go under it. */
+function showScore(items, { title, buttons = [] } = {}) {
   const one = items.length === 1 && !title && items[0], s = average(items), size = one ? longest(one) : sizeOf(s), moon = MOON_WIDE / size, up = moon >= 1 ? moon : 1 / moon, name = one ? one.name : buttons.length ? 'your average trash' : 'the average here';
   const cap = capital, row = (n, text, sub, look = '') => h('li', { className: look }, h('b', {}, points(n)), h('i', {}), h('span', {}, text, sub ? h('small', {}, sub) : ''));
   const rungs = [[scoreAt(LARGEST), 'Everything we can see', 'The visible universe'], [scoreAt(MOON_WIDE), 'The Moon', dim(MOON_WIDE), 'moon'], [0, 'A human egg cell', 'The middle of everything'], ...items.map(o => [score(o), o.name, dim(longest(o)), 'you'])].sort((a, b) => b[0] - a[0]);
-  const part = Math.round(variety(items) * 100);
-  $('score-title').textContent = title ?? 'Compare score';
-  $('score').querySelector('.body').replaceChildren(
-    h('p', { className: 'big' }, h('b', {}, whole ? part + '%' : points(s)), h('span', {}, whole ? 'of the size bar is filled. A bigger mix means more to compare.' : one ? `${one.name}, ${dim(size)} at its longest.` : `Your average thing is about ${dim(size)}.`.replace('Your', title === undefined || buttons.length ? 'Your' : 'The'))),
+  openSheet(title ?? 'Compare score', [
+    h('p', { className: 'big' }, h('b', {}, points(s)), h('span', {}, one ? `${one.name}, ${dim(size)} at its longest.` : `Your average thing is about ${dim(size)}.`.replace('Your', title === undefined || buttons.length ? 'Your' : 'The'))),
     h('p', {}, up < 1.15 ? `That is about the size of the Moon, which scores ${points(scoreAt(MOON_WIDE))}.` : moon >= 1 ? `The Moon scores ${points(scoreAt(MOON_WIDE))}. It is ${count(up)} times as wide as ${name}.` : `${cap(name)} is ${count(up)} times as wide as the Moon, which scores ${points(scoreAt(MOON_WIDE))}.`),
     h('p', {}, `The middle of everything in the universe scores 0. ${cap(name)} is ${count(size / MIDDLE)} times bigger than that.`),
     buttons.length ? h('p', {}, 'You can find it again under Scenes, in Yours.') : '',
     h('ol', { className: 'ladder' }, rungs.map(r => row(...r))),
-    h('h3', {}, 'Why compare?'), h('p', {}, "It's a way to put things into perspective. One thing alone is wonderful. But in relation to another thing, that is beautiful."),
+    h('h3', {}, 'Why compare?'), h('p', {}, WHY),
     h('h3', {}, 'How to read it'), h('p', {}, 'Close scores are close in size. 10 points apart means 10 times the size, 20 points means 100 times, 30 points means 1,000 times.'),
-    ...(whole ? [h('p', {}, 'On the bar, small things are on the left and big things on the right. The white dot is the Moon. Two things of the same size share a spot, so add something much bigger or smaller to fill more of it.')] : []),
     h('div', { className: 'math' }, h('h5', {}, 'The math'), h('ol', { className: 'list' }, steps([
       { title: 'Score', text: `10 x log10(longest side / 0.119 mm).${one ? ` For ${one.name}: ${dim(size)} / 0.119 mm = ${count(size / MIDDLE)}, which gives ${points(s)}.` : ''}` },
       ...(one ? [] : [{ title: 'Average', text: 'the scores of the objects, added up and divided by how many there are. Averaging scores instead of lengths keeps one giant from hiding everything else.' }]),
       { title: 'Middle of everything', text: 'nobody can list everything in the universe, so this uses its two ends: the smallest length in physics (the Planck length, 1.616 x 10^-35 m) and the visible universe (93 billion light-years, 8.8 x 10^26 m). 0.119 mm is as many times bigger than one as it is smaller than the other. A human egg cell is about 0.12 mm.' },
-      ...(whole ? [{ title: 'Variety', text: `the bar runs from ${RANGE[0]} to ${RANGE[1]} points. The Moon and each object fill the sizes up to 5 points either side of them.` }] : []),
-    ])), h('h5', {}, 'Sources'), h('ul', { className: 'list' }, [['The universe: Astronomy magazine', 'https://www.astronomy.com/science/how-immense-is-the-universe/'], ['Egg cell: BioNumbers, Harvard', 'https://bionumbers.hms.harvard.edu/bionumber.aspx?id=102187'], ['Planck length: John Baez, UC Riverside', 'https://math.ucr.edu/home/baez/distances.html']].map(([t, u]) => h('li', {}, h('a', { href: u, target: '_blank', rel: 'noopener noreferrer' }, t))))));
-  $('score').querySelector('.btns').replaceChildren(...buttons.map(([text, look, act]) => { const b = h('button', { className: 'pill ' + look }, h('span', {}, text)); b.onclick = () => { hideScore(); act(); }; return b; }));
-  scoreFrom = document.activeElement; showInfo(null); $('toast').textContent = ''; $('score').hidden = false; $('score').querySelector('.body').scrollTop = 0; $('score-title').focus({ preventScroll: true });
-  if (!still()) $('score').firstElementChild.animate({ transform: ['translateY(60px) scale(.9)', 'none'] }, { duration: 420, easing: 'cubic-bezier(.3,1.4,.5,1)' });
+    ])), h('h5', {}, 'Sources'), h('ul', { className: 'list' }, [['The universe: Astronomy magazine', 'https://www.astronomy.com/science/how-immense-is-the-universe/'], ['Egg cell: BioNumbers, Harvard', 'https://bionumbers.hms.harvard.edu/bionumber.aspx?id=102187'], ['Planck length: John Baez, UC Riverside', 'https://math.ucr.edu/home/baez/distances.html']].map(([t, u]) => h('li', {}, h('a', { href: u, target: '_blank', rel: 'noopener noreferrer' }, t))))),
+  ], buttons);
 }
 
 /* ---------- the trash game ---------- */
@@ -535,6 +590,7 @@ const whereTo = (o, wide) => sees(o) ? '' : ` Zoom ${longest(o) > .3 * wide ? 'o
 
 /* ---------- quick add ---------- */
 const FITS = { id: 'fits', name: 'Fits this view' }, MISSING = { id: 'missing', name: 'Sizes you don\u2019t have yet', start: list => closest(scoreAt(.3 * viewNow().width))(list) };
+let oneSize = null; // the size that was tapped on the bar, as a group of its own while the reel is open
 let groupsShown = false; // the categories slide out by themselves once a visit, after the first object
 /** The objects closest in size to the view, so whatever is added can be seen right away. */
 function fitting(n = 14) {
@@ -542,10 +598,10 @@ function fitting(n = 14) {
   return [...own.values(), ...full.values()].filter(o => (o.zoomable || !zoom.away) && !(ground && o.zoomable && !o.side.length)).sort((a, b) => off(a) - off(b)).slice(0, n).sort(bySize);
 }
 const quick = makeQuick($('quick'), {
-  groups: () => [FITS, ...(picked.size ? [MISSING] : []), ...(own.size ? [{ id: 'own', name: 'My objects' }] : []), ...categories.filter(c => bySizeIn(c.id).length)],
-  items: id => id === FITS.id ? fitting() : id === MISSING.id ? missing() : bySizeIn(id), picture: o => thumb(o), has: o => picked.has(o.id),
+  groups: () => [FITS, ...(oneSize ? [oneSize] : []), ...(picked.size ? [MISSING] : []), ...(own.size ? [{ id: 'own', name: 'My objects' }] : []), ...categories.filter(c => bySizeIn(c.id).length)],
+  items: id => id === FITS.id ? fitting() : id === MISSING.id ? missing() : id === 'size' ? ofSize(oneSize.slot, 16) : bySizeIn(id), picture: o => thumb(o), has: o => picked.has(o.id),
   find: text => [...searchCategories(text).map(c => ({ group: c.id, name: c.name, sample: few(bySizeIn(c.id)).slice(0, 2) })), ...search(text).slice(0, HITS)],
-  all: (id, at) => openWindow('objects', at, [FITS.id, MISSING.id].includes(id) ? HOME : { at: 'cards', id }),
+  all: (id, at) => openWindow('objects', at, [FITS.id, MISSING.id, 'size'].includes(id) ? HOME : { at: 'cards', id }),
   toggle({ id }) {
     const o = get(id), wide = viewNow().width, other = newest();
     $('toast').textContent = '';
@@ -557,7 +613,7 @@ const quick = makeQuick($('quick'), {
     if (!other && !groupsShown) { groupsShown = true; setTimeout(() => { if (!windowOpen) quick.showGroups(); }, 1500); }
     return true;
   },
-  changed(on) { hideTip(); $('player').classList.toggle('reeling', on); $('toast').textContent = ''; closeSpeeds(); dock(true); if (!on && !windowOpen) { $('open-more').focus({ preventScroll: true }); if (!picked.size) offerTip(); } },
+  changed(on) { if (!on) oneSize = null; hideTip(); $('player').classList.toggle('reeling', on); $('toast').textContent = ''; closeSpeeds(); dock(true); if (!on && !windowOpen) { $('open-more').focus({ preventScroll: true }); if (!picked.size) offerTip(); } },
 });
 
 /* ---------- showing the flick ---------- */
@@ -672,7 +728,7 @@ function wire() {
   for (const w of WINDOWS) $(w).querySelector('.close').onclick = w === 'objects' ? leaveLibrary : () => openWindow(null);
   $('game-done').onclick = finishGame; $('game').querySelector('.leave').onclick = () => openWindow('objects', centre($('game').querySelector('.leave')), { at: 'cards', id: get(TRASH).category, front: TRASH });
   $('score').querySelector('.done').onclick = hideScore; $('score').onclick = e => { if (e.target === $('score')) hideScore(); };
-  $('variety').onclick = tapVariety; $('variety-cards').onclick = () => showScore(onMoon(), { title: 'Your Moon', whole: true });
+  $('variety').onclick = tapVariety; $('variety-cards').onclick = showSizes;
   $('ask-all').onclick = () => answer('home'); $('ask-single').onclick = () => answer('single'); $('ask-no').onclick = () => answer();
   const dim = on => { $('shade').hidden = !on; dock(); };
   moreMenu = makeMenu($('more'), $('open-more'), () => choices().reverse(), dim);
