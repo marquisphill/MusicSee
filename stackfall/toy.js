@@ -7,6 +7,20 @@
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
+  // ---------- RELEASE SCREENS HOOKS (Dec 20): screens.js listens for game events; options it sets are read here ----------
+  const SFH = {}, sfEmit = (e, d) => { for (const f of SFH[e] || []) try { f(d); } catch (err) { console.error(err); } };
+  const OPT = window.SF_OPTS = window.SF_OPTS || {};
+  // CALM LOOK (Phill, Dec 20): "drastically change the joysticks and the overall graphics ... I want the game itself to look like [Dot's
+  // opening screens]. Sleek and simple. Subtle. Calm and gentle." On by default; Settings > Suggested > Calm game look turns it off to compare.
+  // Calm = Dot's Violet Signal screens carried into play: flat matte violet surfaces, 1 px quiet edges, cream and ice ink, no neon halos,
+  // no textures or wobble, small slow effects. Drawing only: every rule of play, aim and timing is the same either way.
+  const CALM = () => OPT.calm !== false;
+  // SKINS (Phill, Dec 20): "design 3 different worlds ... reimagine [the joystick, laser and shapes]". A page can set window.SF_SKIN
+  // before this file loads (stackfall-worlds/skins.js: Frog Pond, Ink & Paper, Deep Sea). Each hook below, when the skin has it, draws
+  // that part instead of the default. Drawing only: shapes, openings, the beam's path, bounces and the controls work exactly the same.
+  // Without SF_SKIN (the normal game) nothing here runs.
+  const SKIN = window.SF_SKIN || null;   // noAngles, vibrate, reduce (reduced motion), volume 0-1
+  const RM = () => !!OPT.reduce;
   const cv = $('cv'); let g = cv.getContext('2d');
   let W = 0, H = 0, DPR = 1;
   function resize() { DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; }
@@ -90,7 +104,7 @@
   // ---------- audio ----------
   let ctx = null, master = null, pluckBuf = null, t0 = 0;
   const now = () => ctx ? ctx.currentTime : performance.now() / 1000;
-  async function loadPluck() { try { const r = await fetch('sounds/toy-pluck-C4.wav'); if (r.ok) pluckBuf = await ctx.decodeAudioData(await r.arrayBuffer()); } catch (e) {} }
+  async function loadPluck() { try { const pre = window.SF_PREFETCH && await window.SF_PREFETCH; if (pre) { pluckBuf = await ctx.decodeAudioData(pre.slice(0)); return; } const r = await fetch('sounds/toy-pluck-C4.wav'); if (r.ok) pluckBuf = await ctx.decodeAudioData(await r.arrayBuffer()); } catch (e) {} }
   // ---------- sounds: every stack picks one ----------
   // pluck = the sample file; the rest are small Web Audio synths; "Your sample" = a file you load (recorded at C4, pitched for every note)
   // Phill (Dec 12): smoother main-arp options for the lasered shape: synth, smooth, airy, milky (milk/air/silk/glass)
@@ -98,7 +112,97 @@
   const samples = {};   // name -> AudioBuffer, for sounds you load yourself
   const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
   function env(gn, when, peak, a, len, rel) { rel *= relMul; gn.gain.setValueAtTime(0, when); gn.gain.linearRampToValueAtTime(peak, when + a); gn.gain.setValueAtTime(peak, when + Math.max(a, len)); gn.gain.linearRampToValueAtTime(0, when + Math.max(a, len) + rel); return when + Math.max(a, len) + rel + .02; }
-  function osc(type, f, when, end, out, detune = 0) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = detune; o.connect(out); o.start(when); o.stop(end); return o; }
+  function osc(type, f, when, end, out, detune = 0) { const o = ctx.createOscillator(); setWave(o, type); o.frequency.value = f; o.detune.value = detune; o.connect(out); o.start(when); o.stop(end); return o; }
+  // ---------- SOUND REPOLISH (Phill, Dec 20): soft, synth, airy; everything melds ----------
+  // Same notes, rhythms and triggers as before; only the tone and the mix changed:
+  //  - soft waves: every saw/square is a rolled-off PeriodicWave (warm, no fizz), so pads, arps and chords sound softer and fuller
+  //  - MIX bus on the way out: clean sub (high-pass 30 Hz), warm low shelf, a mud cut at 300 Hz, a little focus at 2.4 kHz,
+  //    the harsh 4-5 kHz band tamed, an AIR shelf that lifts during runs, a gentle glue compressor, then the old limiter
+  //  - PADS go through a bus that ducks a little under the main arp and clears (so what you do stays in front) and a stereo
+  //    ensemble (wide, airy); reverbs share one bus with a pre-delay and their low end cut (no boom, no mud)
+  //  - ECHO: a soft tempo-synced ping-pong echo for the arps and sparkles
+  //  - SPARKLE: light high chimes on clears that climb and grow as clears chain into a run (diamonds and blasts sparkle most)
+  let WAV = null, padBus = null, wideBus = null, verbBus = null, airShelf = null, echoN = null;
+  function waves() {
+    if (WAV && WAV.ctx === ctx) return WAV;
+    const N = 48, re = new Float32Array(N + 1), sw = new Float32Array(N + 1), sq = new Float32Array(N + 1);
+    for (let n = 1; n <= N; n++) { sw[n] = Math.exp(-n / 11) / n; if (n % 2) sq[n] = Math.exp(-n / 8) / n; }
+    return (WAV = { ctx, saw: ctx.createPeriodicWave(re, sw), sq: ctx.createPeriodicWave(re, sq) });
+  }
+  // VOICE BUDGET (Dec 22, Phill: crackle on his Android phone). Busy play measured up to ~180 synth oscillators at once, more than a phone's
+  // audio thread can render in time (it falls behind = crackle). Short, decorative voices (crossing chords, bounced-beam notes, sparkles,
+  // the 1/64 arp) ask for room first and are skipped when VOICE_CAP is reached; the player's own main-arp notes always play.
+  const VOICE_CAP = 48; let liveV = 0;
+  function budget(n, last) { if (liveV + n > VOICE_CAP) return false; liveV += n; last.addEventListener('ended', () => { liveV -= n; }); return true; }
+  function setWave(o, type) { if (type === 'sawtooth') o.setPeriodicWave(waves().saw); else if (type === 'square') o.setPeriodicWave(waves().sq); else o.type = type; }
+  const biq = (type, f, q, gain) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; if (q != null) b.Q.value = q; if (gain != null) b.gain.value = gain; return b; };
+  const panner = (v) => { if (!ctx.createStereoPanner) return ctx.createGain(); const p = ctx.createStereoPanner(); p.pan.value = v; return p; };
+  function mixBuild(out) {   // master -> EQ -> glue -> out (the limiter)
+    const chain = [biq('highpass', 30, .7), biq('lowshelf', 110, null, 2.5), biq('peaking', 300, 1, -2.5), biq('peaking', 2400, .8, 1.5), biq('peaking', 4700, 1.2, -2.5), (airShelf = biq('highshelf', 8000, null, 0))];
+    const glue = ctx.createDynamicsCompressor(); glue.threshold.value = -20; glue.knee.value = 12; glue.ratio.value = 2.2; glue.attack.value = .025; glue.release.value = .3;
+    const mk = ctx.createGain(); mk.gain.value = 1.12; chain.push(glue, mk);
+    master.connect(chain[0]); for (let i = 0; i < chain.length - 1; i++) chain[i].connect(chain[i + 1]); chain[chain.length - 1].connect(out);
+    // reverbs: one bus, 18 ms pre-delay, low end cut (keeps the bass clean), top rolled off (soft, airy tails)
+    verbBus = ctx.createGain(); const pd = ctx.createDelay(.1); pd.delayTime.value = .018; const vh = biq('highpass', 240, .6), vs = biq('highshelf', 6000, null, -4);
+    verbBus.connect(pd); pd.connect(vh); vh.connect(vs); vs.connect(master);
+    // wide bus: a two-voice stereo ensemble (slowly moving short delays, panned apart) for pads and melodies
+    wideBus = ctx.createGain(); const dry = ctx.createGain(); dry.gain.value = .8; wideBus.connect(dry); dry.connect(master);
+    for (const [d0, rate, pan] of [[.012, .53, -.75], [.019, .41, .75]]) { const dl = ctx.createDelay(.1), lfo = ctx.createOscillator(), lg = ctx.createGain(), wg = ctx.createGain(), pn = panner(pan);
+      dl.delayTime.value = d0; lfo.frequency.value = rate; lg.gain.value = .0025; lfo.connect(lg); lg.connect(dl.delayTime); lfo.start(); wg.gain.value = .35;
+      wideBus.connect(dl); dl.connect(wg); wg.connect(pn); pn.connect(master); }
+    // pad bus: sustained pads, ducked a little under the player's notes, then widened
+    padBus = ctx.createGain(); padBus.connect(wideBus);
+  }
+  const padOut = () => padBus || master, wideOut = () => wideBus || master, verbOut = () => verbBus || master;
+  // SHARED REVERBS (Dec 20, crackle fix): the game had five long stereo convolution reverbs running at once (soft, bank, black hole, melody,
+  // laser), the heaviest thing in the sound on a phone. Now there are two: a SHORT room (1.8 s) and a LONG hall (3.2 s). Each old reverb
+  // keeps its own name and send level, it just feeds one of these two.
+  const sharedVerbs = {};
+  function sharedVerb(kind) {
+    const v = sharedVerbs[kind]; if (v && v.context === ctx) return v;
+    const sec = kind === 'long' ? 2.6 : 1.4,   /* Dec 22: shorter impulses = less work per sample on phones */ pw = kind === 'long' ? 2.3 : 2.6, len = Math.floor(ctx.sampleRate * sec), buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * .35; d[i] = lp * Math.pow(1 - i / len, pw) * 1.6; } }
+    const cv = ctx.createConvolver(); cv.buffer = buf; cv.connect(verbOut()); return (sharedVerbs[kind] = cv);
+  }
+  const verbSend = (kind, amt) => { const gn = ctx.createGain(); gn.gain.value = amt; gn.connect(sharedVerb(kind)); return gn; };
+  function duck(t, depth) {   // the pads step back for a moment so the main arp and clears read clearly in the middle
+    if (!padBus) return; const g0 = padBus.gain; hold(g0, t); g0.setTargetAtTime(1 - depth, t, .025); g0.setTargetAtTime(1, t + .08, .16);   // Dec 20: softer dip (8 ms dips on every note ticked)
+  }
+  function echo() {   // tempo-synced ping-pong echo (dotted 8th each side), filtered soft
+    if (!echoN || echoN.ctx !== ctx) {
+      const inp = ctx.createGain(), hp = biq('highpass', 500, .5), lp = biq('lowpass', 4200, .4), dL = ctx.createDelay(2), dR = ctx.createDelay(2), fb = ctx.createGain(), pL = panner(-.6), pR = panner(.6), o = ctx.createGain();
+      fb.gain.value = .3; o.gain.value = .8; inp.connect(hp); hp.connect(lp); lp.connect(dL); dL.connect(pL); dL.connect(dR); dR.connect(pR); dR.connect(fb); fb.connect(dL); pL.connect(o); pR.connect(o); o.connect(master);
+      const w = ctx.createGain(); w.gain.value = .3; o.connect(w); w.connect(verbOut());
+      echoN = { ctx, inp, dL, dR, bpm: 0 };
+    }
+    if (echoN.bpm !== T.bpm) { echoN.bpm = T.bpm; const d = 45 / (T.bpm || 120); echoN.dL.delayTime.setTargetAtTime(d, ctx.currentTime, .05); echoN.dR.delayTime.setTargetAtTime(d, ctx.currentTime, .05); }
+    return echoN.inp;
+  }
+  function sendTo(src, dest, amt) { const w = ctx.createGain(); w.gain.value = amt; src.connect(w); w.connect(dest); return w; }
+  // SPARKLE: light highs that sprinkle in as the player chains clears (Level Designer: a run = clears within about 1.5 s of each other;
+  // diamond clears and band blasts are the most satisfying). Each clear in a run plays a few high chord-tone chimes on the 32nd grid,
+  // starting a step higher each time (the run climbs), and the AIR shelf opens up a little; it all settles once the run ends.
+  const RUN_GAP = 1.5;
+  function runSparkle(t, kind) {
+    G.run = t - (G.runAt == null ? -9 : G.runAt) < RUN_GAP ? (G.run || 0) + 1 : 1; G.runAt = t;
+    if (!ctx || T.muted || !G.on) return;
+    const heat = Math.min(1, (G.run - 1) / 8);
+    if (airShelf) { const a = airShelf.gain; hold(a, t); a.setTargetAtTime(3.5 * heat, t, .08); a.setTargetAtTime(0, t + RUN_GAP, 1.2); }
+    if (t - (G.sparkAt || -9) < .08) return;   // a blast clears many at once: one cascade G.sparkAt = t;
+    const ch = GPROG[Math.max(0, G.chord)] || GPROG[0], b = 84 + ch.root - (ch.root > 6 ? 12 : 0);
+    const tones = [0, ch.iv[1], ch.iv[2], ch.iv[3], 12, 12 + ch.iv[1], 12 + ch.iv[2], 12 + ch.iv[3], 24].map((iv) => b + iv);
+    const n = Math.min(7, (G.run < 2 ? 1 : 2 + Math.floor(G.run / 2)) + (kind === 'diamond' ? 2 : 0) + (kind === 'blast' ? 4 : 0));
+    const step = 15 / (T.bpm || 120) / 2, lvl = .016 + .014 * heat + (kind ? .006 : 0), first = Math.min(4, Math.floor((G.run - 1) / 2));
+    for (let i = 0; i < n; i++) chime(tones[Math.min(tones.length - 1, first + i)], t + .01 + i * step, lvl * (1 - i * .06));
+  }
+  function chime(m, at, lvl) {   // a soft glassy bell: sine + a light, fast-fading FM shimmer, panned, into the echo and the reverb
+    if (liveV + 2 > VOICE_CAP) return;
+    const f = hz(m), out = ctx.createGain(), pn = panner((Math.random() * 2 - 1) * .6), car = ctx.createOscillator(), mod = ctx.createOscillator(), mg = ctx.createGain();
+    car.frequency.value = f; mod.frequency.value = f * 3.5; mg.gain.setValueAtTime(f * .6, at); mg.gain.exponentialRampToValueAtTime(f * .01, at + .25); mod.connect(mg); mg.connect(car.frequency);
+    out.gain.setValueAtTime(0, at); out.gain.linearRampToValueAtTime(lvl, at + .003); out.gain.exponentialRampToValueAtTime(.0003, at + .9);
+    car.connect(out); out.connect(pn); pn.connect(master); sendTo(pn, echo(), .35); sendTo(pn, verbOut(), .5);
+    car.start(at); mod.start(at); car.stop(at + 1); mod.stop(at + 1); budget(2, car);
+  }
   let relMul = 1, lastVoice = null, voiceDest = null;   // voiceDest: send the next voices somewhere other than master (reverb)   // relMul stretches/shrinks every release (the game's Sustain); lastVoice = the newest voice's gain, for choking
   function voice(sound, m, when, len) {
     const gn = ctx.createGain(); gn.connect(master); if (voiceDest) gn.connect(voiceDest); const f = hz(m); lastVoice = { gn, at: when };
@@ -124,7 +228,7 @@
       const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 6; lp.frequency.setValueAtTime(4200, when); lp.frequency.exponentialRampToValueAtTime(700, when + .18); lp.connect(gn);
       const end = env(gn, when, .2, .004, len, .06); osc('sawtooth', f, when, end, lp); return; }
     if (sound === 'chip') {     // square wave, short and bright
-      const end = env(gn, when, .12, .001, len * .8, .02); osc('square', f, when, end, gn); return; }
+      const end = env(gn, when, .12, .001, len * .8, .02); osc('square', f, when, end, gn).type = 'square'; return; }   // chiptune keeps its raw square
     if (sound === 'bass') {     // an octave down: sine + triangle
       const end = env(gn, when, .5, .004, len, .08); osc('sine', f / 2, when, end, gn); const t2 = ctx.createGain(); t2.gain.value = .35; t2.connect(gn); osc('triangle', f / 2, when, end, t2); return; }
     return voice('pluck', m, when, len);
@@ -134,16 +238,14 @@
   let softVerbIn = null, softNoise = null;
   function softVerb() {
     if (softVerbIn && softVerbIn.context === ctx) return softVerbIn;
-    const len = Math.floor(ctx.sampleRate * 2.6), buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * .3; d[i] = lp * Math.pow(1 - i / len, 2.4) * 1.7; } }
-    const cv = ctx.createConvolver(); cv.buffer = buf; softVerbIn = ctx.createGain(); softVerbIn.connect(cv); cv.connect(master); return softVerbIn;
+    return (softVerbIn = verbSend('long', 1));
   }
   function noiseBuf() {
     if (softNoise && softNoise.sampleRate === ctx.sampleRate) return softNoise;
     const n = ctx.sampleRate, b = ctx.createBuffer(1, n, n), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; return (softNoise = b);
   }
   function softSynth(sound, gn, f, when, len) {
-    const send = (amt) => { const w = ctx.createGain(); w.gain.value = amt; gn.connect(w); w.connect(softVerb()); };
+    const send = (amt) => { const w = ctx.createGain(); w.gain.value = amt; gn.connect(w); w.connect(softVerb()); sendTo(gn, echo(), .12); };   // Dec 20: + a soft dotted-8th echo
     if (sound === 'milk') {     // milky: round sine + two softly detuned triangles (slow chorus), warm low-pass, no click
       const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.min(2400, f * 5); lp.Q.value = .3; lp.connect(gn);
       const end = env(gn, when, .3, .018, len, .5), tri = ctx.createGain(); tri.gain.value = .35; tri.connect(lp);
@@ -433,12 +535,25 @@
   let toastT = 0; function toast(m) { if (G.on) return; const el = $('toast');   // Phill: no pop-ups during the game
      el.textContent = m; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); }
 
-  $('startBtn').onclick = async () => {
-    ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9;
+  // SOUND BUFFER (Phill, Dec 29: release goes live without the BIG/SNAPPY test switch; phones use BIG). Phones get the BIG audio buffer
+  // ('playback': fewer crackles, a little more delay); everything else keeps the snappy default ('interactive').
+  const phone = matchMedia('(pointer: coarse)').matches;
+  const bufBig = () => phone;
+  async function audioStart(prog) {   // the first tap: unlock sound and load the samples (prog(done, total) reports real progress)
+    if (ctx) return;
+    const step = (k) => { try { prog && prog(k, 3); } catch (e) {} };
+    // Dec 20 (Phill: static, clicks, sound lagging on his phone): a bigger output buffer so the phone's audio thread doesn't run dry
+    // (dropouts are heard as crackle). Notes are started on the game's own clock, so the extra ~40 ms is the same for every sound.
+    try { ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: (OPT.smoothAudio === true || bufBig()) ? 'playback' : 'interactive' }); } catch (e) { ctx = new (window.AudioContext || window.webkitAudioContext)(); }   // Dec 20: bigger buffer held for Phill's pick; set SF_OPTS.smoothAudio = true to try it (no Settings switch)
+    master = ctx.createGain(); master.gain.value = .9 * (OPT.volume == null ? 1 : OPT.volume);
     // a gentle limiter on the way out: a clear's chord flourish could peak past full scale and crackle (clipping heard as a harsh stab)
-    const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -8; lim.knee.value = 6; lim.ratio.value = 10; lim.attack.value = .003; lim.release.value = .2; master.connect(lim); lim.connect(ctx.destination);
+    const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -8; lim.knee.value = 6; lim.ratio.value = 10; lim.attack.value = .003; lim.release.value = .2; lim.connect(ctx.destination); mixBuild(lim);   // Dec 20: the mix bus (EQ, air, glue) now sits before the limiter
     try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1500))]); } catch (e) {}
-    await Promise.race([Promise.all([loadPluck(), loadSamples()]), new Promise((r) => setTimeout(r, 4000))]);
+    step(1); let k = 1; const one = (p) => p.then(() => step(++k));
+    await Promise.race([Promise.all([one(loadPluck()), one(loadSamples())]), new Promise((r) => setTimeout(r, 4000))]);
+  }
+  $('startBtn').onclick = async () => {
+    await audioStart();
     realign(); $('title').hidden = true;
     if (window.STACK_GAME_ONLY) { $('gExit').hidden = true; $('goToy').hidden = true; gStart(); gTut(true); return; }   // Stack Fall's own page: straight into the game, no toy
     $('bar').hidden = false; toast('Slide along the bottom to move. Slide a thumb sideways above it to aim, like a trackpad.');
@@ -758,6 +873,7 @@
           if (best >= 1) break; gCount--; const alt = gPiece(x, py, k2, fa, need, Rf), sc = canHit(alt, solids); if (sc > best) { best = sc; bestSt = alt; } }
         st = bestSt; G.reach = (G.reach || []).concat([[q.k, orig, best]]).slice(-200);
       }
+      if (q.wv) st.wv = q.wv;   // build / squeeze / surge (waves test)
       G.stacks.push(st); if (baseY != null && py > 0 && G.cleared > 0) burst(x, py, st.col || '#FDE8B9', now(), 10);   // shapes filling a gap pop in with a sparkle
     }
     if (LASER && !campOn && Math.random() < .55 && G.stacks.filter((o) => o.prism && !o.blue).length < 3) {   // Phill (laser version): more diamonds
@@ -805,7 +921,82 @@
     6: [[[.2, 0], [.5, -50], [.8, 0], [.2, -170], [.5, -220], [.8, -170]], [[.2, 0], [.8, 0], [.5, -90], [.2, -190], [.8, -190], [.5, -280]]],
   };
   const campStage = (l) => l === 1 || l === 6 ? 'breather' : l === 10 ? 'boss' : l === 9 ? 'spike' : l === 5 ? 'twist' : l >= 7 ? 'test' : 'learn';
+  // ---------- BUILD, SQUEEZE, SURGE (Phill, Dec 20; plan: https://claude.ai/artifact/UC4QDWzuprqB2Md8tuY9JC) ----------
+  // Test page only (waves.html sets window.SF_WAVES), World 1 only for now. Every level is one wave that cascades in as one stream:
+  //  BUILD   a hand-made set piece laid out on one smooth aim path (no random scatter), all openings facing down.
+  //  SQUEEZE extra shapes timed to crowd in with the diamond: a "gate" right under it (clear it to reach the diamond) and flankers at
+  //          the sides, outside the rainbow, that have to be cleared by hand before they sink into the pitch zone.
+  //  SURGE   a diamond with shapes sitting on its ray angles above it, so one steady aim lights several at once (the payoff).
+  // Mechanics are untouched: same shapes, light times, diamonds, fall speed, reach check (canHit), lives, band and boss.
+  const WAVES = !!window.SF_WAVES;
+  const WAVE_BUILD = {   // [x 0-1, y px above the piece's bottom row]; the aim sweeps through them in order
+    sweep3: [[.2, 0], [.5, -60], [.8, -120]],
+    sweepV: [[.5, 0], [.33, -110], [.67, -110], [.15, -220], [.85, -220]],
+    stairs: [[.2, 0], [.5, -95], [.8, -190]],
+    mirror: [[.2, 0], [.8, 0], [.35, -130], [.65, -130]],
+    cups: [[.2, 0], [.5, -40], [.8, 0]],
+    zigzag: [[.25, 0], [.75, -95], [.25, -190], [.75, -285]],
+  };
+  // the rainbow's ray slots above a diamond: [angle in degrees (-90 = straight up), distance px]; inner ring first, then the outer one
+  // between them. 7 rays span ~109 degrees, 18 apart, so every other ray gets a shape on the inner ring.
+  const SURGE_SLOTS = [[-90, 195], [-126, 195], [-54, 195], [-108, 350], [-72, 350]];
+  // BIG SURGE (Phill, Dec 20: "surges don't feel big enough"): a clear diamond with a BLUE one in its middle slot. The clear one's side
+  // rays light the inner pair; its middle ray feeds the blue one, whose 11 rays (15 deg apart) light a ring of three above it and, through
+  // the gaps in that ring, two more further up: 7 shapes from one steady aim. [dx, dy] in px from the clear diamond; kept within
+  // +-120 px sideways so it fits a narrow phone.
+  const BIG_BLUE = [0, -195];
+  const BIG_SLOTS = [[-115, -158], [115, -158], [0, -410], [-107, -381], [107, -381], [-104, -500], [104, -500]];
+  // World 1 script (level 1-10): build piece, squeeze (0 none, 1 gate, 2 gate + flanker, 3 gate + both flankers), then its surges in
+  // order ('S' = a 5-shape rainbow, 'D' = the 7-shape big surge). Phill: payoffs clear more shapes, more often, so every level has
+  // at least one 5-shape surge and most have a big one.
+  const WAVE_W1 = [
+    { b: 'sweep3', sq: 0, su: ['S'] }, { b: 'stairs', sq: 1, su: ['S', 'D'] }, { b: 'mirror', sq: 1, su: ['D'] }, { b: 'sweep3', sq: 2, su: ['S', 'D'] },
+    { b: 'cups', sq: 2, su: ['D', 'S'] }, { b: 'sweep3', sq: 0, su: ['D'] }, { b: 'zigzag', sq: 2, su: ['S', 'D'] }, { b: 'sweepV', sq: 3, su: ['D', 'D'] },
+    { b: 'sweep3', sq: 3, su: ['S', 'D', 'D'] }, { b: null, sq: 0, su: ['D'] },
+  ];
+  function wavePieces(w, l) {
+    const sc = WAVE_W1[l - 1], kinds = W_KINDS[0], out = [], stage = campStage(l), easyNeed = stage === 'breather' || stage === 'boss' ? 2 + Math.round(w * .3) : undefined;
+    const kind = () => RND(kinds), top = () => out.length ? Math.min(...out.map((q) => q.y)) : 0;
+    if (sc.b) for (const [x, y] of WAVE_BUILD[sc.b]) out.push({ x, y, k: kind(), f: 'down', need: easyNeed, wv: 'build' });
+    const surge = (sq, big, first) => {   // one squeeze + surge clump above what's there (the gate only on a level's first clump)
+      const gap = out.length ? 230 - 30 * sq : 0, dy = out.length ? top() - gap - 110 : 0, Rf = Math.min(46, W * .115), edge = (Rf + EDGE_GAP + 116) / W, cx = edge >= .5 ? .5 : clamp(RND([.42, .5, .58]), edge, 1 - edge);   // a harder squeeze crowds in sooner; narrow screens keep the rainbow centred so its side shapes aren't squashed against the edge
+      const fx = (dx) => cx + dx / W, shape = (dx, ddy) => out.push({ x: fx(dx), y: dy + ddy, k: kind(), f: 'down', need: easyNeed, wv: 'surge' });
+      if (sq >= 1 && first) out.push({ x: cx, y: dy + 110, k: kind(), f: 'down', wv: 'squeeze' });   // the gate, right under the diamond
+      out.push({ x: cx, y: dy, k: 'prism', wv: 'surge' });
+      if (big) { out.push({ x: fx(BIG_BLUE[0]), y: dy + BIG_BLUE[1], k: 'blue', wv: 'surge' }); for (const [dx, ddy] of BIG_SLOTS) shape(dx, ddy); }
+      else for (const [a, r] of SURGE_SLOTS) { const ra = a * Math.PI / 180; shape(Math.cos(ra) * r, Math.sin(ra) * r); }
+      const flank = sq >= 3 ? [.12, .88] : sq === 2 ? [RND([.12, .88])] : [];
+      for (const x of flank) out.push({ x, y: dy + 40, k: kind(), f: 'down', wv: 'squeeze' });   // outside the rainbow: clear these by hand
+    };
+    sc.su.forEach((k, i) => surge(sc.sq, k === 'D', i === 0));
+    return out;
+  }
+  const waveOn = () => WAVES && G.camp && G.world === 1;
+  // the phase the player is in right now (Sound Designer hooks the surge payoff on G.wave): 'surge' while a diamond's rainbow is lighting
+  // a shape, otherwise the phase of the lowest live shape on screen; '' when the test isn't on
+  function waveStep() { const was = G.wave; waveCalc(); if (G.wave !== was) waveSound(was, G.wave, now()); }
+  // SURGE SOUNDS (Sound Designer's hook, built Dec 20): entering a surge plays a rising glassy run up the chord (two octaves, in 16ths,
+  // with the air shelf opening); leaving it after a clear lands a soft high resolve. Same chime voice as the run sparkle, so it melds.
+  function waveSound(from, to, t) {
+    sfEmit('wave', { from, to });
+    if (!ctx || T.muted || !G.on) return;
+    const ch = GPROG[Math.max(0, G.chord)] || GPROG[0], b = 72 + ch.root - (ch.root > 6 ? 12 : 0), step = 15 / (T.bpm || 120);
+    if (to === 'surge' && t - (G.surgeAt || -9) > 1.5) { G.surgeAt = t;
+      const tones = [0, ch.iv[1], ch.iv[2], ch.iv[3], 12, 12 + ch.iv[1], 12 + ch.iv[2], 12 + ch.iv[3], 24].map((iv) => b + iv);
+      tones.forEach((m, i) => chime(m, t + .01 + i * step, .014 + .0015 * i));   // Dec 20 (Phill via PM): a little quieter
+      if (airShelf) { const a = airShelf.gain; hold(a, t); a.setTargetAtTime(2, t, .15); a.setTargetAtTime(0, t + tones.length * step + .4, 1.2); }
+    } else if (from === 'surge' && t - (G.runAt == null ? -9 : G.runAt) < 1.2 && t - (G.surgeEndAt || -9) > 1.5) { G.surgeEndAt = t;
+      chime(b + 24, t + .02, .02); chime(b + 24 + ch.iv[2], t + .02 + step * 2, .016); }
+  }
+  function waveCalc() {
+    if (!waveOn()) { G.wave = ''; return; }
+    const live = G.stacks.filter((s) => s.wv && clearable(s) && s.y + s.R > 0);
+    if (live.some((s) => s.litOn)) { G.wave = 'surge'; return; }
+    let low = null; for (const s of live) if (!low || s.y > low.y) low = s;
+    G.wave = low ? low.wv : 'build';
+  }
   function campPieces(w, l) {   // one level's formation: pieces {x, y, k, f, need?} like the FORM patterns
+    if (WAVES && w === 1) return wavePieces(w, l);
     const stage = campStage(l), easy = stage === 'breather' || stage === 'boss';
     const n = easy ? 3 : stage === 'learn' ? (l >= 3 ? 4 : 3) : stage === 'twist' ? 4 : stage === 'test' ? 5 : 6;
     let kinds = []; for (let k = 0; k < w; k++) kinds = kinds.concat(W_KINDS[k]);
@@ -829,7 +1020,7 @@
     G.world = w; G.lives = CAMP_LIVES; G.lvlNext = 1; G.lvlNow = 1; G.bossOn = false; G.bossWon = false; G.worldDone = false; G.band = null; G.fast = false;
     SCALE = WORLDS[w - 1].scale.map((i) => (i + WORLD_HOME(w)) % 12); GPROG = worldProg(w); MEL_Q = worldMelody(GPROG); MEL_LEAD = melLead(MEL_Q);
     G.formNo = 0; G.lastForm = null; G.ct0 = t; G.chord = -1; G.melNext = null; G.arpNext = null; G.melRoles = null; if ($('gChord')) $('gChord').textContent = GPROG[0].name;
-    G.worldT0 = t; G.worldIntro = t; gHud();
+    G.worldT0 = t; G.worldIntro = t; gHud(); sfEmit('world', { world: w });
   }
   function campDirector(t) {   // the next level's formation once the last one has come in; level 10 also brings the black hole boss
     if (G.lvlNext > 10) return;
@@ -838,7 +1029,7 @@
     const n = G.lvlNext, Rf = Math.min(46, W * .115); G.spawning = n;
     gFormation(Math.min(-Rf - 20, highest - 70 - Rf));
     G.spawning = 0; for (const s of G.stacks) if (s.lvl == null) s.lvl = n;
-    if (n === 10) { G.bossOn = true; G.sweetNext = t; }
+    if (n === 10) { G.bossOn = true; G.sweetNext = t; sfEmit('boss', { world: G.world }); }
     G.lvlNext++; G.spawnNext = t + .5;
   }
   function campStep(t) {   // which level you're on, level events, and the end of a world
@@ -849,7 +1040,7 @@
     if (G.bossWon && !G.worldDone) {   // world cleared: everything left blasts away, a short break, then the next world
       G.worldDone = true; G.band = null;
       for (const s of [...G.stacks]) { if (s.y + s.R < 0) { G.stacks = G.stacks.filter((x) => x !== s); continue; } if (clearable(s)) gClear(s, t); else { burst(s.x, s.y, s.col || '#BFF3FF', t, 12); G.stacks = G.stacks.filter((x) => x !== s); } }
-      G.lvlBreak = t + WORLD_BREAK; gHud();
+      G.lvlBreak = t + WORLD_BREAK; gHud(); sfEmit('worldDone', { world: G.world, score: Math.round(G.score), best: G.best });
     }
   }
   function campDeath(t) {   // a shape reached the bottom: lose a life and try the level again; the 3rd one restarts the world
@@ -857,11 +1048,11 @@
     for (const s of G.stacks) if (s.y + s.R > 0) burst(s.x, s.y, s.col || '#BFF3FF', t, 10);
     G.stacks = []; T.balls = []; G.sweet = null; G.orb = null; G.fast = false; G.shieldIcon = null; G.band = null; G.bossOn = false; G.bossWon = false;
     burnSound(t, null); bhDrone(t, false); dronesStopAll(); lzPadOff(t);
-    if (G.lives <= 0) setWorld(G.world, t); else G.lvlNext = G.lvlNow;
+    if (G.lives <= 0) { const reached = G.lvlNow, w = G.world; setWorld(G.world, t); sfEmit('outOfLives', { world: w, reached, score: Math.round(G.score), best: G.best }); } else G.lvlNext = G.lvlNow;
     G.lvlBreak = t + DEATH_BREAK; G.worldDone = false; gHud();
   }
   function campWin(t) {   // all 100 levels: the win screen (with the option to keep playing endless)
-    G.camp = false; G.won = true; G.band = null; gOver(t, 'win');
+    G.camp = false; G.won = true; G.band = null; gOver(t, 'win'); sfEmit('win', { score: Math.round(G.score) });
   }
   // ---------- COLOUR BLAST BAND (Phill, Dec 10) ----------
   // A band of shifting colour rises from the bottom edge into the lower third, behind the shapes: always on level 9 and the boss, and
@@ -891,20 +1082,21 @@
   }
   function bandBlast(t, top) {
     if (!T.muted && ctx) blastSound(t);
-    for (const s of [...G.stacks]) { if (!clearable(s) || s.y + s.R * .4 < top) continue; for (let q = 0; q < 3; q++) burst(s.x, s.y, `hsl(${Math.random() * 360},95%,62%)`, t, 14); gClear(s, t); }
+    for (const s of [...G.stacks]) { if (!clearable(s) || s.y + s.R * .4 < top) continue; for (let q = 0; q < 3; q++) burst(s.x, s.y, `hsl(${Math.random() * 360},95%,62%)`, t, 14); G.clrKind = 'blast'; gClear(s, t); G.clrKind = null; }
     G.band.gone = t; G.band.blastAt = t; G.bandNext = t + BAND_GAP; G.sightCache = null;
   }
   // LEVEL UP (test, Phill Dec 11): a light wave sweeps up from the cannon, a row of 10 level pips shows under the top bar with the new one popping, and the HUD counter pulses. No text.
   const LVLUP_SEC = 2.2;
   function lvlUpShow(t, n) {
-    G.lvlUp = { t0: t, n }; recPush(['l', r3(t), G.world, n]); const el = $('gLvl');
+    G.lvlUp = { t0: t, n }; sfEmit('level', { world: G.world, n }); recPush(['l', r3(t), G.world, n]); const el = $('gLvl');
     if (el) { el.classList.remove('lvlpop'); void el.offsetWidth; el.classList.add('lvlpop'); }
   }
   function drawLvlUp(t) {
     const L = G.lvlUp; if (!L) return; const e = t - L.t0; if (e > LVLUP_SEC) { G.lvlUp = null; return; }
     const hue = (G.world * 36 + 180) % 360, ease = (x) => 1 - Math.pow(1 - clamp(x, 0, 1), 3);
     g.save(); g.globalCompositeOperation = 'lighter';
-    const p = ease(e / .9), y0 = H - stripH(), y = y0 - p * y0, wa = (1 - clamp((e - .6) / .4, 0, 1));   // the wave
+    const acc = WORLD_LOOK[lookWorld() - 1].accent;
+    const p = ease(e / .9), y0 = H - stripH(), y = y0 - p * y0, wa = RM() ? 0 : (1 - clamp((e - .6) / .4, 0, 1));   // the wave
     if (wa > 0) {
       const grd = g.createLinearGradient(0, y - 6, 0, y + 70);
       grd.addColorStop(0, `hsla(${hue},100%,75%,${.55 * wa})`); grd.addColorStop(.12, `hsla(${hue + 30},100%,60%,${.25 * wa})`); grd.addColorStop(1, `hsla(${hue + 60},100%,50%,0)`);
@@ -914,9 +1106,11 @@
     { const ta = e < .08 ? e / .08 : Math.pow(1 - clamp((e - .25) / 1.95, 0, 1), 1.6), txt = `Level ${L.n}`;   // Phill: full-screen "Level N", flashes in fast, fades slowly
       let fs = Math.min(W * .26, H * .2); g.font = `900 ${fs}px system-ui, -apple-system, Segoe UI, sans-serif`; const tw = g.measureText(txt).width;
       if (tw > W * .9) { fs *= W * .9 / tw; g.font = `900 ${fs}px system-ui, -apple-system, Segoe UI, sans-serif`; }
-      const sc = 1 + .06 * (1 - ease(e / .5)); g.save(); g.translate(W / 2, H * .42); g.scale(sc, sc); g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.shadowColor = `hsla(${hue},100%,60%,${ta})`; g.shadowBlur = 30; g.fillStyle = `hsla(${hue},100%,${e < .15 ? 95 : 72}%,${.9 * ta})`; g.fillText(txt, 0, 0);
-      g.shadowBlur = 0; g.lineWidth = 1.5; g.strokeStyle = `rgba(255,255,255,${.6 * ta})`; g.strokeText(txt, 0, 0); g.restore(); }
+      // Dot (P2): large faint text behind play, no glow; Space Grotesk, the world's accent
+      const sc = RM() ? 1 : 1 + .06 * (1 - ease(e / .5)); g.save(); g.translate(W / 2, H * .42); g.scale(sc, sc); g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = `700 ${fs}px "Space Grotesk", system-ui, sans-serif`;
+      g.fillStyle = rgba(acc, .16 * ta); g.fillText(txt, 0, 0);
+      g.lineWidth = 1.5; g.strokeStyle = rgba(acc, .45 * ta); g.strokeText(txt, 0, 0); g.restore(); }
     const pa = clamp(e / .25, 0, 1) * (1 - clamp((e - 1.2) / .4, 0, 1)), gap = Math.min(26, W / 14), px0 = W / 2 - gap * 4.5, py = 74;   // the pips
     for (let i = 1; i <= 10; i++) {
       const x = px0 + (i - 1) * gap, done = i < L.n, now_ = i === L.n;
@@ -930,26 +1124,26 @@
   }
   function drawWorldIntro(t) {   // Phill: the world's name slowly fades in when you enter it
     if (G.worldIntro == null) return; const e = t - G.worldIntro, D = 4.2; if (e > D || e < 0) { if (e > D) G.worldIntro = null; return; }
-    const a = e < 1.6 ? Math.pow(e / 1.6, 1.4) : e < 3 ? 1 : 1 - (e - 3) / 1.2, hue = (G.world * 36 + 180) % 360, title = WORLD_TITLE[G.world - 1];
-    g.save(); g.textAlign = 'center'; g.textBaseline = 'middle'; const cy = H * .4, drift = (1 - Math.min(1, e / 1.6)) * 14;
+    const a = e < 1.6 ? Math.pow(e / 1.6, 1.4) : e < 3 ? 1 : 1 - (e - 3) / 1.2, title = WORLD_TITLE[G.world - 1], acc = WORLD_LOOK[G.world - 1].accent;
+    g.save(); g.textAlign = 'center'; g.textBaseline = 'middle'; const cy = H * .4, drift = RM() ? 0 : (1 - Math.min(1, e / 1.6)) * 14;
     g.font = `700 ${Math.min(22, W * .055)}px system-ui, -apple-system, Segoe UI, sans-serif`; g.fillStyle = `rgba(255,244,234,${.75 * a})`;
     g.fillText(`World ${G.world}`.toUpperCase().split('').join(String.fromCharCode(8202)), W / 2, cy - Math.min(46, W * .11) + drift);
-    let fs = Math.min(W * .13, 64); g.font = `900 ${fs}px system-ui, -apple-system, Segoe UI, sans-serif`; const tw = g.measureText(title).width;
-    if (tw > W * .9) { fs *= W * .9 / tw; g.font = `900 ${fs}px system-ui, -apple-system, Segoe UI, sans-serif`; }
-    g.shadowColor = `hsla(${hue},100%,60%,${a})`; g.shadowBlur = 28; g.fillStyle = `hsla(${hue},100%,75%,${a})`; g.fillText(title, W / 2, cy + drift);
-    g.shadowBlur = 0; g.font = `600 ${Math.min(15, W * .04)}px system-ui, sans-serif`; g.fillStyle = `hsla(${hue},80%,80%,${.6 * a})`;
-    g.fillText(`${PCN[WORLD_HOME(G.world)]} ${WORLDS[G.world - 1].scaleName}`, W / 2, cy + fs * .75 + drift);
+    let fs = Math.min(W * .12, 56); g.font = `700 ${fs}px "Space Grotesk", system-ui, sans-serif`; const tw = g.measureText(title).width;
+    if (tw > W * .9) { fs *= W * .9 / tw; g.font = `700 ${fs}px "Space Grotesk", system-ui, sans-serif`; }
+    g.fillStyle = rgba(acc, a); g.fillText(title, W / 2, cy + drift);
+    const rw = Math.min(W * .5, tw * .6) * Math.min(1, e / .6); g.fillStyle = rgba(acc, .7 * a); g.fillRect(W / 2 - rw / 2, cy + fs * .55 + drift, rw, 1.5);   // Dot: one accent rule
+    g.font = `600 ${Math.min(15, W * .04)}px system-ui, sans-serif`; g.fillStyle = rgba('#FDE8B9', .75 * a);
+    g.fillText(`${PCN[WORLD_HOME(G.world)]} ${WORLDS[G.world - 1].scaleName}`, W / 2, cy + fs * .95 + drift);
     g.restore();
   }
   function drawBand(t) {
     const b = G.band; if (!b) return; const top = bandY(t), bot = H, a = b.gone ? Math.max(0, 1 - (t - b.gone) / .5) : 1, k = b.charge;
     g.save(); g.globalCompositeOperation = 'lighter';
-    const grd = g.createLinearGradient(0, 0, W, 0), sh = (t * 60) % 360;
-    for (let q = 0; q <= 6; q++) grd.addColorStop(q / 6, `hsla(${(sh + q * 60) % 360},95%,60%,${(.07 + .22 * k) * a})`);
-    g.fillStyle = grd; g.fillRect(0, top, W, bot - top);
-    const fade = g.createLinearGradient(0, top, 0, top + 70); fade.addColorStop(0, `rgba(255,255,255,${(.10 + .25 * k) * a})`); fade.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = fade; g.fillRect(0, top, W, 70);
-    g.lineWidth = 2 + 3 * k; g.strokeStyle = `hsla(${(sh + 180) % 360},100%,72%,${(.45 + .5 * k) * a})`; g.beginPath(); g.moveTo(0, top); g.lineTo(W, top); g.stroke();
-    if (b.blastAt && t - b.blastAt < .5) { g.fillStyle = `rgba(255,255,255,${.35 * (1 - (t - b.blastAt) / .5)})`; g.fillRect(0, top, W, bot - top); }
+    g.fillStyle = rgba('#AC4FFB', (.08 + .10 * k) * a); g.fillRect(0, top, W, bot - top);   // Dot (P2): violet, brighter as it charges
+    const fade = g.createLinearGradient(0, top, 0, top + 60); fade.addColorStop(0, rgba('#BFF3FF', (.05 + .12 * k) * a)); fade.addColorStop(1, rgba('#BFF3FF', 0)); g.fillStyle = fade; g.fillRect(0, top, W, 60);
+    g.lineWidth = 1.5; g.strokeStyle = rgba('#BFF3FF', .65 * a); g.beginPath(); g.moveTo(0, top); g.lineTo(W, top); g.stroke();   // ice leading line
+    if (k > 0) { g.strokeStyle = rgba('#BFF3FF', .9 * a); g.lineWidth = 2; g.beginPath(); g.moveTo(0, top); g.lineTo(W * k, top); g.stroke(); }   // the charge runs along the line
+    if (b.blastAt && t - b.blastAt < .18) { g.fillStyle = rgba('#FFF4EA', .26 * (1 - (t - b.blastAt) / .18)); g.fillRect(0, top, W, bot - top); }   // one band-only crest
     g.restore();
   }
   function barrierRow(baseY) {   // Phill (Dec 8): one at a time, scattered, with lots of room around each so nothing gets in the way
@@ -1020,19 +1214,19 @@
     s.fx.push({ at: t, i: n.i, o: n.o, len: .12, soft: true });
     if (T.muted || !ctx) return; const when = t + .005, m = n.m - gBend(s), pk = SOFT_GAIN * (.45 + .55 * Math.pow(.6, Math.max(0, k - 1)));
     const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); lp.type = 'lowpass'; lp.frequency.value = 2600; lp.Q.value = .5;   // Dec 11 (Phill): a little more high end
-    lp.connect(out); out.connect(master); wet.gain.value = .45; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
+    lp.connect(out); out.connect(master); wet.gain.value = .45; out.connect(wet); wet.connect(bhVerb());
     out.gain.setValueAtTime(0, when); out.gain.linearRampToValueAtTime(pk, when + SOFT_ATK); out.gain.setValueAtTime(pk, when + SOFT_ATK + SOFT_HOLD); out.gain.exponentialRampToValueAtTime(.0001, when + SOFT_ATK + SOFT_HOLD + SOFT_REL);
     const end = when + SOFT_ATK + SOFT_HOLD + SOFT_REL + .05;
-    for (const [type, det, g0] of [['sine', -6, .6], ['triangle', 6, .45], ['sawtooth', 3, .05]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; o.connect(og); og.connect(lp); o.start(when); o.stop(end); }
+    if (liveV + 2 > VOICE_CAP) return;
+    for (const [type, det, g0] of [['sine', -6, .62], ['triangle', 6, .47]]) { const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; o.connect(og); og.connect(lp); o.start(when); o.stop(end); if (type === 'triangle') budget(2, o); }   // Dec 22: 2 voices (was 3), skipped when busy
   }
   let bankVerbIn = null;
   function bankVerb() {   // the player's own sound, sent into a 2.2 s reverb
     if (bankVerbIn && bankVerbIn.context === ctx) return bankVerbIn;
-    const len = Math.floor(ctx.sampleRate * 2.2), buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * .4; d[i] = lp * Math.pow(1 - i / len, 2.5) * 1.5; } }
-    const cv = ctx.createConvolver(); cv.buffer = buf; bankVerbIn = ctx.createGain(); bankVerbIn.gain.value = .6; bankVerbIn.connect(cv); cv.connect(master); return bankVerbIn;
+    return (bankVerbIn = verbSend('short', .6));
   }
   function gPlay(s, m, when) {
+    duck(when, .22);   // Dec 20: pads lean back under the main arp
     relMul = susRel(); voice(s.sound, m, when, susLen()); relMul = 1;
     const prev = s.lastV; s.lastV = lastVoice;
     if (prev) { const gn = prev.gn.gain, cut = Math.max(when, prev.at + susHold());   // choke the shape's previous note once its sustain is used up
@@ -1047,18 +1241,18 @@
     // Phill (9:26 PM): in key and inside the progression, so the melody now walks the current chord's own tones (no tensions)
     const root = 72 + ch.root - (ch.root > 6 ? 12 : 0), ct = [ch.iv[1], ch.iv[2], 12, ch.iv[3]], m = root + (step[0] === 't' ? ct[+step[1] + 1] : ch.iv[+step[1] * 2]);
     if (LASER) return bhStreamNote(m, t, 30 / T.bpm);   // Phill (Dec 7): light streams in, so the melody plays 8th notes with noise and reverb
-    const out = ctx.createGain(), wet = ctx.createGain(); out.connect(master); out.connect(wet); wet.gain.value = .55; wet.connect(bhVerb()); bhVerb().connect(master);
+    const out = ctx.createGain(), wet = ctx.createGain(); out.connect(master); out.connect(wet); wet.gain.value = .55; wet.connect(bhVerb());
     out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.16, t + .006); out.gain.exponentialRampToValueAtTime(.0005, t + 1.4);
-    for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .35], [3.01, 'sine', .12]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(t); o.stop(t + 1.5); }
+    for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .35], [3.01, 'sine', .12]]) { const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(t); o.stop(t + 1.5); }
   }
   // BLACK HOLE STREAM (Phill, Dec 7, laser game): each melody note SUSTAINS (slow swell, held until about the next note), with a
   // breath of white noise tuned around the note and a lot of reverb. Under it, one sustained ROOT note (the current chord's root)
   // whose vibrato gets faster as the hole fills up (bhDrone).
   function bhStreamNote(m, t, len0) {
     const len = len0 || (G.bhPer || HOLE_FEED) * 1.15, out = ctx.createGain(), wet = ctx.createGain();
-    out.connect(master); out.connect(wet); wet.gain.value = 1.1; wet.connect(bhVerb()); bhVerb().connect(master);
+    out.connect(master); out.connect(wet); wet.gain.value = 1.1; wet.connect(bhVerb());
     out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.07, t + Math.min(.18, len * .3)); out.gain.setTargetAtTime(.05, t + len * .35, .2); out.gain.setTargetAtTime(0, t + len, .08);
-    for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .3], [3.01, 'sine', .08]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(t); o.stop(t + len + 1.2); }
+    for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .3], [3.01, 'sine', .08]]) { const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(t); o.stop(t + len + 1.2); }
     const nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     const nz = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), ng = ctx.createGain(); nz.buffer = nb; nz.loop = true; bp.type = 'bandpass'; bp.frequency.value = Math.min(9000, hz(m) * 4); bp.Q.value = 1.6; ng.gain.value = .55;
     nz.connect(bp); bp.connect(ng); ng.connect(out); nz.start(t); nz.stop(t + len + 1.2);
@@ -1073,13 +1267,13 @@
     if (!ctx) return; if (h === false) G.bhFedAt = -9;   // false = stop now (pause, game over, exit)
     if (h && !T.muted && !G.over && !G.paused) { G.bhFedAt = t; G.bhDroneHole = h; }
     const live = G.bhDroneHole && G.stacks.includes(G.bhDroneHole) && t - (G.bhFedAt || -9) < .4 && !T.muted && !G.over && !G.paused;
-    if (!live) { if (bhD) { const d = bhD; bhD = null; d.out.gain.cancelScheduledValues(ctx.currentTime); d.out.gain.setTargetAtTime(0, ctx.currentTime, .15); setTimeout(() => d.stop.forEach((n) => { try { n.stop(); } catch (e) {} }), 1200); } return; }
+    if (!live) { if (bhD) { const d = bhD; bhD = null; hold(d.out.gain, ctx.currentTime); d.out.gain.setTargetAtTime(0, ctx.currentTime, .15);   /* Dec 20: hold first (a bare cancel jumped and clicked) */ setTimeout(() => d.stop.forEach((n) => { try { n.stop(); } catch (e) {} }), 1200); } return; }
     const hh = G.bhDroneHole, ct = ctx.currentTime, ch = GPROG[Math.max(0, G.chord)] || GPROG[0], m = 48 + ch.root - (ch.root > 6 ? 12 : 0);
     if (!bhD) {
       const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); out.gain.value = 0; lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = .8;
-      lp.connect(out); out.connect(master); out.connect(wet); wet.gain.value = .6; wet.connect(bhVerb()); bhVerb().connect(master);
+      lp.connect(out); out.connect(padOut()); out.connect(wet); wet.gain.value = .6; wet.connect(bhVerb());
       const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 1.5; lg.gain.value = 0; lfo.connect(lg); lfo.start();
-      const oscs = [['sawtooth', -6, .3], ['sawtooth', 6, .3], ['sine', 0, .8]].map(([type, det, g0]) => { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; lg.connect(o.frequency); o.connect(og); og.connect(lp); o.start(); return o; });
+      const oscs = [['sawtooth', -6, .3], ['sawtooth', 6, .3], ['sine', 0, .8]].map(([type, det, g0]) => { const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; lg.connect(o.frequency); o.connect(og); og.connect(lp); o.start(); return o; });
       bhD = { out, oscs, lfo, lg, m, stop: [...oscs, lfo] }; out.gain.setTargetAtTime(.06, ct, .3);
     }
     if (bhD.m !== m) { bhD.m = m; for (const o of bhD.oscs) o.frequency.setTargetAtTime(hz(m), ct, .08); }
@@ -1104,12 +1298,12 @@
     for (let q = 0; q < k; q++) notes.push(notes.shift() + 12);
     const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain();
     lp.type = 'lowpass'; lp.Q.value = 1.2; lp.frequency.setValueAtTime(700, w); lp.frequency.linearRampToValueAtTime(1500 + k * 300, w + .09); lp.frequency.exponentialRampToValueAtTime(600, w + .8);
-    lp.connect(out); out.connect(master); out.connect(wet); wet.gain.value = .5; wet.connect(bhVerb()); bhVerb().connect(master);
+    lp.connect(out); out.connect(wideOut()); out.connect(wet); wet.gain.value = .5; wet.connect(bhVerb());
     out.gain.value = .055;
     notes.forEach((m, i) => { const s0 = w + i * .018, ng = ctx.createGain(); ng.connect(lp);   // the strum
       ng.gain.setValueAtTime(0, s0); ng.gain.linearRampToValueAtTime(1, s0 + .07); ng.gain.exponentialRampToValueAtTime(.001, s0 + .85);   // soft attack, then fades
       for (const [type, det, g0] of [['sawtooth', -7, .35], ['sawtooth', 7, .35], ['triangle', 0, .6]]) {
-        const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; o.connect(og); og.connect(ng); o.start(s0); o.stop(s0 + .9); } });
+        const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.frequency.value = hz(m); o.detune.value = det; og.gain.value = g0; o.connect(og); og.connect(ng); o.start(s0); o.stop(s0 + .9); } });
   }
   function drawRings(s, t) {   // colourful neon rings, each a turning band of hues; a crossing flashes it bright and thick
     if (!s.rings) return; g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
@@ -1124,16 +1318,14 @@
     const ch = GPROG[0], root = 72 + ch.root;
     [[root + ch.iv[1], 0], [root, .16], [root + 12, .32]].forEach(   // Phill (Dec 8): the home chord's own 3rd (minor in level 2), so it's in key
     ([m, d]) => {
-      const out = ctx.createGain(), wet = ctx.createGain(); out.connect(master); out.connect(wet); wet.gain.value = .6; wet.connect(bhVerb()); bhVerb().connect(master);
+      const out = ctx.createGain(), wet = ctx.createGain(); out.connect(master); out.connect(wet); wet.gain.value = .6; wet.connect(bhVerb());
       const w = t + d; out.gain.setValueAtTime(0, w); out.gain.linearRampToValueAtTime(.17, w + .006); out.gain.exponentialRampToValueAtTime(.0005, w + 2.2);
-      for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .35], [3.01, 'sine', .12]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(w); o.stop(w + 2.3); } });
+      for (const [mul, type, g0] of [[1, 'triangle', 1], [2, 'sine', .35], [3.01, 'sine', .12]]) { const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.frequency.value = hz(m) * mul; og.gain.value = g0; o.connect(og); og.connect(out); o.start(w); o.stop(w + 2.3); } });
   }
   let bhVerbNode = null;
   function bhVerb() {   // a longer, softer reverb than the beams': 3.4 s tail
     if (bhVerbNode && bhVerbNode.context === ctx) return bhVerbNode;
-    const len = Math.floor(ctx.sampleRate * 3.4), buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * .35; d[i] = lp * Math.pow(1 - i / len, 2.2) * 1.6; } }
-    bhVerbNode = ctx.createConvolver(); bhVerbNode.buffer = buf; return bhVerbNode;
+    return (bhVerbNode = verbSend('long', 1));
   }
   function gEnter(s, b, t) {
     if (s.bh && !LASER) bhMelody(t);   // laser game: the hole's melody runs in 8th notes while light streams in (bhStream8)
@@ -1158,7 +1350,7 @@
     if (G.shieldIcon && near(G.shieldIcon.x, G.shieldIcon.y, SHIELD_R + 3)) { burst(G.shieldIcon.x, G.shieldIcon.y, '#C792FF', t, 30); G.shieldIcon = null; G.shieldUntil = t + SHIELD_SEC; G.shieldNext = t + SHIELD_SEC + 15; }
     // light inside a shape: its timer runs down and it plays its chord notes on the 8th notes
     if (clearable(goal) && sp.entry) {
-      goal.lightAt = t; goal.entry = { x: sp.entry.x - goal.x, y: sp.entry.y - goal.y, dx: sp.entry.dx, dy: sp.entry.dy }; goal.lightLeft -= dt * P * bounceW(sp.goalK) * (sprawlOn() ? 1 - SPRAWL_SLOW * (goal.swE || 0) : 1);   // Sprawl: harder to clear while it's being engulfed
+      goal.lightAt = goal.beamAt = t; goal.entry = { x: sp.entry.x - goal.x, y: sp.entry.y - goal.y, dx: sp.entry.dx, dy: sp.entry.dy }; goal.lightLeft -= dt * P * bounceW(sp.goalK) * (sprawlOn() ? 1 - SPRAWL_SLOW * (goal.swE || 0) : 1);   // Sprawl: harder to clear while it's being engulfed
       if (t >= (goal.noteAt || 0)) { goal.noteAt = t + 30 / T.bpm; (sp.goalK > 0 ? gSoftHit(goal, t, sp.goalK) : gHit(goal, { banked: false }, t)); goal.flash = t; }
       if (goal.lightLeft <= 0) { goal.lightLeft = 0; gClear(goal, t); }
     }
@@ -1196,22 +1388,21 @@
     if (i < 0) return m - 4; const j = i - 2; return j >= 0 ? oct * 12 + sc[j] : (oct - 1) * 12 + sc[j + n]; };
   let melVerbNode = null;
   function melVerb() { if (melVerbNode && melVerbNode.context === ctx) return melVerbNode;
-    const len = Math.floor(ctx.sampleRate * 2.2), buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6) * .9; }
-    melVerbNode = ctx.createConvolver(); melVerbNode.buffer = buf; melVerbNode.connect(master); return melVerbNode; }
+    return (melVerbNode = verbSend('short', .7)); }
   function melNote(kind, m, at, len) {   // lead: bright detuned saws + vibrato; harmony: softer saw/triangle; arp: short plucky square
     if (!ctx || T.muted) return;
     const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), f = hz(m), end = at + len;
     const lvl = kind === 'lead' ? .075 : kind === 'harm' ? .05 : .035, rel = kind === 'arp' ? .012 : .14;
-    lp.type = 'lowpass'; lp.Q.value = kind === 'arp' ? 4 : 1.5;
-    lp.frequency.setValueAtTime(kind === 'arp' ? 3200 : 1400, at); lp.frequency.linearRampToValueAtTime(kind === 'lead' ? 3400 : kind === 'harm' ? 2000 : 900, at + Math.min(.12, len));
+    lp.type = 'lowpass'; lp.Q.value = kind === 'arp' ? 2 : .9;   // Dec 20: less resonant, softer
+    lp.frequency.setValueAtTime(kind === 'arp' ? 3200 : 1400, at); lp.frequency.linearRampToValueAtTime(kind === 'lead' ? 2700 : kind === 'harm' ? 1800 : 900, at + Math.min(.12, len));
     out.gain.setValueAtTime(0, at); out.gain.linearRampToValueAtTime(lvl, at + (kind === 'arp' ? .004 : .02)); if (kind !== 'arp') out.gain.setTargetAtTime(lvl * .7, at + .03, .2);
     out.gain.setTargetAtTime(0, end, rel / 3);
     const oscs = kind === 'lead' ? [['sawtooth', -7], ['sawtooth', 7], ['triangle', 0]] : kind === 'harm' ? [['sawtooth', -4], ['triangle', 4]] : [['square', 0]];
     const vib = ctx.createOscillator(), vg = ctx.createGain(); vib.frequency.value = 5.2; vg.gain.setValueAtTime(0, at); vg.gain.linearRampToValueAtTime(kind === 'arp' ? 0 : f * .006, at + Math.min(.35, len)); vib.connect(vg);
-    for (const [type, det] of oscs) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = det; vg.connect(o.frequency); o.connect(lp); o.start(at); o.stop(end + rel * 2); }
+    if (kind === 'arp' && liveV + 1 > VOICE_CAP) return;
+    oscs.forEach(([type, det], i) => { const o = ctx.createOscillator(); setWave(o, type); o.frequency.value = f; o.detune.value = det; vg.connect(o.frequency); o.connect(lp); o.start(at); o.stop(end + rel * 2); if (i === oscs.length - 1) budget(oscs.length, o); });
     vib.start(at); vib.stop(end + rel * 2);
-    lp.connect(out); out.connect(master); out.connect(wet); wet.gain.value = kind === 'arp' ? .25 : .4; wet.connect(melVerb());
+    lp.connect(out); out.connect(kind === 'arp' ? master : wideOut()); out.connect(wet); wet.gain.value = kind === 'arp' ? .25 : .4; wet.connect(melVerb()); if (kind === 'arp') sendTo(out, echo(), .18);
   }
   function diamondMelody(t, sp) {
     const lit = new Set(sp.fan.map((f) => f.hit).filter((o) => clearable(o) && G.stacks.includes(o))), R = G.melRoles || (G.melRoles = { lead: null, harm: null, arp: null });
@@ -1244,7 +1435,7 @@
   function burnSound(t, o) {
     if (!ctx) return;
     const want = o && !T.muted && !G.over;
-    if (!want) { if (burnS) { const b = burnS; burnS = null; b.out.gain.cancelScheduledValues(ctx.currentTime); b.out.gain.setTargetAtTime(0, ctx.currentTime, .06); setTimeout(() => b.stop.forEach((n) => { try { n.stop(); } catch (e) {} }), 600); } return; }
+    if (!want) { if (burnS) { const b = burnS; burnS = null; hold(b.out.gain, ctx.currentTime); b.out.gain.setTargetAtTime(0, ctx.currentTime, .06); setTimeout(() => b.stop.forEach((n) => { try { n.stop(); } catch (e) {} }), 600); } return; }
     const ct = ctx.currentTime, root = 36 + ((GPROG[Math.max(0, G.chord)] || GPROG[0]).root + 4) % 12 - 4;   // C2..G#2 neighbourhood
     if (!burnS) {
       const out = ctx.createGain(); out.gain.value = 0; out.connect(master);
@@ -1259,7 +1450,7 @@
       const len = ctx.sampleRate, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       const nz = ctx.createBufferSource(); nz.buffer = buf; nz.loop = true; const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 3800; bp.Q.value = .9;
       const hs = ctx.createBiquadFilter(); hs.type = 'highpass'; hs.frequency.value = 1500; const crack = ctx.createGain(); crack.gain.value = 0;
-      nz.connect(bp); bp.connect(hs); hs.connect(crack); crack.connect(out); nz.start();
+      const soft = biq('lowpass', 6500, .5); nz.connect(bp); bp.connect(hs); hs.connect(soft); soft.connect(crack); crack.connect(out); nz.start();   // Dec 20: harsh top rolled off
       burnS = { out, oscs, sub, crack, root, stop: [...oscs, sub, nz] };
       out.gain.setTargetAtTime(1, ct, .04);
     }
@@ -1268,35 +1459,48 @@
     burnS.out.gain.setTargetAtTime(lvl / .1 * .9, ct, .08);
     burnS.crack.gain.setTargetAtTime(Math.random() < .25 ? hiss * (1.5 + Math.random()) : hiss * (.3 + Math.random() * .7), ct, .008);   // arc crackle
   }
-  function innerBeams(s, rot = 0, n = 12) {   // light bouncing around inside a shape, from where it got in (rot: turn the entry direction)
-    const walls = s.segs.concat([s.doorSeg]).map(([P, Q]) => [s.x + P[0], s.y + P[1], s.x + Q[0], s.y + Q[1]]), out = [], c0 = Math.cos(rot), s0 = Math.sin(rot);
-    let px = s.x + s.entry.x, py = s.y + s.entry.y, dx = s.entry.dx * c0 - s.entry.dy * s0, dy = s.entry.dx * s0 + s.entry.dy * c0; out.push([px, py]);
-    for (let k = 0; k < n; k++) { let best = null; for (const w of walls) { const r = raySeg(px, py, dx, dy, w); if (r && r.t > 1 && (!best || r.t < best.t)) best = r; }
+  // REFRACTION INSIDE SHAPES (Phill, Dec 20): "make it so the beam refracts inside the shape at least 5 times and changes depending on the
+  // angle of the laser". The shapes act like crystal (IN_N): the beam bends at the wall it came in through (Snell's law, using the laser's
+  // real direction and the wall it crossed), then bounces round the inner walls IN_BOUNCES times (at least IN_MIN). Real crystal shrinks the
+  // angle, which looked frozen, and a straight-on beam just went up and back down one line (checked in the browser), so the bent angle is
+  // widened IN_GAIN x and each shape has its own small twist (IN_TWIST): a nudge of the laser swings the whole pattern, and every bounce after
+  // that magnifies it. Two faint companion rays bend a little less and a little more (warm and cool), so the split shows the refraction.
+  const SURGE_SPLIT = .25;   // the split rays' strength while a surge is lighting shapes (G.wave 'surge')
+  const IN_N = 1.5, IN_DISP = .06, IN_BOUNCES = 8, IN_MIN = 5, IN_GAIN = 3, IN_TWIST = [.3, .5], IN_MAX = 1.35;
+  function innerBeams(s, n = IN_BOUNCES, eta = IN_N) {   // the refracted beam's path inside a shape, from where the light got in
+    const walls = s.segs.concat(s.doorSeg ? [s.doorSeg] : []).map(([P, Q]) => [s.x + P[0], s.y + P[1], s.x + Q[0], s.y + Q[1]]), out = [];
+    let px = s.x + s.entry.x, py = s.y + s.entry.y, dx = s.entry.dx, dy = s.entry.dy; out.push([px, py]);
+    // the wall it came in through: the one nearest the entry point; (ix, iy) = its normal pointing into the shape
+    let bw = null, bd = Infinity; for (const w of walls) { const d = segDist(px, py, w[0], w[1], w[2], w[3]); if (d < bd) { bd = d; bw = w; } }
+    if (bw) { const ex = bw[2] - bw[0], ey = bw[3] - bw[1], L = Math.hypot(ex, ey) || 1; let ix = -ey / L, iy = ex / L; if (dx * ix + dy * iy < 0) { ix = -ix; iy = -iy; }
+      const ti = Math.atan2(ix * dy - iy * dx, ix * dx + iy * dy), tt = Math.asin(clamp(Math.sin(ti) / eta, -1, 1));   // Snell: sin(in) = n sin(out)
+      const tw = (((s.seed || s.id || 0) * 1.37) % 1) - .5, twist = (tw >= 0 ? 1 : -1) * (IN_TWIST[0] + (IN_TWIST[1] - IN_TWIST[0]) * Math.abs(tw) * 2);
+      const th = IN_MAX * Math.tanh((twist + IN_GAIN * tt) / IN_MAX), c = Math.cos(th), sn = Math.sin(th); dx = ix * c - iy * sn; dy = ix * sn + iy * c; }
+    for (let k = 0; k < n; k++) { let best = null; for (const w of walls) { const h = raySeg(px, py, dx, dy, w); if (h && h.t > 1 && (!best || h.t < best.t)) best = h; }
       if (!best) break; px += dx * best.t; py += dy * best.t; out.push([px, py]); const L = Math.hypot(best.ex, best.ey), nx = -best.ey / L, ny = best.ex / L, dn = dx * nx + dy * ny; dx -= 2 * dn * nx; dy -= 2 * dn * ny; }
     return out;
   }
-  const INNER_AIM_K = 9;   // inner fan turns 9x the aim change (a 2 deg nudge swings it ~18 deg)
   function drawLaserFx(t) {
     for (const q of G.suckP || []) glowDot(q.x, q.y, q.soft ? 1.2 : 1.6, q.c, q.soft ? .5 : .95);
     for (const s of G.stacks) { if (!clearable(s)) continue;
       // burned holes: drawn by drawShape as a normal opening (Phill, Dec 11: no circle)
       // light inside: beams bouncing off the inner walls, and a soft glow
       if (s.entry && t - (s.lightAt || -9) < .12) {   // Phill (Dec 11): light inside should look beautiful, geometric, neon (it was one straight line)
-        const v = s.verts, k = clamp(1 - s.lightLeft / s.lightT, 0, 1), on = .75 + .25 * Math.sin(t * 14);
+        const v = s.verts, k = clamp(1 - s.lightLeft / s.lightT, 0, 1), on = CALM() ? .8 : .75 + .25 * Math.sin(t * 14), cq = CALM() ? .6 : 1;   // calm: steady, softer
         g.save(); g.beginPath(); v.forEach(([vx, vy], i) => i ? g.lineTo(s.x + vx, s.y + vy) : g.moveTo(s.x + vx, s.y + vy)); g.closePath(); g.clip();
-        g.fillStyle = rgba(s.col, .1 + .05 * Math.sin(t * 20)); g.fillRect(s.x - s.R - 4, s.y - s.R - 4, 2 * s.R + 8, 2 * s.R + 8);
+        g.fillStyle = rgba(s.col, CALM() ? .07 : .1 + .05 * Math.sin(t * 20)); g.fillRect(s.x - s.R - 4, s.y - s.R - 4, 2 * s.R + 8, 2 * s.R + 8);
         g.globalCompositeOperation = 'lighter'; g.lineCap = 'round'; g.lineJoin = 'round';
-        // a fan of light bouncing round inside from the entry point
-        // Phill (Dec 11): the beams inside follow YOUR aim, not a stock animation: the fan swings with how far the aim has moved since the
-        // light got in (x INNER_AIM_K), eased, so every shape looks different depending on how you came in and how you're steering.
-        if (!s.inSeen || t - s.inSeen > .3) { s.aimRef = aimAng; s.fanRot = (((s.seed || s.id || 0) * 1.37) % 1 - .5) * .3; } s.inSeen = t;
-        const want = clamp((aimAng - s.aimRef) * INNER_AIM_K, -.9, .9); s.fanRot += (want - s.fanRot) * .25;
-        const spread = .16 + .1 * Math.min(1, Math.abs(aimAng - s.aimRef) * 6);   // steering opens the fan a little
-        for (let f = -2; f <= 2; f++) { const pts = innerBeams(s, s.fanRot + (f + .5) * spread, 8), main = f === 0 || f === -1;   // never dead straight (a perpendicular beam just retraces itself)
-          for (let i = 0; i < pts.length - 1; i++) { const a = (main ? .7 : .5) * Math.pow(.8, i);
-            g.strokeStyle = rgba(s.col, a * .5); g.lineWidth = main ? 3.5 : 2.5; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke();
-            g.strokeStyle = rgba('#FFFFFF', a * (main ? .9 : .7)); g.lineWidth = main ? 1.2 : .9; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke();
-            if (i > 0) glowDot(pts[i][0], pts[i][1], main ? 2.2 : 1.4, s.col, a); } }   // little flares where the light strikes the inner walls
+        if (SKIN && SKIN.inner) SKIN.inner(g, s, t, innerBeams(s), k); else {
+        // the refracted beam: bends where it came in, then bounces off the inner walls (IN_MIN+ times), following the laser's real angle
+        const line = (pts, col, al, w, fade) => { for (let i = 0; i < pts.length - 1; i++) { g.strokeStyle = rgba(col, al * Math.pow(fade, i)); g.lineWidth = w; g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i + 1][0], pts[i + 1][1]); g.stroke(); } };
+        const main = innerBeams(s), warm = innerBeams(s, Math.max(IN_MIN, IN_BOUNCES - 2), IN_N - IN_DISP), cool = innerBeams(s, Math.max(IN_MIN, IN_BOUNCES - 2), IN_N + IN_DISP);
+        const sk = G.wave === 'surge' ? SURGE_SPLIT : 1;   // Level Designer (Dec 20): during a surge the split rays drop back so the rainbow's lines stay neat
+        line(warm, '#FD80C3', .3 * on * cq * sk, 1, .84); line(cool, '#7FE3FF', .3 * on * cq * sk, 1, .84);   // the split: a little less bent, a little more bent
+        // Dot (P1): fine ice lines with a faint shape-colour underlay; fades slowly so all the bounces stay visible
+        line(main, s.col, .24 * cq, 2.6, .9); line(main, '#BFF3FF', .5 * on, CALM() ? 1 : 1.25, .9);
+        for (let i = 1; i < main.length - 1; i++) glowDot(main[i][0], main[i][1], CALM() ? 1.1 : 1.7, '#BFF3FF', .6 * cq * Math.pow(.9, i));   // small ice flares where the light strikes the inner walls
+        glowDot(main[0][0], main[0][1], (CALM() ? 1.6 : 2.4) + k, '#FFF4EA', .8 * cq);   // where it got in
+        }
         g.restore(); }
       // burning a hole: 3 phases of sparks (embers, hot sparks, white-hot shower)
       if (s.burn) { const b = s.burn, x = s.x + b.x, y = s.y + b.y, ph = b.p < 1 / 3 ? 1 : b.p < 2 / 3 ? 2 : 3, fl = .75 + .25 * Math.sin(t * (ph === 3 ? 60 : 30));
@@ -1311,8 +1515,9 @@
     recPush(['c', r3(t), G.world || 0, s.lvl || 0]);
     G.cleared++; G.score += 5; G.clearLog.push(Math.max(0, G.chord)); G.zone = Math.max(ZONE_MIN, G.zone - ZONE_CLEAR);
     // flourish: the whole chord, quickly, upward
+    runSparkle(t, G.clrKind); duck(t, .3);   // Dec 20: light highs that grow through a run of clears
     if (!T.muted && t - (G.flourishAt || -9) > .25) { G.flourishAt = t; relMul = susRel(); s.notes.forEach((m, i) => voice(s.sound, m + 12 - gBend(s), t + .02 + i * .05, susLen())); relMul = 1; }   // one flourish at a time (several clearing together made a loud stab)
-    burst(s.x, s.y, s.col, t, 40); for (const b of T.balls) if (b.inside === s) { b.inside = null; b.note = -1; b.t0 = t - BALL_LIFE + .4; }
+    if (LASER) clearFx(s, t); else burst(s.x, s.y, s.col, t, 40); if (OPT.vibrate && navigator.vibrate) try { navigator.vibrate(12); } catch (e) {} for (const b of T.balls) if (b.inside === s) { b.inside = null; b.note = -1; b.t0 = t - BALL_LIFE + .4; }
     G.stacks = G.stacks.filter((x) => x !== s); s.cleared = true;
     if (s.bh) holeCleared(s, t);
     if (s.group) sweetCheck(s.group, t);
@@ -1446,8 +1651,8 @@
     notes.forEach((m, i) => { const at = hit + i * .028, out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), lvl = .045 * (1 - i / notes.length * .5);
       lp.type = 'lowpass'; lp.frequency.setValueAtTime(5200, at); lp.frequency.exponentialRampToValueAtTime(900, at + 2.4);
       out.gain.setValueAtTime(0, at); out.gain.linearRampToValueAtTime(lvl, at + .01); out.gain.exponentialRampToValueAtTime(.0005, at + 2.8);
-      for (const [type, det] of [['sawtooth', -9], ['sawtooth', 9], ['triangle', 0]]) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = hz(m); o.detune.value = det; o.connect(lp); o.start(at); o.stop(at + 3); }
-      lp.connect(out); out.connect(master); out.connect(wet); wet.gain.value = .7; wet.connect(melVerb()); });
+      for (const [type, det] of [['sawtooth', -9], ['sawtooth', 9], ['triangle', 0]]) { const o = ctx.createOscillator(); setWave(o, type); o.frequency.value = hz(m); o.detune.value = det; o.connect(lp); o.start(at); o.stop(at + 3); }
+      lp.connect(out); out.connect(wideOut()); out.connect(wet); wet.gain.value = .7; wet.connect(melVerb()); });
     { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(hz(root), hit); o.frequency.exponentialRampToValueAtTime(hz(root - 12), hit + .9);
       og.gain.setValueAtTime(0, hit); og.gain.linearRampToValueAtTime(.3, hit + .01); og.gain.exponentialRampToValueAtTime(.0005, hit + 1.4); o.connect(og); og.connect(master); o.start(hit); o.stop(hit + 1.5); }
   }
@@ -1497,7 +1702,7 @@
     const sp = G.on && !G.over ? sightPath() : null, lit = new Set(sp ? sp.fan.map((f) => f.hit).filter((o) => o && !o.solid && !o.bh) : []);
     const blueLit = new Set(sp ? sp.fan.filter((f) => f.blue).map((f) => f.hit) : []);   // Phill (Dec 8): blue diamond light clears shapes faster
     for (const s of [...G.stacks]) { if (s.solid || s.bh) continue;
-      s.litOn = lit.has(s); if (s.litOn) { s.lit = (s.lit || 0) + dt * (blueLit.has(s) ? BLUE_CLEAR_X : 1); if (s.lit >= PRISM_SEC) { s.lit = 0; gClear(s, t); } } else s.lit = Math.max(0, (s.lit || 0) - dt * 3); }
+      s.litOn = lit.has(s); if (s.litOn) { s.lit = (s.lit || 0) + dt * (blueLit.has(s) ? BLUE_CLEAR_X : 1); if (s.lit >= PRISM_SEC) { s.lit = 0; G.clrKind = 'diamond'; gClear(s, t); G.clrKind = null; } } else s.lit = Math.max(0, (s.lit || 0) - dt * 3); }
     // diamond timers: count down only while activated; at zero the diamond shatters
     const act = []; if (sp && sp.prism && sp.fan.length) act.push(sp.prism.o); if (sp && sp.blue) act.push(sp.blue);
     for (const o of act) { if (o.life == null) continue; o.life -= dt; if (o.life <= 0) { burst(o.x, o.y, o.blue ? '#3D9BFF' : '#BFF3FF', t, 22); G.stacks = G.stacks.filter((x) => x !== o); o.cleared = true; G.sightCache = null; } }
@@ -1505,7 +1710,7 @@
     if (sp && sp.fan.length > 0 && G.stacks.includes(sp.prism && sp.prism.o)) G.prOnAt = t; if (sp && sp.blue && G.stacks.includes(sp.blue)) G.blueOnAt = t;
     const prOn = t - (G.prOnAt || -9) < .35, blueOn = t - (G.blueOnAt || -9) < .35;
     rubPadStep(t);
-    pullPadStep(pullOn() && sp && sp.pull ? sp.pull : 0, t); if (pullOn() && sp && sp.pullAim != null && G.on && !G.paused) { const da = Math.atan2(Math.sin(sp.pullAim - aimAng), Math.cos(sp.pullAim - aimAng)); setAimAng(aimAng + da * Math.min(1, dt * PULL_AIM_RATE)); }   // Phill: the pull also nudges the barrel toward the opening
+    pullPadStep(pullOn() && sp && sp.pull ? sp.pull : 0, t); if (pullOn() && sp && sp.pullAim != null && G.on && !G.paused && !wfThumbBusy()) { const da = Math.atan2(Math.sin(sp.pullAim - aimAng), Math.cos(sp.pullAim - aimAng)); setAimAng(aimAng + da * Math.min(1, dt * PULL_AIM_RATE)); wfMagnetPost(); }   // Phill: the pull also nudges the barrel toward the opening
     prismPadStep(prOn, t); if (prPad) prPad.out.gain.setTargetAtTime(blueOn ? PR_GAIN * .4 : PR_GAIN, t, .3);   // the clear prism steps back while the blue one sings
     bluePadStep(blueOn, t);
   }
@@ -1518,12 +1723,13 @@
     if (!on) { if (prPad) { const p = prPad; prPad = null; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, .35); for (const o of p.oscs) o.stop(t + 3); } return; }
     const notes = prismNotes();
     if (!prPad) {
-      const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); lp.type = 'lowpass'; lp.frequency.value = 1900; lp.Q.value = .5; lp.connect(out); out.connect(master);   // Phill: it was a harsh loud stab (24 saws summed); now much quieter and softer
-      wet.gain.value = .75; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
+      const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); lp.type = 'lowpass'; lp.frequency.value = 1900; lp.Q.value = .5; lp.connect(out); out.connect(padOut());   // Phill: it was a harsh loud stab (24 saws summed); now much quieter and softer
+      wet.gain.value = .75; out.connect(wet); wet.connect(bhVerb());
       out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(PR_GAIN, t, .4);
-      const oscs = notes.flatMap((m) => [-14, -5, 5, 14].map((dt) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); return o; }));
-      prPad = { out, oscs, key: notes.join() }; return; }
-    if (prPad.key !== notes.join()) { prPad.key = notes.join(); notes.forEach((m, i) => { for (let k = 0; k < 4; k++) prPad.oscs[i * 4 + k].frequency.setTargetAtTime(hz(m), t, .25); }); }   // slide into the new chord
+      const oscs = notes.flatMap((m) => [-14, -5, 5, 14].map((dt) => { const o = ctx.createOscillator(); setWave(o, 'sawtooth'); o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); return o; }));
+      const sub = ctx.createOscillator(), sg = ctx.createGain(); sub.frequency.value = hz(notes[0] - 12); sg.gain.value = 1.6; sub.connect(sg); sg.connect(lp); sub.start(t); oscs.push(sub);   // Dec 20: a warm sub under the chord
+      prPad = { out, oscs, sub, key: notes.join() }; return; }
+    if (prPad.key !== notes.join()) { prPad.key = notes.join(); notes.forEach((m, i) => { for (let k = 0; k < 4; k++) prPad.oscs[i * 4 + k].frequency.setTargetAtTime(hz(m), t, .25); }); prPad.sub.frequency.setTargetAtTime(hz(notes[0] - 12), t, .25); }   // slide into the new chord
   }
   // the blue diamond's chord: extended voicings that fit the progression, additive harmonics (saw + sine partials) for a more
   // pronounced, singing tone, a brighter filter with a slow shimmer, lots of reverb. Glides when the chord changes.
@@ -1542,12 +1748,13 @@
       const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain(), vib = ctx.createOscillator(), vg = ctx.createGain();
       lp.type = 'lowpass'; lp.frequency.value = 4200; lp.Q.value = .4; lfo.frequency.value = .25; lg.gain.value = 900; lfo.connect(lg); lg.connect(lp.frequency); lfo.start(t);
       vib.frequency.value = 5.2; vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(20, t + .8); vib.connect(vg); vib.start(t);   // vibrato eases in, +-12 cents
-      lp.connect(out); out.connect(master); wet.gain.value = 1.4; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
+      lp.connect(out); out.connect(padOut()); wet.gain.value = 1.4; out.connect(wet); wet.connect(bhVerb());
       out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(BLUE_GAIN, t, .35);   // swells in
       // Phill: tremolo you can hear: the level pulses at the vibrato's rate (about 35% deep)
       const trem = ctx.createGain(), tg = ctx.createGain(); trem.gain.value = .75; tg.gain.value = .25; vib.connect(tg); tg.connect(trem.gain); lp.disconnect(); lp.connect(trem); trem.connect(out);
       const oscs = []; notes.forEach((m, i) => { for (const [mul, type, det, g0] of [[1, 'sawtooth', -10, .45], [1, 'sawtooth', 10, .45], [1, 'triangle', 0, .6], [2, 'sine', 4, .25]]) {
-        const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.detune.value = det; vg.connect(o.detune); o.frequency.value = hz(m) * mul; og.gain.value = g0 / (1 + i * .15); o.connect(og); og.connect(lp); o.start(t); oscs.push({ o, i, mul }); } });
+        const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.detune.value = det; vg.connect(o.detune); o.frequency.value = hz(m) * mul; og.gain.value = g0 / (1 + i * .15); o.connect(og); og.connect(lp); o.start(t); oscs.push({ o, i, mul }); } });
+      { const sub = ctx.createOscillator(), sg = ctx.createGain(); sub.frequency.value = hz(notes[0] - 12); sg.gain.value = .9; sub.connect(sg); sg.connect(lp); sub.start(t); oscs.push({ o: sub, i: 0, mul: .5 }); }   // Dec 20: a warm sub
       lfo.vib = vib;
       bluePad = { out, oscs, lfo, key: notes.join() }; return; }
     if (bluePad.key !== notes.join()) { bluePad.key = notes.join(); for (const p of bluePad.oscs) p.o.frequency.setTargetAtTime(hz(notes[p.i]) * p.mul, t, .25); }
@@ -1559,16 +1766,23 @@
   // away (about half the sideways shift the pull gives). Light only: the repel never moves the barrel (only the pull does). While the main beam is pulled, a warm pad in the
   // current chord swells: the closer the straight line would have passed to the opening's centre, the louder and brighter (still subtle).
   const PULL_AIM_RATE = 5.6, PULL_EXTRA = 30, REP_W = PULL_EXTRA / 2, REP_A = .16, PULL_GAIN = .055; let pullPad = null;
-  const pullOn = () => (aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo') && foldMode();
+  // Phill (Dec 20): "remove the magnetic pull/blackhole suck effect to the falling shapes. Only the black hole boss has that." SHAPE_PULL off
+  // turns off the opening pull, the corner repel, the barrel magnet, the pull pad and the specks streaming into openings. The black hole
+  // still bends light into its mouth (that runs on its own, not on pullOn). solidLook keeps the beam's look the same as before.
+  const SHAPE_PULL = false;
+  const solidLook = () => (aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo' || WF_SET.has(aimMode)) && foldMode();
+  // Phill (Dec 20, card "Off, keep assist as option"): the pull is off by default, but the Aim assist checkbox (off by default) brings back the
+  // opening pull, corner repel, barrel magnet, pull pad and specks for every pull joystick, Glide included.
+  const pullOn = () => solidLook() && aimAssist;   // SHAPE_PULL (false) is now just the default: aimAssist starts off
   function pullPadStep(lv, t) {
     if (!ctx || T.muted || G.paused || !G.on) lv = 0;
     if (!lv) { if (pullPad) { const p = pullPad; if (!p.off) { p.off = true; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, .5); p.stopAt = t + 3; } if (t > p.stopAt) { for (const o of p.oscs) o.o.stop(); pullPad = null; } } return; }
     const ch = GPROG[Math.max(0, G.chord)], r = 48 + ch.root - (ch.root > 6 ? 12 : 0), notes = [r, r + 12, r + 12 + ch.iv[1], r + 12 + ch.iv[2], r + 24 + ch.iv[3]];
-    if (pullPad && pullPad.off) { for (const o of pullPad.oscs) o.o.stop(t + .1); pullPad = null; }
+    if (pullPad && pullPad.off) { hold(pullPad.out.gain, t); pullPad.out.gain.setTargetAtTime(0, t, .02); for (const o of pullPad.oscs) o.o.stop(t + .15); pullPad = null; }   // Dec 20: fade before stopping (it cut off mid-sound)
     if (!pullPad) { const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(), vib = ctx.createOscillator(), vg = ctx.createGain();
-      lp.type = 'lowpass'; lp.frequency.value = 500; lp.Q.value = .3; lp.connect(out); out.connect(master); wet.gain.value = 1.1; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
+      lp.type = 'lowpass'; lp.frequency.value = 500; lp.Q.value = .3; lp.connect(out); out.connect(padOut()); wet.gain.value = 1.1; out.connect(wet); wet.connect(bhVerb());
       vib.frequency.value = .3; vg.gain.value = 6; vib.connect(vg); vib.start(t); out.gain.setValueAtTime(0, t);
-      const oscs = []; notes.forEach((m, i) => { for (const [type, det, g0] of [['sine', -5, .5], ['triangle', 5, .35]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.detune.value = det; vg.connect(o.detune);
+      const oscs = []; notes.forEach((m, i) => { for (const [type, det, g0] of [['sine', -5, .5], ['triangle', 5, .35]]) { const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.detune.value = det; vg.connect(o.detune);
         o.frequency.value = hz(m); og.gain.value = g0 / (1 + i * .3); o.connect(og); og.connect(lp); o.start(t); oscs.push({ o, i }); } });
       oscs.push({ o: vib, i: -1 }); pullPad = { out, lp, oscs, key: '' }; }
     if (pullPad.key !== notes.join()) { pullPad.key = notes.join(); for (const p of pullPad.oscs) if (p.i >= 0) p.o.frequency.setTargetAtTime(hz(notes[p.i]), t, .3); }
@@ -1590,13 +1804,13 @@
     if (!on) { if (rubPad) { const p = rubPad; if (!p.off) { p.off = true; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, .6); p.stopAt = t + 4; } if (t > p.stopAt) { for (const o of p.oscs) o.stop(); rubPad = null; } } return; }
     const ch = GPROG[Math.max(0, G.chord)], r = 48 + ch.root - (ch.root > 6 ? 12 : 0);
     const lo = [r, r + 7], hi = [r + 12 + ch.iv[1], r + 12 + ch.iv[2], r + 24 + ch.iv[3]];
-    if (rubPad && rubPad.off) { for (const o of rubPad.oscs) o.stop(t + .1); rubPad = null; }
+    if (rubPad && rubPad.off) { hold(rubPad.out.gain, t); rubPad.out.gain.setTargetAtTime(0, t, .02); for (const o of rubPad.oscs) o.stop(t + .15); rubPad = null; }
     if (!rubPad) { const out = ctx.createGain(), wet = ctx.createGain(), trem = ctx.createGain(), purr = ctx.createOscillator(), pd = ctx.createGain(), oscs = [], side = {};
-      out.gain.setValueAtTime(0, t); trem.gain.value = 1; trem.connect(out); out.connect(master); wet.gain.value = 1.2; out.connect(wet); wet.connect(bhVerb()); bhVerb().connect(master);
+      out.gain.setValueAtTime(0, t); trem.gain.value = 1; trem.connect(out); out.connect(padOut()); wet.gain.value = 1.2; out.connect(wet); wet.connect(bhVerb());
       purr.type = 'sine'; purr.frequency.value = 1.5; pd.gain.value = 0; purr.connect(pd); pd.connect(trem.gain); purr.start(t); oscs.push(purr);
       for (const [k, notes, pan] of [['L', lo, -.35], ['R', hi, .35]]) { const g0 = ctx.createGain(), lp = ctx.createBiquadFilter(), pn = ctx.createStereoPanner ? ctx.createStereoPanner() : null, vs = [];
         lp.type = 'lowpass'; lp.frequency.value = 500; lp.Q.value = .6; g0.gain.value = .4; g0.connect(lp); if (pn) { pn.pan.value = pan; lp.connect(pn); pn.connect(trem); } else lp.connect(trem);
-        notes.forEach((m, i) => { for (const [type, det, gg] of [['sine', -4, .5], ['triangle', 4, .3], ['sawtooth', 9, .13]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.detune.value = det; o.frequency.value = hz(m);
+        notes.forEach((m, i) => { for (const [type, det, gg] of [['sine', -4, .5], ['triangle', 4, .3], ['sawtooth', 9, .13]]) { const o = ctx.createOscillator(), og = ctx.createGain(); setWave(o, type); o.detune.value = det; o.frequency.value = hz(m);
           og.gain.value = gg / (1 + i * .35); o.connect(og); og.connect(g0); o.start(t); oscs.push(o); vs.push({ o, i }); } });
         side[k] = { g0, lp, vs }; }
       rubPad = { out, pd, purr, oscs, side, key: '' }; }
@@ -1719,14 +1933,15 @@
   function shieldPath(x, y, r) { g.beginPath(); g.moveTo(x, y - r); g.quadraticCurveTo(x + r * .95, y - r * .85, x + r * .85, y - r * .2); g.quadraticCurveTo(x + r * .7, y + r * .6, x, y + r); g.quadraticCurveTo(x - r * .7, y + r * .6, x - r * .85, y - r * .2); g.quadraticCurveTo(x - r * .95, y - r * .85, x, y - r); g.closePath(); }
   function drawShieldIcon(t) {
     const o = G.shieldIcon; if (!o) return; const pop = Math.min(1, (t - o.t0) / .35), r = SHIELD_R * (.6 + .4 * pop) * (1 + .06 * Math.sin(t * 7));
-    g.save(); g.shadowColor = '#AC4FFB'; g.shadowBlur = 20; g.fillStyle = rgba('#6D3BF8', .45); g.strokeStyle = '#C792FF'; g.lineWidth = 2.5; shieldPath(o.x, o.y, r); g.fill(); g.stroke();
-    g.shadowBlur = 0; g.strokeStyle = rgba('#FFF4EA', .8); g.lineWidth = 1.5; shieldPath(o.x, o.y, r * .55); g.stroke(); g.restore();
+    g.save(); g.fillStyle = rgba('#2A0F48', .85); g.strokeStyle = '#FDC626'; g.lineWidth = 1.5; shieldPath(o.x, o.y, r); g.fill(); g.stroke();   // Dot (P2): gold silhouette
+    g.strokeStyle = rgba('#FFF4EA', .75); g.lineWidth = 1; shieldPath(o.x, o.y, r * .55); g.stroke(); g.restore();
   }
   function drawShield(t) {   // the bubble round the cannon while shielded; it flickers in the last 3 s
     if (!G.on || G.over || !(t < (G.shieldUntil || 0))) return; const left = G.shieldUntil - t, c = cannon();
     const a = left > 3 ? .8 : .8 * (.5 + .5 * Math.sin(t * 22)), r = 44 + 2 * Math.sin(t * 4);
-    g.save(); g.shadowColor = '#AC4FFB'; g.shadowBlur = 24; g.strokeStyle = rgba('#C792FF', a); g.lineWidth = 3; g.beginPath(); g.arc(c.x, c.y, r, 0, 7); g.stroke();
-    g.shadowBlur = 0; g.fillStyle = rgba('#6D3BF8', a * .14); g.fill(); g.restore();
+    g.save(); g.strokeStyle = rgba('#FDC626', a); g.lineWidth = 1.5; g.beginPath(); g.arc(c.x, c.y, r, 0, 7); g.stroke();   // Dot (P2): gold, pale inner edge
+    g.strokeStyle = rgba('#FFF4EA', a * .75 * .6); g.lineWidth = 1; g.beginPath(); g.arc(c.x, c.y, r - 3, 0, 7); g.stroke();
+    g.fillStyle = rgba('#AC4FFB', a * .08); g.fill(); g.restore();
   }
   function fastBounce(b, t) {   // Phill: a rainbow ball gets two bounces off walls or shapes; the third one ends it
     if (!b.fast) return false; b.bounces = (b.bounces || 0) + 1; if (b.bounces <= 2) return false;
@@ -1849,10 +2064,10 @@
   }
   // the black hole's pad: detuned saws through a soft low-pass, slow swell, long release. Same voice for the sucked-in blips.
   function padChord(notes, when, dur, peak) {
-    const out = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(700, when); lp.frequency.linearRampToValueAtTime(1600, when + Math.min(dur, 1)); lp.Q.value = .6; lp.connect(out); out.connect(master);
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(700, when); lp.frequency.linearRampToValueAtTime(1600, when + Math.min(dur, 1)); lp.Q.value = .6; lp.connect(out); out.connect(padOut());
     const att = Math.min(.35, dur * .4), rel = Math.min(1.2, .25 + dur * .5), pk = peak / Math.sqrt(notes.length);
     out.gain.setValueAtTime(0, when); out.gain.linearRampToValueAtTime(pk, when + att); out.gain.setValueAtTime(pk, when + dur); out.gain.linearRampToValueAtTime(0, when + dur + rel);
-    for (const m of notes) for (const dt of [-9, 0, 9]) { const o = ctx.createOscillator(); o.type = dt ? 'sawtooth' : 'triangle'; o.frequency.value = hz(m); o.detune.value = dt; o.connect(lp); o.start(when); o.stop(when + dur + rel + .05); }
+    for (const m of notes) for (const dt of [-9, 0, 9]) { const o = ctx.createOscillator(); setWave(o, dt ? 'sawtooth' : 'triangle'); o.frequency.value = hz(m); o.detune.value = dt; o.connect(lp); o.start(when); o.stop(when + dur + rel + .05); }
   }
   function sweetControls() {
     const sw = G.on && !G.over && G.sweet ? G.sweet : null; if (!sw) return;
@@ -1874,13 +2089,13 @@
       g.lineWidth = 1.5; g.beginPath(); g.arc(s.S[0], sy, r + 7, 0, 7); g.stroke(); g.shadowBlur = 0; });
   }
   function drawHole(s, t) {
-    drawRings(s, t);
+    if (CALM()) { g.save(); g.globalAlpha = .55; drawRings(s, t); g.restore(); } else drawRings(s, t);   // calm: the boss's rings at half strength
     const fl = Math.max(0, 1 - (t - s.flash) / .25), left = s.need - s.got;
-    const gr = g.createRadialGradient(s.x, s.y, 2, s.x, s.y, s.R * 1.5); gr.addColorStop(0, '#000'); gr.addColorStop(.6, '#05000c'); gr.addColorStop(.75, rgba('#6D3BF8', .55 + .3 * fl)); gr.addColorStop(1, rgba('#6D3BF8', 0));
-    g.fillStyle = gr; g.beginPath(); g.arc(s.x, s.y, s.R * 1.5, 0, 7); g.fill();
-    g.lineWidth = 2; g.shadowColor = '#AC4FFB'; g.shadowBlur = 14 + 14 * fl;
-    for (let k = 0; k < 3; k++) { const a0 = t * (2.2 + k * .6) + k * 2.1; g.strokeStyle = rgba(k ? '#F525C4' : '#AC4FFB', .8); g.beginPath(); g.arc(s.x, s.y, s.R * (.92 + k * .12), a0, a0 + 1.6); g.stroke(); }
-    g.shadowBlur = 0; g.fillStyle = '#FFF4EA'; g.font = '800 15px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(left, s.x, s.y); g.textAlign = 'left';
+    g.fillStyle = '#05000c'; g.beginPath(); g.arc(s.x, s.y, s.R, 0, 7); g.fill();   // Dot (P2): a deep disc
+    g.strokeStyle = rgba('#AC4FFB', .15 + .2 * fl); g.lineWidth = 5; g.beginPath(); g.arc(s.x, s.y, s.R + 2.5, 0, 7); g.stroke();   // 5 px halo
+    g.strokeStyle = rgba('#AC4FFB', .9); g.lineWidth = 1.5; g.beginPath(); g.arc(s.x, s.y, s.R, 0, 7); g.stroke();   // 1.5 px violet ring
+    if (!RM()) for (let k = 0; k < 6; k++) { const a0 = t * (.9 + k * .13) + k * 1.05, rr = s.R * (1.15 + .35 * ((t * .4 + k * .17) % 1)); g.fillStyle = rgba('#BFF3FF', .55); g.fillRect(s.x + Math.cos(a0) * rr - .5, s.y + Math.sin(a0) * rr - .5, 1, 1); }   // six ice specks drifting in
+    g.fillStyle = '#FFF4EA'; g.font = '800 15px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(left, s.x, s.y); g.textAlign = 'left';
   }
   // floating "+5" etc.
   function pop(x, y, txt, col, t) { (T.pops = T.pops || []).push({ x, y, txt, col, t0: t }); }
@@ -1938,9 +2153,10 @@
   function gDepth(s) { const zt = zoneTop(), bot = s.y + s.R * .8; return clamp((bot - zt) / Math.max(40, H - zt), 0, 1); }
   const gBend = (s) => FALL_ST * (s.d || 0);
   function droneStart(s, t) {
-    const out = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1200; lp.Q.value = .7; lp.connect(out); out.connect(master);
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1200; lp.Q.value = .7; lp.connect(out); out.connect(padOut());
     out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.1 / Math.sqrt(s.notes.length), t + .6);
-    s.drone = { out, lp, oscs: s.notes.map((m) => [-8, 8].map((dt) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m - gBend(s)); o.connect(lp); o.start(t); return o; })) };
+    const ng = ctx.createGain(); ng.gain.value = 1.4; ng.connect(lp);   // Dec 22: one voice per note (was 2 detuned)
+    s.drone = { out, lp, oscs: s.notes.map((m) => [0].map(() => { const o = ctx.createOscillator(); setWave(o, 'sawtooth'); o.frequency.value = hz(m - gBend(s)); o.connect(ng); o.start(t); return o; })) };
   }
   function droneStop(s, t) {
     const d = s.drone; if (!d) return; s.drone = null; t = t || now();
@@ -1963,19 +2179,20 @@
   function lzPadOn(notes, t, level) {
     const lv = (level == null ? 1 : level) * .12 / Math.sqrt(notes.length);
     if (lzPad && lzPad.n === notes.length) { hold(lzPad.out.gain, t); lzPad.out.gain.setTargetAtTime(lv, t, .08);
-      if (lzPad.key !== notes.join()) { lzPad.key = notes.join(); notes.forEach((m, i) => { for (let k = 0; k < 3; k++) lzPad.oscs[i * 3 + k].frequency.setTargetAtTime(hz(m), t, .03); }); }
+      if (lzPad.key !== notes.join()) { lzPad.key = notes.join(); notes.forEach((m, i) => lzPad.oscs[i].frequency.setTargetAtTime(hz(m), t, .03)); }
       return; }
     lzPadOff(t);
     const out = ctx.createGain(), trem = ctx.createGain(), lp = ctx.createBiquadFilter(), lfo = ctx.createOscillator(), lfoG = ctx.createGain(), lfoF = ctx.createGain();
     const dry = ctx.createGain(), bp = ctx.createBiquadFilter(), bpG = ctx.createGain();
     lp.type = 'lowpass'; lp.frequency.value = 3200; lp.Q.value = .8; trem.gain.value = .5;
     bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 5; dry.gain.value = .55; bpG.gain.value = .9;
-    lp.connect(dry); lp.connect(bp); bp.connect(bpG); dry.connect(trem); bpG.connect(trem); trem.connect(out); out.connect(master);
-    const verb = lzVerb(), wet = ctx.createGain(); wet.gain.value = .22; out.connect(wet); wet.connect(verb); verb.connect(master);   // Phill: saw synth with a little reverb
+    lp.connect(dry); lp.connect(bp); bp.connect(bpG); dry.connect(trem); bpG.connect(trem); trem.connect(out); out.connect(padOut());
+    const verb = lzVerb(), wet = ctx.createGain(); wet.gain.value = .22; out.connect(wet); wet.connect(verb);   // Phill: saw synth with a little reverb
     lfo.type = 'triangle'; lfo.frequency.value = T.bpm / 30; lfoG.gain.value = .5; lfoF.gain.value = 1800;
     lfo.connect(lfoG); lfoG.connect(trem.gain); lfo.connect(lfoF); lfoF.connect(lp.frequency); lfo.start(t);
     out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(lv, t, .12);   // smooth swell in, no attack click
-    const oscs = notes.flatMap((m) => [-12, 0, 12].map((dt) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt; o.frequency.value = hz(m); o.connect(lp); o.start(t); return o; }));
+    const ng = ctx.createGain(); ng.gain.value = 1.6; ng.connect(lp);   // Dec 22: one voice per note (was 3 detuned), same level
+    const oscs = notes.map((m) => { const o = ctx.createOscillator(); setWave(o, 'sawtooth'); o.frequency.value = hz(m); o.connect(ng); o.start(t); return o; });
     lzPad = { key: notes.join(), n: notes.length, out, oscs: [...oscs, lfo], bp, bpG, dry, trem, lfoG };
   }
   function lzPadMod(bow, freq, t) {   // bow 0..1 = how fast the beams are sliding over each other; freq = where they cross
@@ -1987,20 +2204,21 @@
   let lzVerbNode = null;
   function lzVerb() {   // one small shared reverb (1.6 s decaying noise impulse)
     if (lzVerbNode && lzVerbNode.context === ctx) return lzVerbNode;
-    const len = Math.floor(ctx.sampleRate * 1.6), buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
-    lzVerbNode = ctx.createConvolver(); lzVerbNode.buffer = buf; return lzVerbNode;
+    return (lzVerbNode = verbSend('short', .75));
   }
   const inView = (a, b) => !((a[0] < 0 && b[0] < 0) || (a[0] > W && b[0] > W) || (a[1] < 0 && b[1] < 0) || (a[1] > H && b[1] > H));
   // Phill (Dec 7): the crossing sound is no longer a stab: a subtle synth chord that swells in smoothly (slow attack),
   // soft detuned saws + triangle under a mellow low-pass, a little reverb, and a gentle fade
+  let lzLast = null;
   function lzBlip(notes, t) {
-    const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); lp.type = 'lowpass'; lp.Q.value = .5;
+    if (liveV + notes.length > VOICE_CAP) return;
+    if (lzLast) { hold(lzLast.gain, t); lzLast.gain.setTargetAtTime(0, t, .06); }   // Dec 22: a new crossing chord takes over instead of stacking (was up to 72 voices)
+    const out = ctx.createGain(), lp = ctx.createBiquadFilter(), wet = ctx.createGain(); lp.type = 'lowpass'; lp.Q.value = .5; lzLast = out;
     lp.frequency.setValueAtTime(900, t); lp.frequency.linearRampToValueAtTime(1700, t + .18); lp.frequency.exponentialRampToValueAtTime(800, t + 1.1);
-    lp.connect(out); out.connect(master); wet.gain.value = .3; out.connect(wet); wet.connect(lzVerb()); lzVerb().connect(master);
+    lp.connect(out); out.connect(wideOut()); wet.gain.value = .3; out.connect(wet); wet.connect(lzVerb());
     const pk = .075 / Math.sqrt(notes.length); out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(pk, t + .16); out.gain.setTargetAtTime(0, t + .3, .3);
-    for (const m of notes) for (const [type, dt, g0] of [['sawtooth', -7, .5], ['sawtooth', 7, .5], ['triangle', 0, .8]]) {
-      const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.detune.value = dt; o.frequency.value = hz(m); og.gain.value = g0; o.connect(og); og.connect(lp); o.start(t); o.stop(t + 1.6); }
+    const ng = ctx.createGain(); ng.gain.value = 1.05; ng.connect(lp);   // Dec 22: one soft-saw voice per note (was 3; the ensemble bus gives the width)
+    notes.forEach((m, i) => { const o = ctx.createOscillator(); setWave(o, 'sawtooth'); o.frequency.value = hz(m); o.connect(ng); o.start(t); o.stop(t + 1.6); if (i === notes.length - 1) budget(notes.length, o); });
   }
   function lzPadOff(t, tc) { const p = lzPad; if (!p) return; lzPad = null; tc = tc || .03; hold(p.out.gain, t); p.out.gain.setTargetAtTime(0, t, tc); for (const o of p.oscs) o.stop(t + tc * 8 + .05); }
   const LZ_BEAMS = 6;   // the beam sounds listen to the first 6 beams (the bright ones and a few faint)
@@ -2043,7 +2261,7 @@
     for (const s of G.stacks) {
       s.d = s.bumper || s.solid ? 0 : gDepth(s); if (s.d > 0) inZone++;
       const want = s.d > 0 && s.got === 0 && !T.muted && !s.bh;
-      if (want && !s.drone) { droneStart(s, t); droned.add(s); }
+      if (want && !s.drone && droned.size < 3) { droneStart(s, t); droned.add(s); }   // Dec 22: at most 3 shapes drone at once
       if (!want && s.drone) { droneStop(s, t); droned.delete(s); }
       if (s.drone) s.drone.oscs.forEach((pair, i) => { const f = hz(s.notes[i % s.notes.length] - gBend(s)); for (const o of pair) o.frequency.setTargetAtTime(f, t, .06); });
     }
@@ -2052,8 +2270,10 @@
     G.inZone = inZone;
   }
   function drawZone(t) {
+    if (SKIN && SKIN.zone) return SKIN.zone(g, H * (1 - G.zoneShow), W, H, t);
     const zt = H * (1 - G.zoneShow), gr = g.createLinearGradient(0, zt, 0, H);
-    gr.addColorStop(0, 'rgba(109,59,248,0)'); gr.addColorStop(1, 'rgba(109,59,248,.22)'); g.fillStyle = gr; g.fillRect(0, zt, W, H - zt);
+    gr.addColorStop(0, 'rgba(109,59,248,0)'); gr.addColorStop(1, CALM() ? 'rgba(109,59,248,.08)' : 'rgba(109,59,248,.22)'); g.fillStyle = gr; g.fillRect(0, zt, W, H - zt);
+    if (CALM()) { g.lineWidth = 1; g.strokeStyle = 'rgba(172,79,251,.32)'; g.beginPath(); g.moveTo(0, zt); g.lineTo(W, zt); g.stroke(); return; }   // calm: one steady hairline
     g.setLineDash([6, 8]); g.lineWidth = 1.5; g.strokeStyle = rgba('#AC4FFB', .55 + .2 * Math.sin(t * 3)); g.beginPath(); g.moveTo(0, zt); g.lineTo(W, zt); g.stroke(); g.setLineDash([]);
   }
   function gUpdate(dt, t) {
@@ -2103,7 +2323,7 @@
     // Phill: black holes shouldn't arrive alone. Shapes keep coming while the hole is on its way; they only pause for the last
     // stretch before it lands (or if its spot stays busy too long), and start again right behind it.
     if (!G.custom && levelStep(t)) (G.camp ? campDirector : gDirector)(t);
-    if (G.camp && !G.over) { campStep(t); bandStep(dt, t); }   // never paused now (except the quick break before level 2): black holes join the queue instead of waiting for room
+    if (G.camp && !G.over) { campStep(t); bandStep(dt, t); waveStep(); }   // never paused now (except the quick break before level 2): black holes join the queue instead of waiting for room
     if (G.custom && !G.over && !G.stacks.some((s) => !s.solid || s.bh)) return gOver(t, true);   // the cascade is done
     if (Math.floor(t * 4) !== G.hudTick) { G.hudTick = Math.floor(t * 4); gHud(); }
     // balls: small sub-steps so they can't skip through thin walls (more when they're super fast)
@@ -2186,19 +2406,27 @@
   }
   function drawShape(s, t) {
     const fl = Math.max(0, 1 - (t - s.flash) / .25), left = LASER ? Math.ceil(s.lightLeft) : s.need - s.got, k = LASER ? 1 - s.lightLeft / s.lightT : s.got / s.need, a = meltAmt(s);
+    if (SKIN && SKIN.shape) { const hc = holeCut(s), ab = (P) => [s.x + P[0], s.y + P[1]];
+      return SKIN.shape(g, s, t, { left, k, fl, melt: a, lit: t - (s.lightAt || -9) < .12, solid: !!s.solid, walls: hc.segs.map(([P, Q]) => [ab(P), ab(Q)]),
+        door: s.doorSeg ? [ab(s.doorSeg[0]), ab(s.doorSeg[1])] : null, holes: hc.doors.map(([P, Q]) => [ab(P), ab(Q)]), verts: s.verts.map(ab),
+        label: s.solid ? '' : (s.group ? '✦ ' : '') + s.chordName + ' · ' + GROLES[s.role].name + ' ' + DIR_ICON[s.dir] }); }
     const outline = () => { g.beginPath(); const v = s.verts; for (let i = 0; i < v.length; i++) meltLine(s, v[i], v[(i + 1) % v.length], t, a, i === 0); g.closePath(); };
     outline(); g.fillStyle = rgba('#12022A', .82 - .25 * a); g.fill();
     // fill level rises from the bottom as balls land
-    g.save(); outline(); g.clip(); g.fillStyle = rgba(s.col, .18 + .1 * fl + .25 * a); g.fillRect(s.x - s.R - 20, s.y + s.R - 2 * s.R * k, 2 * s.R + 40, 2 * s.R * k + s.R); g.restore();
+    g.save(); outline(); g.clip(); g.fillStyle = rgba(s.col, (CALM() ? .1 : .18) + .1 * fl + .25 * a); g.fillRect(s.x - s.R - 20, s.y + s.R - 2 * s.R * k, 2 * s.R + 40, 2 * s.R * k + s.R); g.restore();
     // walls: glow harder and run hot (toward white) as they melt
-    g.lineWidth = 3 + 2 * a; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = rgba(s.col, .7 + .3 * fl); g.shadowColor = s.col; g.shadowBlur = 14 + 16 * fl + 34 * a;
-    const hc = holeCut(s); g.beginPath(); for (const [P, Q] of hc.segs) meltLine(s, P, Q, t, a, true); g.stroke();
+    // VIOLET SIGNAL (Dot's report, P1): a 6 px soft halo + a 2 px crisp outline, butt ends exactly at the real gap so the glow never
+    // bridges the opening; no shadowBlur. A filled flash (fl) crests the outline toward warm white for up to ~80 ms; melting runs hotter.
+    const hc = holeCut(s), wall = () => { g.beginPath(); for (const [P, Q] of hc.segs) meltLine(s, P, Q, t, a, true); };
+    g.lineCap = 'butt'; g.lineJoin = 'round';
+    wall(); if (!CALM() || a > .05) { g.lineWidth = 6 + 4 * a; g.strokeStyle = rgba(s.col, (CALM() ? .06 : .12) + .2 * fl + .35 * a); g.stroke(); }   // calm: no halo, just the line
+    g.lineWidth = (CALM() ? 1.5 : 2) + 1.5 * a; g.strokeStyle = fl > .68 ? rgba('#FFF4EA', .95) : rgba(s.col, CALM() ? .85 : .95); g.stroke();
     if (a > .05) { g.lineWidth = 1.5; g.strokeStyle = rgba('#FFF4EA', .55 * a); g.shadowColor = '#FFF4EA'; g.shadowBlur = 10 * a; g.beginPath(); for (const [P, Q] of hc.segs) meltLine(s, P, Q, t, a, true); g.stroke(); }
     g.shadowBlur = 0; g.lineCap = 'butt'; g.lineJoin = 'miter';
     if (s.solid) return;   // cluster pieces / bumpers: no count, no opening, no label
     drawLit(s, t);
     // drips run off the lower corners, longer as the melt deepens
-    if (a > .08) { const bots = s.verts.filter((p) => p[1] > s.R * .2);
+    if (a > .08 && !CALM()) { const bots = s.verts.filter((p) => p[1] > s.R * .2);   // calm: no drips
       g.lineCap = 'round'; g.shadowColor = s.col; g.shadowBlur = 12;
       bots.forEach((p, i) => { const base = meltPt(s, p[0], p[1], t, a), cyc = ((t * .35 + i * .37 + s.id * .13) % 1), len = a * s.R * (.25 + .9 * cyc);
         g.strokeStyle = rgba(s.col, .85 * a * (1 - cyc * .6)); g.lineWidth = 3 + 3 * a * (1 - cyc); g.beginPath(); g.moveTo(base[0], base[1]); g.lineTo(base[0], base[1] + len); g.stroke();
@@ -2206,15 +2434,18 @@
       g.shadowBlur = 0; g.lineCap = 'butt'; }
     // the opening: a soft dotted line
     const ds = s.doorSeg, o1 = meltPt(s, ds[0][0], ds[0][1] * (s.n > 12 ? .995 : 1), t, a), o2 = meltPt(s, ds[1][0], ds[1][1] * (s.n > 12 ? .995 : 1), t, a);
-    g.setLineDash([1, 7]); g.lineWidth = 2; g.strokeStyle = rgba('#FDE8B9', .55 + .3 * Math.sin(t * 6)); g.beginPath(); g.moveTo(o1[0], o1[1]); g.lineTo(o2[0], o2[1]);
-    for (const [A, B] of hc.doors) { const p1 = meltPt(s, A[0], A[1], t, a), p2 = meltPt(s, B[0], B[1], t, a); g.moveTo(p1[0], p1[1]); g.lineTo(p2[0], p2[1]); }   // burned holes: the same opening look
-    g.stroke(); g.setLineDash([]);
+    // Dot (P1): the gap stays clear; 2 px pale ticks sit ON the painted contour at both edges of the opening, never inside it
+    const tick = (pA, pB) => { const dx = pB[0] - pA[0], dy = pB[1] - pA[1], L = Math.hypot(dx, dy) || 1, k = Math.min(5, L * .3) / L;
+      g.moveTo(pA[0] - dx * k, pA[1] - dy * k); g.lineTo(pA[0], pA[1]); g.moveTo(pB[0] + dx * k, pB[1] + dy * k); g.lineTo(pB[0], pB[1]); };
+    g.lineWidth = 2; g.lineCap = 'butt'; g.strokeStyle = rgba('#FFF4EA', .85); g.beginPath(); tick(o1, o2);
+    for (const [A, B] of hc.doors) tick(meltPt(s, A[0], A[1], t, a), meltPt(s, B[0], B[1], t, a));   // burned holes: the same opening look
+    g.stroke();
     // text sags and stretches with the shape
     const tc = s.lp ? meltPt(s, s.lp[0], s.lp[1], t, a) : meltPt(s, 0, s.n === 3 ? s.R * .18 : 0, t, a);
     g.save(); g.translate(tc[0], tc[1]); g.scale(1 + .08 * a * Math.sin(t * 2 + s.id), 1 + .35 * a); g.rotate(.08 * a * Math.sin(t * 1.3 + s.id));
-    g.fillStyle = '#FFF4EA'; g.font = `800 ${Math.round(s.R * .5)}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(left, 0, 0); g.restore();
+    g.font = CALM() ? `600 ${Math.max(13, Math.round(s.R * .42))}px system-ui, sans-serif` : `800 ${Math.max(13, Math.round(s.R * .46))}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; vsText(left, 0, 0, '#FFF4EA'); g.restore();
     const lc = s.lp ? meltPt(s, s.lp[0], s.lp[1] - s.R * .32, t, a) : meltPt(s, 0, -s.R * (s.n === 3 ? .1 : .5), t, a);
-    g.fillStyle = rgba(s.col, .95); g.font = '800 10px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText((s.group ? '✦ ' : '') + s.chordName + ' · ' + GROLES[s.role].name + ' ' + DIR_ICON[s.dir] + (s.d > 0 ? '  ↓' + Math.round(gBend(s)) : ''), lc[0], lc[1]); g.textAlign = 'left';
+    g.font = CALM() ? '500 10px system-ui, sans-serif' : '600 11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; vsText((s.group ? '✦ ' : '') + s.chordName + ' · ' + GROLES[s.role].name + ' ' + DIR_ICON[s.dir] + (s.d > 0 ? '  ↓' + Math.round(gBend(s)) : ''), lc[0], lc[1], CALM() ? 'rgba(186,170,199,.85)' : '#FDE8B9'); g.textAlign = 'left';
   }
 
   // ---------- update ----------
@@ -2253,21 +2484,22 @@
     if (!(a > 0)) return; const c = glowSprite(col, Math.round(r * 2) / 2), ga = g.globalAlpha; g.globalAlpha = Math.min(1, a);
     g.drawImage(c, x - c.R, y - c.R, c.R * 2, c.R * 2); g.globalAlpha = ga;
   }
+  function vsText(txt, x, y, col) { g.lineJoin = 'round'; g.lineWidth = 3; g.strokeStyle = 'rgba(11,1,24,.85)'; g.strokeText(txt, x, y); g.fillStyle = col; g.fillText(txt, x, y); g.lineJoin = 'miter'; }
   function glow2() { const lw = g.lineWidth, a = g.globalAlpha; g.lineWidth = lw * 3.2; g.globalAlpha = a * .22; g.stroke(); g.lineWidth = lw; g.globalAlpha = a; g.stroke(); }
   function rrect(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
   function draw(t) {
     g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'source-over';
-    g.fillStyle = '#100122'; g.fillRect(0, 0, W, H);
-    const vg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, 'rgba(74,14,109,.35)'); vg.addColorStop(1, 'rgba(16,1,34,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
+    drawWorldBg();
+    if (G.menu) return;   // a menu is up: just the world's backdrop behind it
     if (B.on) { bDraw(t); return; }
-    if (G.on) { sprawlUnder(() => { if (!G.over) drawZone(t); drawChecker(t); drawBand(t); }); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.barrier ? drawBarrier : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); if (LASER) drawLaserFx(t); drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
+    if (G.on) { sprawlUnder(() => { if (!G.over) drawZone(t); drawChecker(t); drawBand(t); }); for (const s of G.stacks) { (s.bh ? drawHole : s.prism ? drawPrism : s.barrier ? drawBarrier : s.bumper ? drawBumper : drawShape)(s, t); if (s.prism) drawPrismTimer(s, t); } drawSweetSpot(t); if (LASER) drawLaserFx(t); drawClearFx(t, Math.min(.05, t - (G.fxLast || t))); G.fxLast = t; drawOrb(t); drawShieldIcon(t); } else for (const s of T.stacks) drawStack(s, t);
     g.globalCompositeOperation = 'lighter';
     for (const b of T.balls) {
       if (b.inside) { const s = b.inside, act = G.on ? (t - (b.hitAt || -9) < .12 ? {} : null) : s.fx.find((f) => f.at <= t && t - f.at < Math.max(.08, f.len) && f.i === b.note), left = G.on ? 9 : s.hold - (t - b.tin);
         const ma = meltAmt(s), mp = ma > 0 ? meltPt(s, b.x - s.x, b.y - s.y, t, ma) : [b.x, b.y];
         glowDot(mp[0], mp[1], act ? 6.5 : 4.5, act ? '#FFF4EA' : s.col, Math.min(1, left / .6) * (act ? 1 : .85)); }
       else glowDot(b.x, b.y, 4, b.fast ? RAINBOW[Math.floor(t * 8 + b.t0 * 13) % 6] : '#FDE8B9', Math.min(1, (BALL_LIFE - (t - b.t0)) / 1)); }
-    for (const p of T.sparks) glowDot(p.x, p.y, 2.5, p.c, 1 - (t - p.t0) / .5);
+    for (const p of T.sparks) glowDot(p.x, p.y, CALM() ? 1.4 : 2.5, p.c, (CALM() ? .6 : 1) * (1 - (t - p.t0) / .5));
     g.globalCompositeOperation = 'source-over';
     drawCannon(t);
   }
@@ -2356,13 +2588,21 @@
     return out;
   }
   const SOLID_COL = '#F525C4';
+  // calm beam (Dec 20): a soft 4 px wash, a 1.5 px colour line and a 1 px cream core for the beam and its first bank; later bounces one
+  // quiet violet-grey hairline; bounce points a single small dot. No wide halo.
+  function calmBeam(gp, col, k, a, path) {
+    if (k < 2) { g.strokeStyle = rgba(col, .07 * a); g.lineWidth = 4; path(gp); g.strokeStyle = rgba(col, .5 * a); g.lineWidth = 1.5; path(gp); g.strokeStyle = rgba('#FFF4EA', .8 * a); g.lineWidth = .9; path(gp);
+      if (k === 1) { g.fillStyle = rgba('#FFF4EA', .7 * a); g.beginPath(); g.arc(gp[0][0], gp[0][1], 1.4, 0, 7); g.fill(); } }
+    else { g.strokeStyle = rgba('#BAAAC7', Math.min(.2, a * 1.1)); g.lineWidth = .8; path(gp); }
+  }
   function drawSolidSight(t, sp) {
     const pts = sp.pts, bend = sp.bend, pull = sp.pull || 0, pulled = !!bend && !!sp.goal && !sp.goal.s.bh;
     const path = (arr) => { g.beginPath(); arr.forEach(([x, y], q) => q ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
     g.lineJoin = 'round'; const grp = beamGroups(sp);
     for (let j = grp.length - 1; j >= 0; j--) { const { k, pts: gp } = grp[j], a = beamAlpha(k), main = k === 0;
-      g.strokeStyle = rgba(SOLID_COL, a * (main ? .55 : .35)); g.lineWidth = main ? 8 : k === 1 ? 5 : 3.5; path(gp);
-      g.strokeStyle = rgba(SOLID_COL, a * (main ? .95 : .7)); g.lineWidth = main ? 2.6 : k === 1 ? 1.6 : 1.1; path(gp); }
+      // Phill (Dec 20, "Calm, but with Dot's beam"): the calm look keeps Dot's three-layer magenta beam, so no calmBeam here
+      if (k < 2) { g.strokeStyle = rgba(SOLID_COL, .13 * a); g.lineWidth = 7; path(gp); g.strokeStyle = rgba(SOLID_COL, .72 * a); g.lineWidth = 3; path(gp); g.strokeStyle = rgba('#FFF4EA', .95 * a); g.lineWidth = 1.25; path(gp); }   // Dot (P1) beam layers
+      else { g.strokeStyle = rgba('#FD80C3', Math.min(.3, a * 1.5)); g.lineWidth = 1; path(gp); } }
     g.lineJoin = 'miter';
     if (pulled) {   // the invisible core charges up along the whole pulled path
       const full = (grp.find((q) => q.k === bend.k) || { pts: bend.pts }).pts, q = .35 + .65 * pull, pulse = .6 + .4 * Math.sin(t * 9);
@@ -2381,14 +2621,18 @@
   }
   function drawSight(t) {
     if (G.over) return; const { pts, goal } = sightPath(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
-    const sp0 = G.on ? sightPath() : null, solid = !!sp0 && pullOn() && !(goal && goal.s.bh);
+    const sp0 = G.on ? sightPath() : null, solid = !!sp0 && solidLook() && !(goal && goal.s.bh);
+    if (SKIN && SKIN.beam && sp0) { g.globalCompositeOperation = 'source-over'; SKIN.beam(g, beamGroups(sp0), t, { cannon: cannon(), ang: aimAng, goal: goal && goal.s, hole: !!(goal && goal.s.bh) }); drawFan(); g.lineCap = 'butt'; return; }
     if (solid) { drawSolidSight(t, sp0); drawFan(); g.lineCap = 'butt'; g.globalCompositeOperation = 'source-over'; return; }
     const grp = beamGroups(sp0 || { pts }), gline = (gp) => { g.beginPath(); gp.forEach(([x, y], q) => q ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); }; g.lineJoin = 'round';
     for (let j = grp.length - 1; j >= 0; j--) {   // faint ones first so the main beam sits on top; one polyline per bounce (bend included)
       const { k, pts: gp } = grp[j], a = beamAlpha(k), main = k === 0;
-      g.strokeStyle = rgba(goal && goal.s.bh ? '#FDC626' : '#F525C4', a * (main ? .5 : .35)); g.lineWidth = main ? 9 : k === 1 ? 6 : 4; gline(gp);
-      g.strokeStyle = rgba('#FFF4EA', a); g.lineWidth = main ? 2.4 : k === 1 ? 1.5 : 1; gline(gp);
-      if (k > 0 && k < 3) { g.fillStyle = rgba('#FDE8B9', a); g.beginPath(); g.arc(gp[0][0], gp[0][1], 3, 0, 7); g.fill(); }
+      // Dot (P1): primary (the beam and its first bank) = 7 px magenta .13 + 3 px magenta .72 + 1.25 px near-white .95 core; faint later bounces = one 1 px pink line up to .30, no halo
+      const bc = goal && goal.s.bh ? '#FDC626' : '#F525C4';
+      // calm look keeps Dot's beam too (Phill, Dec 20)
+      if (k < 2) { g.strokeStyle = rgba(bc, .13 * a); g.lineWidth = 7; gline(gp); g.strokeStyle = rgba(bc, .72 * a); g.lineWidth = 3; gline(gp); g.strokeStyle = rgba('#FFF4EA', .95 * a); g.lineWidth = 1.25; gline(gp); }
+      else { g.strokeStyle = rgba('#FD80C3', Math.min(.3, a * 1.5)); g.lineWidth = 1; gline(gp); }
+      if (k > 0 && k < 3) { glowDot(gp[0][0], gp[0][1], 2.3, bc, .7 * a); g.fillStyle = rgba('#FFF4EA', .9 * a); g.beginPath(); g.arc(gp[0][0], gp[0][1], 1, 0, 7); g.fill(); }   // bounce point: 2 px core + cached halo
     }
     g.lineJoin = 'miter';
     drawFan();
@@ -2405,14 +2649,21 @@
   let sliderPref = false; try { sliderPref = localStorage.getItem('bhd.sf.sliders') === '1'; } catch (e) {}
   // Phill (Dec 11, slab recording): the slot-block joysticks work on closed foldables and regular phones too: picking one in Aim control
   // turns it on for any screen (no separate "Slider controls" tick needed). Other modes keep the slab default (aim at the finger).
+  const WF_SET = new Set(['wfGlide', 'wfStick', 'wfPoint']);   // the wireframe joysticks (see WIREFRAME JOYSTICKS below)
   const BLOCK_SET = new Set(['blocksFloat', 'blocksSlider', 'blocksDuo', 'blocksDuo2', 'blocksDuo3', 'blocksDuo4', 'sprawl', 'bankDuo']);
-  const foldMode = () => sliderPref || BLOCK_SET.has(aimMode) || (W >= 600 && W / H > .72 && W / H < 1.45);
+  const foldMode = () => sliderPref || BLOCK_SET.has(aimMode) || WF_SET.has(aimMode) || (W >= 600 && W / H > .72 && W / H < 1.45);
   // AIM MODE test toggle (Phill, Dec 11): 'scrub' = slider, finer when dragged below; 'joyFast' = round joystick pad, fast near its centre, fine at the edge;
   // 'joyFine' = the reverse. The joystick never jumps on touch: thumb travel turns the aim, scaled by how far the thumb is from the pad's centre.
   // Phill (Dec 11): Sprawl is MAIN JOYSTICK 1 and the default for every world. Everyone is moved onto it once (bhd.sf.aimV); the 🔊 picker
   // still offers the test joysticks after that.
-  let aimMode = 'sprawl'; try { if (localStorage.getItem('bhd.sf.aimV') !== '1') { localStorage.setItem('bhd.sf.aimV', '1'); localStorage.setItem('bhd.sf.aimMode', 'sprawl'); } aimMode = localStorage.getItem('bhd.sf.aimMode') || 'sprawl'; } catch (e) {}
+  let aimMode = 'sprawl'; try { if (localStorage.getItem('bhd.sf.aimV') !== '1') { localStorage.setItem('bhd.sf.aimV', '1'); localStorage.setItem('bhd.sf.aimMode', 'sprawl'); } aimMode = localStorage.getItem('bhd.sf.aimMode') || 'sprawl';
+    // Dec 20 (Phill picked Glide): the page remembered his last test joystick (Laser pointer), so anyone left on B or C moves to Glide once
+    if (localStorage.getItem('bhd.sf.wfV') !== '1') { localStorage.setItem('bhd.sf.wfV', '1'); if (aimMode === 'wfStick' || aimMode === 'wfPoint') { aimMode = 'wfGlide'; localStorage.setItem('bhd.sf.aimMode', aimMode); } } } catch (e) {}
   { const se = $('gAimMode'); if (se) { se.value = aimMode; se.onchange = () => { aimMode = se.value; try { localStorage.setItem('bhd.sf.aimMode', aimMode); } catch (e) {} }; } }
+  // AIM ASSIST (Phill, Dec 20; OFF by default since his "Off, keep assist as option" pick, new key bhd.sf.assist2 so old saved 'on' values reset): on = the opening pull (light bends into openings), corner repel and the barrel magnet; off = pure
+  // aim, the light goes exactly where you point it. Black holes still bend light either way (that's the hole, not an assist).
+  let aimAssist = false; try { aimAssist = localStorage.getItem('bhd.sf.assist2') === '1'; } catch (e) {}
+  { const cb = $('gAssist'); if (cb) { cb.checked = aimAssist; cb.onchange = () => { aimAssist = cb.checked; G.sightCache = null; try { localStorage.setItem('bhd.sf.assist2', aimAssist ? '1' : '0'); } catch (e) {} }; } }
   const JOY_LO = .2, JOY_HI = 1.5;   // gain vs. the plain slider at the slow and fast ends
   const joyOn = () => aimMode === 'joyFast' || aimMode === 'joyFine' || aimMode === 'joyCal';
   // CALIBRATED (Dec 11, from Phill's recording: 6 min, worlds 1-3): his aim thumb rests right on the pad centre and stays within ~0.4 of the
@@ -2421,7 +2672,7 @@
   // are a further CAL_SLOW finer, easing to normal by CAL_V1 px/s.
   // FLOAT (Phill, Dec 11): no visible pads. Right half of the screen aims, left half moves the cannon; wherever a thumb lands is its centre,
   // and aim uses the calibrated curve around that spot. For recording where his thumbs go naturally.
-  const floatOn = () => (aimMode === 'float' || aimMode === 'raw' || aimMode === 'custom' || aimMode === 'custom2' || isOrbs() || aimMode === 'floatFit' || aimMode === 'blocksFloat' || aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo' || aimMode === 'reticle') && foldMode(), floatC = new Map();
+  const floatOn = () => (aimMode === 'float' || aimMode === 'raw' || aimMode === 'custom' || aimMode === 'custom2' || isOrbs() || aimMode === 'floatFit' || aimMode === 'blocksFloat' || aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo' || aimMode === 'reticle' || WF_SET.has(aimMode)) && foldMode(), floatC = new Map();
   const fitFloat = () => aimMode === 'floatFit' || aimMode === 'blocksFloat' || aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo', fitScrub = () => aimMode === 'scrubFit' || aimMode === 'blocksSlider', blocksOn = () => foldMode() && (aimMode === 'blocksFloat' || aimMode === 'blocksSlider' || aimMode === 'blocksDuo' || aimMode === 'blocksDuo2' || aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo');
   function isOrbs() { return aimMode === 'orbs' || aimMode === 'orbsFit'; }
   // FLOATING BALLS (Phill, Dec 11): two balls the thumbs push around (no jump on touch; each ball moves with the thumb's motion).
@@ -2476,6 +2727,126 @@
     if (dir) { if (dir !== st.dir) { st.peak = 0; } st.dir = dir; } if (v > st.peak) { st.peak = v; st.peakT = ts; }
     st.t = ts; st.v = v; fitS.set(id, st); return k;
   }
+  // WIREFRAME JOYSTICKS (Phill, Dec 20): "two joysticks like now, but more intuitive: full control of the laser, never buggy; at least 3
+  // options to play with, each with my thumb training data baked in, and an aim assist on/off toggle". Three options, drawn as thin
+  // wireframes. Shared rules for all three, so they feel solid:
+  //  - one thumb = one job: the right thumb only aims and the left thumb only moves the cannon (no cross-talk between them);
+  //  - only motion along each thumb's natural line counts (his recordings), so wobble across it does nothing;
+  //  - one smooth speed curve (wfK) and no overshoot brake (the brake changed speed mid-stroke, which can feel sticky);
+  //  - with aim assist on, the magnet only pulls the barrel while the aim thumb is resting, so it never fights a stroke.
+  // THUMB DATA (from all 19 recorded sessions in the laser test page, ~55 min of play, Dec 11): corner-anchored rest spots, in px
+  // (median, best runs weighted): foldable open (749x696) aim thumb ~155 px in from the right, ~170 up; cannon thumb ~125 px from the left,
+  // ~150 up. Closed phone (411x829): aim ~95 from the right, ~185 up; cannon ~105 from the left, ~130 up. The aim thumb sweeps a ~25 deg
+  // down-right arc (down-right = aim right); the cannon thumb slides a ~15 deg line (open) or ~40 deg line (closed). Thumb travel from
+  // touch-down: median ~50 px, p90 ~105 px. Speeds: median ~35 px/s (micro-corrections), p90 ~190 px/s, big 30-80 deg swings in 0.2-0.6 s.
+  // About a third of all aim strokes are under 1 deg, so tiny wiggles must stay tiny. In every run the aim got worse when the thumb rode high.
+  const wfOn = () => WF_SET.has(aimMode) && foldMode();
+  const TD = { fold: { aim: { fr: 155, up: 170 }, move: { fl: 125, up: 150 } }, slab: { aim: { fr: 95, up: 185 }, move: { fl: 105, up: 130 } }, REACH: 50, REACH90: 105 };
+  const tdNow = () => (W / H < .72 ? TD.slab : TD.fold), WF_AIM_ROT = 25 * Math.PI / 180;
+  const wfGone = []; let wfDT = 0;   // released Glide controls, fading out (Silk Rail)
+  const WF_LO = .45, WF_V0 = 40, WF_V1 = 150, WF_V2 = 520, WF_HI = 1.7, wfV = new Map(), wfP = new Map();   // speed curve from his median / p90 speeds
+  function wfK(id, d, ts) {   // trackpad-style speed curve: slow thumb = fine, fast swing = boosted; nothing else
+    const st = wfV.get(id) || { t: ts, v: 0 }, dt = clamp((ts - st.t) / 1000, .004, .1), v = st.v * .65 + Math.abs(d) / dt * .35; st.t = ts; st.v = v; wfV.set(id, st);
+    return v < WF_V0 ? WF_LO : v < WF_V1 ? WF_LO + (1 - WF_LO) * (v - WF_V0) / (WF_V1 - WF_V0) : 1 + (WF_HI - 1) * clamp((v - WF_V1) / (WF_V2 - WF_V1), 0, 1);
+  }
+  const wfAimLen = () => Math.min(W * .27, 280), wfRange = AIM_MAX - AIM_MIN;
+  const wfAxis = (id) => (id === 'aim' ? WF_AIM_ROT : moveRot());
+  const wfAlong = (id, dx, dy) => { const r = wfAxis(id); return dx * Math.cos(r) + dy * Math.sin(r); };
+  const wfHighK = (y) => 1 - .25 * clamp((H - y - tdNow().aim.up - 30) / 60, 0, 1);   // steadier when the aim thumb rides high (his weak spot)
+  const wfSlide = (d) => { railTarget = clamp(railTarget + d / wfAimLen() * (W - 2 * RAIL_PAD) / W, 0, 1); };
+  let wfAimMoveAt = -1e9; const wfThumbBusy = () => wfOn() && performance.now() - wfAimMoveAt < 140;
+  // C: LASER POINTER target (the barrel always points at it, and it stays put while the cannon slides, so the light stays on your spot)
+  const WF_PT_GAIN = 2.4, WF_PT_MIN = 110, wfT = { x: null, y: null };
+  const wfTInit = () => { if (wfT.x != null) return; const c = cannon(); wfT.x = c.x + Math.cos(aimAng) * 300; wfT.y = c.y + Math.sin(aimAng) * 300; };
+  function wfTClamp() { const c = cannon(); wfT.x = clamp(wfT.x, 8, W - 8); wfT.y = clamp(wfT.y, 8, c.y - 60);
+    const dx = wfT.x - c.x, dy = wfT.y - c.y, d = Math.hypot(dx, dy); if (d < WF_PT_MIN) { wfT.x = c.x + dx / d * WF_PT_MIN; wfT.y = c.y + dy / d * WF_PT_MIN; } }
+  function wfMagnetPost() { if (aimMode !== 'wfPoint' || wfT.x == null) return; const c = cannon(), d = Math.hypot(wfT.x - c.x, wfT.y - c.y); wfT.x = c.x + Math.cos(aimAng) * d; wfT.y = c.y + Math.sin(aimAng) * d; }
+  // B: THUMBSTICK sizes: full tilt at WF_STK_R (a bit past his median reach), dead zone the size of his resting jitter
+  const WF_STK_R = 64, WF_STK_DEAD = 5, WF_STK_EXP = 2, WF_STK_AIM = 2.8, WF_STK_RAIL = 1.15;   // 2.8 rad/s = 160 deg/s, his big-swing speed
+  const wfTilt = (p, id) => { const a = wfAlong(id, p.x - p.ax, p.y - p.ay), m = Math.abs(a); return m <= WF_STK_DEAD ? 0 : Math.sign(a) * Math.pow(clamp((m - WF_STK_DEAD) / (WF_STK_R - WF_STK_DEAD), 0, 1), WF_STK_EXP); };
+  function wfDown(e, sl) { wfP.set(e.pointerId, { id: sl.id, ax: e.clientX, ay: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now(), mv: -1e9 }); if (aimMode === 'wfPoint') wfTInit(); }
+  function wfMove(e, sl, dx, dy) {
+    const p = wfP.get(e.pointerId); if (!p) return; p.x = e.clientX; p.y = e.clientY; p.mv = performance.now();
+    if (aimMode === 'wfStick') {   // the ring follows the thumb if it goes past the edge, so it never runs out of room
+      const ox = p.x - p.ax, oy = p.y - p.ay, d = Math.hypot(ox, oy); if (d > WF_STK_R) { p.ax = p.x - ox / d * WF_STK_R; p.ay = p.y - oy / d * WF_STK_R; }
+      if (sl.id === 'aim') wfAimMoveAt = performance.now(); return; }
+    if (sl.id === 'move') { const a = wfAlong('move', dx, dy); wfSlide(a * Math.max(.8, wfK(e.pointerId, a, e.timeStamp))); return; }
+    wfAimMoveAt = performance.now();
+    if (aimMode === 'wfGlide') { const a = wfAlong('aim', dx, dy); setAimAng(aimAng + a / wfAimLen() * wfK(e.pointerId, a, e.timeStamp) * wfHighK(e.clientY) * wfRange); return; }
+    // pointer: his natural 25 deg arc moves the target straight sideways; pushing across the arc moves it up/down
+    const ca = Math.cos(WF_AIM_ROT), sa = Math.sin(WF_AIM_ROT), u = dx * ca + dy * sa, v = -dx * sa + dy * ca, k = WF_PT_GAIN * wfK(e.pointerId, Math.hypot(u, v), e.timeStamp);
+    wfTInit(); wfT.x += u * k; wfT.y += v * k; wfTClamp(); const c = cannon(); setAimAng(Math.atan2(wfT.y - c.y, wfT.x - c.x));
+  }
+  function wfStep() {   // every frame: thumbstick rates, and the pointer keeps the barrel on its target while the cannon slides
+    const t = performance.now() / 1000, dt = Math.min(.05, t - (wfStep.t || t)); wfStep.t = t; if (G.paused) return;
+    if (aimMode === 'wfStick') for (const p of wfP.values()) { const k = wfTilt(p, p.id); if (!k) continue;
+      if (p.id === 'aim') wfAimMoveAt = performance.now();
+      if (p.id === 'aim') setAimAng(aimAng + k * WF_STK_AIM * dt); else railTarget = clamp(railTarget + k * WF_STK_RAIL * dt * (W - 2 * RAIL_PAD) / W, 0, 1); }
+    if (aimMode === 'wfPoint') { wfTInit(); wfTClamp(); const c = cannon(); setAimAng(Math.atan2(wfT.y - c.y, wfT.x - c.x)); } else wfT.x = null;
+  }
+  // GLIDE LOOK = SILK RAIL (Phill picked it, Dec 20; ChatGPT's design, StackFall-Joystick-Graphics-v1): a solid 1 px rail +/-105 px through
+  // the touch-down point along the thumb's line (alpha .4), even 6 px ticks every 18 px (alpha .52) that slide with the aim / cannon, and a
+  // 16 px thumb ring (1.3 px, alpha .8): cream when pressed, ice #BFF3FF while moving. Fades in over 90 ms (ease-out) and out over 130 ms
+  // (ease-in) after release; drawing only, input is never delayed. No fill, blur or shadow.
+  const SILK_L = 105, SILK_TICK = 18;
+  function silkRail(p, r, k) {
+    if (k <= 0) return; const ca = Math.cos(r), sa = Math.sin(r), val = p.id === 'aim' ? (aimAng - AIM_MIN) / wfRange : railX, ph = ((val * wfAimLen()) % SILK_TICK + SILK_TICK) % SILK_TICK;
+    const cq = CALM() ? .7 : 1, ink = SKIN && SKIN.ui ? SKIN.ui.ink : '#FDE8B9'; g.save(); g.lineCap = 'round'; g.lineWidth = 1; g.strokeStyle = rgba(ink, .4 * k * cq);
+    g.beginPath(); g.moveTo(p.ax - ca * SILK_L, p.ay - sa * SILK_L); g.lineTo(p.ax + ca * SILK_L, p.ay + sa * SILK_L); g.stroke();
+    g.strokeStyle = rgba(ink, .52 * k * cq); g.beginPath();
+    for (let d = -SILK_L + ph; d <= SILK_L; d += SILK_TICK) { const cx = p.ax + ca * d, cy = p.ay + sa * d; g.moveTo(cx + sa * 3, cy - ca * 3); g.lineTo(cx - sa * 3, cy + ca * 3); }
+    g.stroke(); const moving = performance.now() - (p.mv || -1e9) < 120;
+    if (SKIN && SKIN.touch) { SKIN.touch(g, p.x, p.y, now(), k); g.restore(); return; } g.lineWidth = 1.3; g.strokeStyle = rgba(moving ? '#BFF3FF' : ink, .8 * k); g.beginPath(); g.arc(p.x, p.y, 16, 0, 7); g.stroke(); g.restore();
+  }
+  // GLIDE LOOK v2 = CAPILLARY BLOOM (Phill picked it, Dec 20; Dot's design, StackFall-Joystick-Graphics-v2): liquid beads pulled through
+  // invisible glass. A split meniscus (two facing arcs) rides the thumb's projected spot on its line; behind it, two thin meniscus threads and
+  // a few beads trail the way you came, longer and with more beads the faster you drag (aim: cold ice #BFF3FF, cannon: warm amber #F2C46D).
+  // Visual only: the head follows the thumb instantly; only the trail's intensity eases (EMA ~50 ms). Enter 90 ms ease-out cubic, release
+  // 140 ms quadratic. Silk Rail (silkRail) is kept for reference but no longer drawn.
+  const CAP_COL = { aim: '#BFF3FF', move: '#F2C46D' }, CAP_BEAD_V = [5, -7, 9, -5, 7, -9];
+  function capArcs(x, y, r, R, lw, a, col) {   // two facing ~80 deg arcs (open left/right), in the rotated local frame
+    g.strokeStyle = rgba(col, a); g.lineWidth = lw; g.beginPath(); g.arc(x, y, R, -Math.PI / 2 - .7, -Math.PI / 2 + .7); g.moveTo(x + Math.cos(Math.PI / 2 + .7) * R, y + Math.sin(Math.PI / 2 + .7) * R); g.arc(x, y, R, Math.PI / 2 + .7, Math.PI / 2 - .7, true); g.stroke(); }
+  function capIdle(x, y, r, col) { g.save(); g.translate(x, y); g.rotate(r); g.lineCap = 'round'; capArcs(0, 0, r, 6, 1.2, .39, col);
+    g.fillStyle = rgba(col, .32); g.beginPath(); g.arc(-12, 0, 1, 0, 7); g.arc(12, 0, 1, 0, 7); g.fill(); g.restore(); }
+  function capBloom(p, r, k, dt) {
+    if (k <= 0) return; const ca = Math.cos(r), sa = Math.sin(r), aim = p.id === 'aim', col = CAP_COL[aim ? 'aim' : 'move'];
+    const s = (p.x - p.ax) * ca + (p.y - p.ay) * sa;   // signed travel along the thumb's line from touch-down
+    if (dt > 0 && !p.up) { const v = (s - (p.cs ?? s)) / Math.max(dt, .001); p.cs = s; const e = 1 - Math.exp(-dt / .05); p.cv = (p.cv || 0) + (v - (p.cv || 0)) * e;
+      if (Math.abs(p.cv) > 15) p.cd = Math.sign(p.cv); p.ct = (p.ct || 0) + ((Math.abs(p.cv) > 20 ? 1 : 0) - (p.ct || 0)) * (1 - Math.exp(-dt / .12)); }
+    const sp = Math.abs(p.cv || 0), f = clamp((sp - 180) / 300, 0, 1), ti = (p.ct || 0) * k, dir = p.cd || 1;
+    g.save(); g.translate(p.ax, p.ay); g.rotate(r); g.translate(s, 0); g.scale(dir, 1); g.lineCap = 'round'; g.lineJoin = 'round';
+    const hr = aim ? 8 : 7, grow = .7 + .3 * k;
+    capArcs(0, 0, 0, hr * grow, 1.35, (.65 + .07 * f) * k, col); capArcs(0, 0, 0, (hr + 3) * grow, .75, .2 * k, col);
+    if (ti > .02) {
+      const L = 31 + ((aim ? 48 : 40) - 31) * f;   // threads trail behind the head (local -x after the flip)
+      g.strokeStyle = rgba(col, (.32 + .11 * f) * ti); g.lineWidth = 1.05; g.beginPath();
+      g.moveTo(-2, -6); g.quadraticCurveTo(-L / 2, -13, -L, -4); g.moveTo(-2, 6); g.quadraticCurveTo(-L / 2, 12, -L, 4); g.stroke();
+      const nb = Math.round(3 + ((aim ? 6 : 4) - 3) * f);
+      for (let i = 0; i < nb; i++) { g.fillStyle = rgba(col, (.47 - .062 * i) * ti); g.beginPath(); g.arc(-10 - 7 * i, CAP_BEAD_V[i], i < 2 ? 1.55 : 1, 0, 7); g.fill(); } }
+    g.restore();
+  }
+  function drawWF() {   // thin wireframes only; ghost outlines show where the thumbs naturally rest while no thumb is down
+    const td = tdNow(), C = (a) => rgba(SKIN && SKIN.ui ? SKIN.ui.ink : '#FDE8B9', a), held = [...wfP.values()], t = performance.now() / 1000; wfDT = Math.min(.05, t - (drawWF.t || t)); drawWF.t = t;
+    g.save(); g.lineWidth = 1.2; g.lineCap = 'round';
+    const line = (x, y, r, L, a, dash) => { g.strokeStyle = C(a); g.setLineDash(dash || []); g.beginPath(); g.moveTo(x - Math.cos(r) * L, y - Math.sin(r) * L); g.lineTo(x + Math.cos(r) * L, y + Math.sin(r) * L); g.stroke(); g.setLineDash([]); };
+    const ring = (x, y, R, a, dash) => { g.strokeStyle = C(a); g.setLineDash(dash || []); g.beginPath(); g.arc(x, y, R, 0, 7); g.stroke(); g.setLineDash([]); };
+    for (const id of ['aim', 'move']) { if (held.some((p) => p.id === id)) continue;   // resting ghost: an oval on his natural line at his rest spot
+      const x = id === 'aim' ? W - td.aim.fr : td.move.fl, y = H - (id === 'aim' ? td.aim.up : td.move.up), r = wfAxis(id);
+      if (aimMode === 'wfGlide') { capIdle(x, y, r, CAP_COL[id]); continue; }   // Capillary Bloom resting meniscus
+      g.strokeStyle = C(.16); g.setLineDash([4, 6]); g.beginPath(); g.ellipse(x, y, TD.REACH90 * (id === 'aim' ? 1 : .85), 26, r, 0, 7); g.stroke(); g.setLineDash([]); line(x, y, r, 18, .22); }
+    for (const p of held) { const r = wfAxis(p.id);
+      if (aimMode === 'wfGlide') { const u = Math.min(1, (performance.now() - p.t0) / 90); capBloom(p, r, 1 - (1 - u) ** 3, wfDT); }
+      else if (aimMode === 'wfStick') {   // outer ring, dead zone, the line that counts, knob, and a bar for how hard it's tilted
+        const ox = p.x - p.ax, oy = p.y - p.ay, k = wfTilt(p, p.id);
+        ring(p.ax, p.ay, WF_STK_R, .4); ring(p.ax, p.ay, WF_STK_DEAD + 2, .3, [2, 3]); line(p.ax, p.ay, r, WF_STK_R, .3, [3, 5]);
+        g.strokeStyle = C(.9); g.lineWidth = 3; g.beginPath(); g.moveTo(p.ax, p.ay); g.lineTo(p.ax + Math.cos(r) * k * WF_STK_R, p.ay + Math.sin(r) * k * WF_STK_R); g.stroke(); g.lineWidth = 1.2;
+        ring(p.ax + ox, p.ay + oy, 15, .85); }
+      else { ring(p.x, p.y, 16, p.id === 'aim' ? .5 : .8); if (p.id === 'move') line(p.ax, p.ay, r, TD.REACH90 * .85, .3); } }
+    for (let i = wfGone.length - 1; i >= 0; i--) { const q = wfGone[i], u = (performance.now() - q.up) / 140; if (u >= 1 || aimMode !== 'wfGlide') { wfGone.splice(i, 1); continue; } capBloom(q, wfAxis(q.id), Math.min(1, (q.up - q.t0) / 90) * (1 - u) * (1 - u), 0); }
+    if (aimMode === 'wfPoint') { wfTInit(); const on = held.some((p) => p.id === 'aim'), x = wfT.x, y = wfT.y;   // the target crosshair on the field
+      ring(x, y, 12, on ? .9 : .5); for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + (on ? 0 : t * .4); g.strokeStyle = C(on ? .9 : .5); g.beginPath(); g.moveTo(x + Math.cos(a) * 6, y + Math.sin(a) * 6); g.lineTo(x + Math.cos(a) * 18, y + Math.sin(a) * 18); g.stroke(); } }
+    g.restore();
+  }
   // CROSSHAIR (Claude's concept, Dec 11): you don't steer an angle, you put a crosshair where you want the light to go. The right thumb moves
   // it like a laptop cursor (XH_GAIN x the FIT ballistics), the barrel always points at it, and it stays put when the left thumb slides the
   // cannon, so the laser keeps hitting the spot you chose. Put it on a wall to bank.
@@ -2517,7 +2888,7 @@
       recPush(['s', r3(t), r3(aimAng), r3(railX), lit ? 1 : 0, G.world || 0, G.lvlNow || 0, G.stacks.length, r3(low)]); }
     if (t >= REC.next) { REC.next = t + 15; recFlush(); }
   }
-  document.addEventListener('visibilitychange', () => { if (document.hidden && REC.on) recFlush(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && REC.on) recFlush(); if (document.hidden && G.on && !G.over && !G.paused && window.SF) sfEmit('autopause', {}); });
   // THUMB SUMMARY (Dec 11): the raw recording is too big to read whole, so the page boils each session down to one small doc in
   // "thumbsum" (where the aim thumb sits on the pad, how far it reaches, stroke sizes and speeds, overshoots, time to light a shape, clears/deaths).
   function thumbSummarize(docs) {
@@ -2606,7 +2977,7 @@
   cv.addEventListener('pointerdown', (e) => {
     if (!ctx || !foldMode() || (typeof B !== 'undefined' && B.on)) return;
     if (floatOn()) { if (e.clientY < 56) return; const fs = foldSliders().find((q) => q.id === ((e.clientX > W / 2) !== isOrbs() ? 'aim' : 'move'));
-      e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); foldHeld.set(e.pointerId, fs); floatC.set(e.pointerId, { x: e.clientX, y: e.clientY }); foldLastX.set(e.pointerId, e.clientX); if (aimMode === 'raw' && fs.id === 'aim') rawAim(e.clientX); return; }
+      e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); foldHeld.set(e.pointerId, fs); floatC.set(e.pointerId, { x: e.clientX, y: e.clientY }); foldLastX.set(e.pointerId, e.clientX); if (WF_SET.has(aimMode)) wfDown(e, fs); if (aimMode === 'raw' && fs.id === 'aim') rawAim(e.clientX); return; }
     const sl = aimMode === 'blocksSlider' ? (e.clientY > blockTop() ? foldSliders().find((q) => q.id === (e.clientX > W / 2 ? 'aim' : 'move')) : null)   // blocks: anywhere in a block works like its slider
       : foldSliders().find((q) => q.id === 'aim' && joyOn() ? inJoy(e.clientX, e.clientY) : e.clientX > q.x0 - 30 && e.clientX < q.x1 + 30 && Math.abs(e.clientY - q.y) < 34); if (!sl) return;
     e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); foldHeld.set(e.pointerId, sl); if (sl.id === 'aim' && joyOn()) foldJoy.set(e.pointerId, { x: e.clientX, y: e.clientY }); else foldSet(sl, e.clientX);
@@ -2621,6 +2992,7 @@
     const lx = foldLastX.has(e.pointerId) ? foldLastX.get(e.pointerId) : e.clientX; foldLastX.set(e.pointerId, e.clientX);
     if (floatOn()) { const dx = e.clientX - lx;
       const fc = floatC.get(e.pointerId), ly = fc.ly ?? e.clientY, dy = e.clientY - ly; fc.ly = e.clientY;
+      if (WF_SET.has(aimMode)) { wfMove(e, sl, dx, dy); return; }
       if (aimMode === 'reticle' && sl.id === 'aim') { xhInit(); const k = XH_GAIN * fitK(e.pointerId, Math.hypot(dx, dy) * (dx + dy >= 0 ? 1 : -1), e.timeStamp); xh.x += dx * k; xh.y += dy * k; xhAim(); return; }
       if ((aimMode === 'blocksDuo3' || aimMode === 'blocksDuo4' || aimMode === 'sprawl' || aimMode === 'bankDuo') && sl.id === 'move') { const bank = aimMode === 'bankDuo';   // DUO 3 (Phill, Dec 11): duo, plus the LEFT thumb can steer the aim. His cannon thumb slid
         // along a line tilted ~MOVE_ROT (his recordings), so motion along it slides exactly as before; a push across it (beyond DUO_DEAD x the
@@ -2652,7 +3024,7 @@
     if (joyOn()) foldJoy.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const jv = joyV.get(e.pointerId) || { t: e.timeStamp, v: 0 }, vdt = Math.max(1, e.timeStamp - jv.t) / 1000, vNow = jv.v * .6 + Math.abs(e.clientX - lx) / vdt * .4; joyV.set(e.pointerId, { t: e.timeStamp, v: vNow });
     const u = clamp(foldVal(sl) + (e.clientX - lx) / (sl.x1 - sl.x0) * (joyOn() ? joyGain(sl, e.clientX, e.clientY, vNow) : fitScrub() ? fitK(e.pointerId, e.clientX - lx, e.timeStamp) : fineK(sl, e.clientY)), 0, 1); setAimAng(AIM_MIN + u * (AIM_MAX - AIM_MIN)); }, true);
-  const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId); foldLastX.delete(e.pointerId); foldJoy.delete(e.pointerId); joyV.delete(e.pointerId); floatC.delete(e.pointerId); fitS.delete(e.pointerId); fitS.delete('s' + e.pointerId); fitS.delete('a' + e.pointerId);
+  const foldUp = (e) => { const sl = foldHeld.get(e.pointerId); if (!sl) return; e.stopImmediatePropagation(); foldHeld.delete(e.pointerId); foldLastX.delete(e.pointerId); foldJoy.delete(e.pointerId); joyV.delete(e.pointerId); floatC.delete(e.pointerId); fitS.delete(e.pointerId); fitS.delete('s' + e.pointerId); fitS.delete('a' + e.pointerId); { const q = wfP.get(e.pointerId); if (q) { q.up = performance.now(); wfGone.push(q); } } wfP.delete(e.pointerId); wfV.delete(e.pointerId);
     if (sl.id === 'aim' && firing && firing.key) firing = null; try { localStorage.setItem('bhd.toy.aim', aimAng); localStorage.setItem('bhd.toy.rail', railTarget); } catch (err) {} };
   cv.addEventListener('pointerup', foldUp, true); cv.addEventListener('pointercancel', foldUp, true);
   function drawJoy(sl, on) {   // round see-through pad; rings brighter where the aim is fast
@@ -2721,6 +3093,7 @@
   const bankK = () => { const b = bankInfo(); return b ? clamp(420 / (b.l1 + b.l2), .45, 1) : 1; };
   const blk = { t: 0, pa: null, px: null, w: 0, v: 0, rot: 0, slide: 0, bulge: [0, 0] };
   function drawBlocks() {
+    if (CALM()) return drawBlocksCalm();
     const held = [...foldHeld.entries()], onA = held.some(([, q]) => q.id === 'aim'), onM = held.some(([, q]) => q.id === 'move'), sliderT = aimMode === 'blocksSlider', bankV = aimMode === 'bankDuo', bi = bankV ? bankInfo() : null;
     const c = cannon(), d = { x: Math.cos(aimAng), y: Math.sin(aimAng) }, T = blockTop(), Bt = H - 8, yK = c.y - BLOCK_POCKET, m = 8, r = 18;
     const t0 = performance.now() / 1000, dt = Math.min(.05, blk.t ? t0 - blk.t : 0); blk.t = t0;
@@ -2788,14 +3161,45 @@
       g.setLineDash([5, 6]); g.lineDashOffset = -t0 * 30; g.strokeStyle = 'hsla(185,100%,85%,.5)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(bi.x, bi.y); g.lineTo(bi.x + bi.ox / L * 60, bi.y + bi.oy / L * 60); g.stroke(); g.setLineDash([]);   // ghost of the leaving angle
       g.restore(); }
   }
+  // CALM JOYSTICKS (Phill, Dec 20): the two thumb blocks as Dot's matte panels: flat surface violet, a 1 px quiet edge, straight slot walls
+  // along the laser (no bulge, grain, arcs, bevel or glow). A held block lifts to the elevated violet with a faint ice edge, and a small ring
+  // marks where the thumb landed. A tiny MOVE / AIM caption sits low in each block like the screens' eyebrow text.
+  function drawBlocksCalm() {
+    const held = [...foldHeld.entries()], onA = held.some(([, q]) => q.id === 'aim'), onM = held.some(([, q]) => q.id === 'move');
+    const c = cannon(), d = { x: Math.cos(aimAng), y: Math.sin(aimAng) }, T = blockTop(), Bt = H - 8, yK = c.y - BLOCK_POCKET, m = 8, r = 16;
+    const at = (side, Y) => { const nx = -d.y * side, ny = d.x * side, px = c.x + nx * BLOCK_SLOT, py = c.y + ny * BLOCK_SLOT, tt = (Y - py) / (d.y || -1e-6); return px + tt * d.x; };
+    const frame = () => { g.beginPath(); g.roundRect ? g.roundRect(m, T, W - 2 * m, Bt - T, r) : g.rect(m, T, W - 2 * m, Bt - T); };
+    for (const side of [-1, 1]) { const i = side < 0 ? 0 : 1, on = side < 0 ? onM : onA;
+      const xT = at(side, T), xK = at(side, yK), far = side < 0 ? -60 : W + 60, xP = side < 0 ? Math.min(xK, c.x - BLOCK_POCKET) : Math.max(xK, c.x + BLOCK_POCKET), edge = [];
+      for (let k = 0; k <= 14; k++) { const f = k / 14; edge.push([xT + (xK - xT) * f, T + (yK - T) * f]); }
+      edge.push([xP, yK + 10], [xP, H + 60]);
+      (blk.edges || (blk.edges = []))[i] = edge.slice();
+      g.save(); frame(); g.clip();
+      g.beginPath(); g.moveTo(far, T - 1); for (const [x, y] of edge) g.lineTo(x, y); g.lineTo(far, H + 60); g.closePath();
+      if (SKIN && SKIN.block) { g.save(); g.clip(); SKIN.block(g, { side, on, T, Bt, W, H, c, edge, t: now() }); g.restore(); g.restore(); continue; }
+      g.fillStyle = on ? 'rgba(42,15,72,.74)' : 'rgba(33,13,50,.6)'; g.fill();
+      g.beginPath(); edge.slice(0, 16).forEach(([x, y], k) => k ? g.lineTo(x, y) : g.moveTo(x, y)); g.lineTo(xP, H);
+      g.lineWidth = 1; g.strokeStyle = on ? 'rgba(191,243,255,.42)' : 'rgba(86,64,105,.95)'; g.stroke();   // the slot wall: one quiet line
+      g.font = '700 10px system-ui, sans-serif'; g.textBaseline = 'bottom'; g.textAlign = side < 0 ? 'left' : 'right';
+      g.fillStyle = on ? 'rgba(253,232,185,.55)' : 'rgba(186,170,199,.38)'; g.fillText(side < 0 ? 'M O V E' : 'A I M', side < 0 ? m + 14 : W - m - 14, Bt - 12);
+      g.restore(); }
+    g.save(); if (blk.edges && blk.edges[0] && blk.edges[1]) { const L = blk.edges[0], R = blk.edges[1]; g.beginPath(); g.rect(-99, -99, W + 198, H + 198);
+      g.moveTo(L[0][0], L[0][1] - 40); L.forEach(([x, y]) => g.lineTo(x, y)); for (let k = R.length - 1; k >= 0; k--) g.lineTo(R[k][0], R[k][1]); g.lineTo(R[0][0], R[0][1] - 40); g.closePath(); g.clip('evenodd'); }
+    g.lineWidth = 1; g.strokeStyle = SKIN && SKIN.ui ? SKIN.ui.edge : 'rgba(86,64,105,.95)'; frame(); g.stroke(); g.restore();
+    for (const [pid] of held) { const fc = floatC.get(pid); if (!fc) continue; if (SKIN && SKIN.touch) { SKIN.touch(g, fc.x, fc.y, now()); continue; } g.lineWidth = 1; g.strokeStyle = 'rgba(191,243,255,.5)'; g.beginPath(); g.arc(fc.x, fc.y, 18, 0, 7); g.stroke(); }
+  }
   // SPRAWL joystick (Phill, Dec 11): duo 4 controls and look, but falling shapes push the blocks out of the way too, the way the laser's slot
   // does. A shape sinking into the blocks gets engulfed in a bubble of empty space, and little thruster lasers on the bubble's rim spray
   // well-aimed sparks at its walls: support welders working on holes that never open, but every spark adds to the clear (SPRAWL_RATE of
   // the laser's power at full engulf). Claude's numbers: bubble = R + SPRAWL_PAD, 3-5 welders per shape, rate .3.
-  const PLOOP_T = .55, SPRAWL_PAD = 16, SPRAWL_RATE = .3, SPRAWL_SLOW = .5, SPRAWL_FULL = .97, sprawlOn = () => aimMode === 'sprawl' && foldMode() && LASER;
+  const PLOOP_T = .55, SPRAWL_PAD = 16, SPRAWL_RATE = .3, SPRAWL_LIT = 1, SPRAWL_SLOW = .5, SPRAWL_FULL = .97, sprawlOn = () => aimMode === 'sprawl' && foldMode() && LASER;
   const sprawlEng = (s) => clearable(s) ? clamp((s.y + s.R - blockTop()) / (s.R * 2), 0, 1) : 0;
   function sprawlStep(dt, t) {
     for (const s of [...G.stacks]) { const e = sprawlEng(s); s.swE = (s.swE || 0) + (e - (s.swE || 0)) * Math.min(1, dt * 6); if (e <= 0 || !G.stacks.includes(s)) continue;
+      // Phill (Dec 22, his card: "welders only help lit shapes"): with no input you could never die, because the welders burned off every
+      // shape that sank into the blocks. Now they only add to a shape your laser (main beam or a diamond's rainbow) is lighting, or lit
+      // within the last SPRAWL_LIT seconds.
+      if (!(s.litOn || t - (s.beamAt == null ? -99 : s.beamAt) < SPRAWL_LIT)) continue;
       s.lightLeft -= dt * SPRAWL_RATE * e; s.lightAt = t; if (s.lightLeft <= 0) { s.lightLeft = 0; gClear(s, t); } }
   }
   const sprawlRb = (s, e) => s.R + 6 + (SPRAWL_PAD - 6) * e;   // always clear of the shape: the blocks form AROUND it, never over it
@@ -2826,10 +3230,10 @@
     q.save(); q.globalCompositeOperation = 'destination-out'; q.fillStyle = '#000'; sprawlHoles(q, 0); q.fill('nonzero'); q.restore();
     if (!swCv.lip) swCv.lip = document.createElement('canvas'); const lc = swCv.lip; if (lc.width !== cv.width || lc.height !== cv.height) { lc.width = cv.width; lc.height = cv.height; }
     const l = lc.getContext('2d'); l.setTransform(1, 0, 0, 1, 0, 0); l.clearRect(0, 0, lc.width, lc.height); l.setTransform(DPR, 0, 0, DPR, 0, 0);   // lit lip = (space + 3 px) minus space, kept inside the block frame
-    l.fillStyle = 'rgba(255,190,245,.8)'; sprawlHoles(l, 3); l.fill('nonzero'); l.globalCompositeOperation = 'destination-out'; l.fillStyle = '#000'; sprawlHoles(l, 0); l.fill('nonzero'); l.globalCompositeOperation = 'source-over';
+    l.fillStyle = CALM() ? 'rgba(253,232,185,.32)' : 'rgba(255,190,245,.8)'; sprawlHoles(l, CALM() ? 1.5 : 3); l.fill('nonzero'); l.globalCompositeOperation = 'destination-out'; l.fillStyle = '#000'; sprawlHoles(l, 0); l.fill('nonzero'); l.globalCompositeOperation = 'source-over';
     q.save(); q.beginPath(); q.rect(9, blockTop() + 1, W - 18, H - blockTop() - 10); q.clip();
     if (blk.edges && blk.edges[0] && blk.edges[1]) { const L = blk.edges[0], R = blk.edges[1]; q.beginPath(); q.rect(-99, -99, W + 198, H + 198);   // and only on block material: not inside the laser slot
-      q.moveTo(L[0][0], L[0][1] - 40); L.forEach(([x, y]) => q.lineTo(x, y)); for (let k = R.length - 1; k >= 0; k--) q.lineTo(R[k][0], R[k][1]); q.lineTo(R[0][0], R[0][1] - 40); q.closePath(); q.clip('evenodd'); } q.shadowColor = '#ff7ae8'; q.shadowBlur = 8; q.setTransform(1, 0, 0, 1, 0, 0); q.drawImage(lc, 0, 0); q.restore();
+      q.moveTo(L[0][0], L[0][1] - 40); L.forEach(([x, y]) => q.lineTo(x, y)); for (let k = R.length - 1; k >= 0; k--) q.lineTo(R[k][0], R[k][1]); q.lineTo(R[0][0], R[0][1] - 40); q.closePath(); q.clip('evenodd'); } q.shadowColor = '#ff7ae8'; q.shadowBlur = CALM() ? 0 : 8; q.setTransform(1, 0, 0, 1, 0, 0); q.drawImage(lc, 0, 0); q.restore();
     g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(swCv, 0, 0); g.restore();
   }
   function wallHit(s, x0, y0, x1, y1) {   // first point on the shape's outline along x0,y0 -> x1,y1 (falls back to its edge circle)
@@ -2846,6 +3250,11 @@
   }
   const swP = [], swRing = [];   // welder sparks, ploop ripples
   function drawSprawl(t0, dt) {   // rims, nozzles and spark streams around engulfed shapes (drawn after the blocks)
+    if (CALM()) {   // calm: no welders or spark streams; an engulfed hole closes with one soft ring
+      if (G.swGhost) G.swGhost = G.swGhost.filter((gh) => { if (t0 - gh.t0 < PLOOP_T) return true; swRing.push({ x: gh.x, y: gh.y, t0, hue: 0 }); return false; });
+      for (let i = swRing.length - 1; i >= 0; i--) { const r = swRing[i], f = (t0 - r.t0) / .5; if (f > 1) { swRing.splice(i, 1); continue; }
+        g.strokeStyle = rgba('#FDE8B9', .35 * (1 - f)); g.lineWidth = 1; g.beginPath(); g.arc(r.x, r.y, 6 + 26 * f, 0, 7); g.stroke(); }
+      swP.length = 0; return; }
     if (G.swGhost) G.swGhost = G.swGhost.filter((gh) => { if (t0 - gh.t0 < PLOOP_T) return true;   // the ploop: a puff of pixel sparkles where the hole snapped shut
       for (let k = 0; k < 26; k++) { const a = Math.random() * 7, v = 30 + Math.random() * 110, r0 = Math.random() * 6; swP.push({ x: gh.x + Math.cos(a) * r0, y: gh.y + Math.sin(a) * r0, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 30, life: 0, age: 0, spark: .25 + Math.random() * .35, h: gh.hue + (Math.random() - .5) * 40 }); }
       swRing.push({ x: gh.x, y: gh.y, t0, hue: gh.hue }); return false; });
@@ -2873,6 +3282,7 @@
     if (blocksOn()) { if (sprawlOn()) drawBlocksSprawl(); else drawBlocks(); if (sprawlOn()) { const t0 = performance.now() / 1000, dt = Math.min(.05, t0 - (drawSprawl.t || t0)); drawSprawl.t = t0; drawSprawl(t0, dt); } return; }
     if (foldMode() && isOrbs()) { orbMInit(); orbC = { x: orbM.x, y: orbM.y }; drawOrbs(); return; }
     orbC = null;
+    if (wfOn()) { xh.x = null; wfStep(); drawWF(); return; }
     if (foldMode() && aimMode === 'reticle') { xhAim(); const on = [...foldHeld.values()].some((q) => q.id === 'aim'); g.save();   // crosshair; barrel follows it as the cannon slides
       g.strokeStyle = rgba('#FDE8B9', on ? .9 : .55); g.lineWidth = 1.6; g.beginPath(); g.arc(xh.x, xh.y, 11, 0, 7); g.stroke();
       for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; g.beginPath(); g.moveTo(xh.x + Math.cos(a) * 6, xh.y + Math.sin(a) * 6); g.lineTo(xh.x + Math.cos(a) * 17, xh.y + Math.sin(a) * 17); g.stroke(); }
@@ -2900,20 +3310,25 @@
   }
   function drawStrip(t) {
     const y = H - stripH(), moving = [...pads.values()].some((p) => p.y >= y);
-    const gr = g.createLinearGradient(0, y, 0, H); gr.addColorStop(0, rgba('#AC4FFB', moving ? .16 : .07)); gr.addColorStop(1, rgba('#AC4FFB', 0)); g.fillStyle = gr; g.fillRect(0, y, W, H - y);
-    g.strokeStyle = rgba('#AC4FFB', moving ? .55 : .25); g.lineWidth = 1; g.setLineDash([2, 8]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
-    g.fillStyle = rgba('#FDE8B9', moving ? .5 : .28); g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('◀ slide to move ▶', 12, y + 8);
+    const own = CALM() && (blocksOn() || WF_SET.has(aimMode));   // calm: the blocks / rail are the controls, so no extra strip band
+    if (!own) { const gr = g.createLinearGradient(0, y, 0, H); gr.addColorStop(0, rgba('#AC4FFB', moving ? .16 : .07)); gr.addColorStop(1, rgba('#AC4FFB', 0)); g.fillStyle = gr; g.fillRect(0, y, W, H - y);
+    g.strokeStyle = rgba('#AC4FFB', moving ? .55 : .25); g.lineWidth = 1; g.setLineDash([2, 8]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]); }
+    if (!own) { g.fillStyle = rgba('#FDE8B9', moving ? .5 : .28); g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('◀ slide to move ▶', 12, y + 8); }   // calm: the blocks carry their own caption
     if (firing && !firing.key) { g.strokeStyle = rgba('#FDE8B9', .45); g.lineWidth = 1.5; g.beginPath(); g.arc(firing.x, firing.y, 18, 0, 7); g.stroke(); }
     drawShield(t); drawSight(t); drawHitAngle(); drawBandAngle(); if (G.camp) { drawLvlUp(t); drawWorldIntro(t); } drawFoldSliders();
   }
   function drawCannon(t) {
     drawStrip(t);
     const c = cannon(), on = !!firing || (G.on && !G.over), ang = Math.atan2(aim.y, aim.x);
+    if (SKIN && SKIN.cannon) return SKIN.cannon(g, c, ang, t, on);
     g.save(); g.translate(c.x, c.y); g.rotate(ang);
-    g.fillStyle = '#2a0f48'; g.strokeStyle = on ? '#FDE8B9' : '#AC4FFB'; g.lineWidth = 2.5; g.shadowColor = on ? '#FDE8B9' : '#AC4FFB'; g.shadowBlur = on ? 22 : 12;
+    // Dot (P1): matte violet body, 1 px gold edge (.8), 2 px gold barrel lip, 1 px cream firing glint; no shadowBlur
+    g.fillStyle = '#2A0F48'; g.strokeStyle = 'rgba(253,198,38,.8)'; g.lineWidth = 1;
     rrect(4, -10, 40, 20, 6); g.fill(); g.stroke();
-    g.beginPath(); g.arc(0, 0, 24, 0, 7); g.fill(); g.stroke(); g.shadowBlur = 0;
-    g.fillStyle = on ? '#FDE8B9' : '#FD80C3'; g.beginPath(); g.arc(0, 0, 7 + (on ? Math.sin(t * 40) * 1.5 : 0), 0, 7); g.fill();
+    g.beginPath(); g.arc(0, 0, 24, 0, 7); g.fill(); g.stroke();
+    g.strokeStyle = '#FDC626'; g.lineWidth = 2; g.lineCap = 'round'; g.beginPath(); g.moveTo(43, -9); g.lineTo(43, 9); g.stroke();
+    if (on) { g.strokeStyle = rgba('#FDE8B9', .55 * (.5 + .5 * Math.sin(t * 40))); g.lineWidth = 1; g.beginPath(); g.moveTo(46, -5); g.lineTo(46, 5); g.stroke(); }
+    g.lineCap = 'butt'; g.fillStyle = '#FDC626'; g.beginPath(); g.arc(0, 0, 6, 0, 7); g.fill();
     g.restore();
   }
   // ANGLE READOUT (Phill, Dec 8; checker test): where the beam meets a barrier line, a small arc between the incoming beam and the
@@ -2921,7 +3336,7 @@
   // Phill (Dec 10): while the colour blast band is up, the same kind of readout as the grid's: an arc and the degrees at the bounce
   // whose light runs into the band (angle from level), mint inside the 45 degree window that charges it.
   function drawBandAngle() {   // ONE readout, on the main beam only (Phill)
-    const b = G.band; if (!LASER || !G.on || G.over || !b || b.gone) return; const sp = sightPath(), P = (sp && sp.pts) || []; if (P.length < 2) return;
+    const b = G.band; if (OPT.noAngles || !LASER || !G.on || G.over || !b || b.gone) return; const sp = sightPath(), P = (sp && sp.pts) || []; if (P.length < 2) return;
     const top = bandY(now()), tol = MIRROR_TOL * 180 / Math.PI; g.save(); g.lineCap = 'round'; g.font = '700 13px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (let i = 0; i < Math.min(P.length - 1, BAND_BEAMS); i++) {
       const A = P[i], B = P[i + 1], dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy); if (L < 30) continue;
@@ -2936,7 +3351,7 @@
     g.textAlign = 'left'; g.restore();
   }
   function drawHitAngle() {
-    if (!ckLive() || !G.on || G.over) return; const sp = sightPath(); if (!sp || sp.snapAt == null || !sp.snapSeg) return;
+    if (OPT.noAngles || !ckLive() || !G.on || G.over) return; const sp = sightPath(); if (!sp || sp.snapAt == null || !sp.snapSeg) return;
     const P = sp.pts, H0 = P[sp.snapAt], A0 = P[sp.snapAt - 1], B0 = P[sp.snapAt + 1]; if (!H0 || !A0) return;
     const sg = sp.snapSeg, lx = sg[2] - sg[0], ly = sg[3] - sg[1], lL = Math.hypot(lx, ly), bx = A0[0] - H0[0], by = A0[1] - H0[1], bL = Math.hypot(bx, by);
     if (lL < 1 || bL < 1) return;
@@ -2953,7 +3368,7 @@
   }
   function frame() {
     const tt = performance.now() / 1000, dt = Math.min(.05, tt - last); last = tt;
-    if (ctx && !B.on) { controlsStep(dt); if (G.on) { if (!G.paused) gUpdate(dt, now()); } else update(dt, now()); }
+    if (ctx && !B.on && !G.menu) { controlsStep(dt); if (G.on) { if (!G.paused) gUpdate(dt, now()); } else update(dt, now()); }
     draw(now());
     requestAnimationFrame(frame);
   }
@@ -3069,5 +3484,62 @@
     $('gExit').textContent = '✕ Build';
   }
   $('bPlay').onclick = () => bPlay();
-  window.__toy = { rub: () => ({ L: +rubE.L.toFixed(2), R: +rubE.R.toFixed(2), pad: !!rubPad, g: rubPad ? +rubPad.out.gain.value.toFixed(4) : null, ctx: ctx && ctx.state }), holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, aimAng: () => aimAng, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece, sweetEnd, setLevel, levelBreak, FORM2, clusterRing, colorBlast, makeBarrier, gClear, setWorld, campDeath, bandShow, campPieces, worldProg, worldMelody, clearable, thumbSummarize };
+  // ======================================================================
+  // VIOLET SIGNAL P3 (Dot's report, Dec 20): every world gets its own background tint, accent and a faint motif in two corners.
+  // Decoration only: drawn once into a cached canvas per screen size and world, 10% alpha, at the screen edges, behind play.
+  // ======================================================================
+  const WORLD_LOOK = [
+    ['#100122', '#BFF3FF', 'M8 52H56'], ['#140622', '#AC4FFB', 'M3 20L20 3M44 61L61 44'], ['#110B23', '#7CFFCB', 'M6 8l10 15l-10 15M55 24l-10 15l10 15'],
+    ['#160623', '#FD80C3', 'M6 8l8 6l-8 6M58 38l-8 6l8 6'], ['#0A1027', '#3D9BFF', 'M4 9h56M4 14h56M4 53h56'], ['#1C0C19', '#FDC626', 'M5 5h3m4 0h3m4 0h3m20 54h3m4 0h3m4 0h3'],
+    ['#0F0926', '#B4A5FF', 'M2 30A28 28 0 0 1 30 2M34 62A28 28 0 0 0 62 34'], ['#0C1025', '#BFF3FF', 'M5 3v20M12 3v13M3 5h20M3 12h13M59 61V41M52 61V48M61 59H41M61 52H48'],
+    ['#110724', '#FEAC83', 'M2 4Q10 16 22 6M42 58q12-10 20 2M47 61q5-5 12 0'], ['#0B0118', '#AC4FFB', 'M0 24Q8 8 24 0M40 64Q56 56 64 40'],
+  ].map(([bg, accent, motif]) => ({ bg, accent, motif }));
+  const lookWorld = () => clamp((G.on && G.camp ? G.world : G.menuWorld) || 1, 1, 10);
+  let bgCache = null;
+  function drawWorldBg() {
+    if (SKIN && SKIN.bg) return SKIN.bg(g, W, H, now(), lookWorld());
+    const w = lookWorld(), key = `${w}|${W}|${H}|${DPR}|${CALM()}`;
+    if (!bgCache || bgCache.key !== key) {
+      const L = WORLD_LOOK[w - 1], c = bgCache && bgCache.c || document.createElement('canvas'); c.width = Math.round(W * DPR); c.height = Math.round(H * DPR);
+      const q = c.getContext('2d'); q.setTransform(DPR, 0, 0, DPR, 0, 0); q.fillStyle = L.bg; q.fillRect(0, 0, W, H);
+      const vg = q.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); vg.addColorStop(0, rgba(L.accent, .07)); vg.addColorStop(.55, 'rgba(74,14,109,.16)'); vg.addColorStop(1, rgba(L.bg, 0));
+      if (!CALM()) { q.fillStyle = vg; q.fillRect(0, 0, W, H); }   // calm: flat, like the screens
+      const S = Math.min(W, H) * .62, path = new Path2D(L.motif);   // the 64x64 motif: its top-left half in the top-left corner, its bottom-right half in the bottom-right corner
+      q.strokeStyle = rgba(L.accent, .1); q.lineCap = 'round'; q.lineJoin = 'round';
+      for (const [ox, oy, tl] of [[0, 0, true], [W - S, H - S, false]]) {
+        q.save(); q.translate(ox, oy); q.scale(S / 64, S / 64); q.beginPath(); if (tl) { q.moveTo(0, 0); q.lineTo(64, 0); q.lineTo(0, 64); } else { q.moveTo(64, 64); q.lineTo(64, 0); q.lineTo(0, 64); } q.closePath(); q.clip();
+        q.lineWidth = 1.5 * 64 / S; q.stroke(path); q.restore(); }
+      bgCache = { key, c };
+    }
+    g.drawImage(bgCache.c, 0, 0, W, H);
+  }
+  // clear sparks (Dot P3): up to eight 1-2 px sparks per clear, gone within 180 ms, 24 at most on screen; plus an 80 ms warm-white outline crest
+  const CSPARKS = [];
+  function clearFx(s, t) {
+    if (SKIN && SKIN.clear) { SKIN.clear(s, t); return; }
+    if (RM()) { CSPARKS.push({ crest: s, t0: t }); return; }
+    for (let j = 0; j < 8; j++) { const a = j / 8 * 6.283 + Math.random() * .5, v = 110 + Math.random() * 90; CSPARKS.push({ x: s.x, y: s.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t0: t, c: s.col || '#BFF3FF', r: 1 + Math.random() }); }
+    CSPARKS.push({ crest: s, t0: t });
+    let n = 0; for (let i = CSPARKS.length - 1; i >= 0; i--) if (!CSPARKS[i].crest && ++n > 24) CSPARKS.splice(i, 1);
+  }
+  function drawClearFx(t, dt) {
+    if (SKIN && SKIN.drawClear) SKIN.drawClear(g, t, dt);
+    g.save(); g.globalCompositeOperation = 'lighter';
+    for (let i = CSPARKS.length - 1; i >= 0; i--) { const p = CSPARKS[i], e = t - p.t0;
+      if (p.crest) { if (e > .08) { CSPARKS.splice(i, 1); continue; } const s = p.crest; if (!s.verts) continue; g.strokeStyle = rgba('#FFF4EA', .9 * (1 - e / .08)); g.lineWidth = 2; g.beginPath(); s.verts.forEach(([x, y], k) => k ? g.lineTo(s.x + x, s.y + y) : g.moveTo(s.x + x, s.y + y)); g.closePath(); g.stroke(); continue; }
+      if (e > .18) { CSPARKS.splice(i, 1); continue; }
+      p.x += p.vx * dt; p.y += p.vy * dt; g.fillStyle = rgba(p.c, 1 - e / .18); g.fillRect(p.x - p.r / 2, p.y - p.r / 2, p.r, p.r); }
+    g.restore();
+  }
+  // pause (same freeze as the sound picker), quit to the menu, start a world (Dec 20 release screens)
+  function gPause(on) {
+    if (on) { if (!G.on || G.over || G.paused) return; dronesStopAll(); lzPadOff(now()); burnSound(0, null); bhDrone(0, false); G.paused = true; G.pauseAt = performance.now(); return; }
+    if (!G.paused) return; G.paused = false; const pd = (performance.now() - G.pauseAt) / 1000; G.t0 += pd; G.boostUntil += pd; G.sweetNext += pd; G.ct0 += pd; if (G.shieldUntil) G.shieldUntil += pd; if (G.shieldNext) G.shieldNext += pd;
+  }
+  function gQuit() { G.paused = false; gSoundOpen(false); burnSound(0, null); bhDrone(0, false); dronesStopAll(); lzPadOff(now()); G.on = false; G.over = false; G.stacks = []; T.balls = []; $('gameover').hidden = true; $('gbar').hidden = true; $('gtut').hidden = true; G.menu = true; }
+  function gPlayWorld(w) { G.menu = false; G.paused = false; $('gsound').hidden = true; window.SF_START_WORLD = w || 1; window.SF_START_LVL = 1; realign(); $('title').hidden = true; $('gExit').hidden = true; $('goToy').hidden = true; gStart(); }
+  window.SF = { on: (e, f) => (SFH[e] = SFH[e] || []).push(f), audioStart, play: gPlayWorld, pause: gPause, quit: gQuit, tut: (on) => gTut(on), G, T, WORLD_LOOK, WORLD_TITLE, WORLDS, PCN, WORLD_HOME,
+    setMenu: (on, w) => { G.menu = !!on; if (w) G.menuWorld = w; }, setVolume: (v) => { OPT.volume = v; if (master) master.gain.value = .9 * v; }, setMuted: (m) => { T.muted = !!m; }, hasAudio: () => !!ctx,
+    soundPanel: (on) => { if (on) { renderGSounds(); syncSus(); } else gSoundOpen(false); $('gsound').hidden = !on; } };
+  window.__toy = { rub: () => ({ L: +rubE.L.toFixed(2), R: +rubE.R.toFixed(2), pad: !!rubPad, g: rubPad ? +rubPad.out.gain.value.toFixed(4) : null, ctx: ctx && ctx.state }), holeCleared, bankShots, leadAng, sweetStart, sweetDesign, setAimAng, setRail: (x) => { railTarget = railX = x; }, sightPath, G, gStart, gSpawn, T, PRESETS, applyPreset, aim: () => aim, aimAng: () => aimAng, rail: () => railX, sequence, heldIdx, doorSide, cannon, makePrism, placeBlue, B, bPlay, bOpen, gFormation, gDirector, canHit, gPiece, sweetEnd, setLevel, levelBreak, FORM2, clusterRing, colorBlast, makeBarrier, gClear, setWorld, campDeath, bandShow, campPieces, wavePieces, worldProg, worldMelody, clearable, thumbSummarize };
 })();

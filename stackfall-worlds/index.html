@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#100122">
+<title>Stack Fall · Three worlds</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; min-height: 100vh; background: #100122; color: #FFF4EA; font: 500 15px/21px system-ui, sans-serif; display: flex; justify-content: center; }
+  main { width: 100%; max-width: 440px; padding: max(24px, env(safe-area-inset-top)) 16px 32px; display: flex; flex-direction: column; gap: 12px; }
+  .eyebrow { font: 700 11px/14px system-ui, sans-serif; letter-spacing: .16em; text-transform: uppercase; color: #BAAAC7; margin: 8px 0 0; text-align: center; }
+  h1 { font: 700 34px/1.1 "Space Grotesk", system-ui, sans-serif; margin: 0 0 4px; text-align: center; letter-spacing: -.02em; }
+  p.lead { margin: 0 0 8px; color: #FDE8B9; text-align: center; }
+  a.world { display: grid; grid-template-columns: 72px 1fr; gap: 14px; align-items: center; text-decoration: none; color: inherit; padding: 14px; border-radius: 16px; border: 1px solid #564069; background: #210D32; min-height: 96px; }
+  a.world:focus-visible { outline: 2px solid #BFF3FF; outline-offset: 2px; }
+  a.world svg { width: 72px; height: 72px; border-radius: 12px; }
+  a.world b { display: block; font: 700 18px/24px "Space Grotesk", system-ui, sans-serif; }
+  a.world small { display: block; color: #BAAAC7; font-size: 13px; line-height: 18px; margin-top: 2px; }
+  .note { color: #BAAAC7; font-size: 12px; line-height: 17px; text-align: center; margin-top: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">MusicSee · Stack Fall</p>
+  <h1>Three worlds</h1>
+  <p class="lead">The same game, reimagined three ways.</p>
+  <a class="world" href="play.html?skin=frog">
+    <svg viewBox="0 0 72 72" aria-hidden="true"><rect width="72" height="72" fill="#0E2A22"/><path d="M36 60 Q40 34 52 22" stroke="#FF6F91" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="52" cy="22" r="5" fill="#FF6F91"/><ellipse cx="36" cy="62" rx="16" ry="10" fill="#4CAF64"/><circle cx="29" cy="54" r="5" fill="#F6F1DA"/><circle cx="43" cy="54" r="5" fill="#F6F1DA"/><circle cx="30" cy="53" r="2" fill="#101810"/><circle cx="44" cy="53" r="2" fill="#101810"/><path d="M14 14 l10 -3 l6 8 l-6 8 l-10 -3z" fill="#2B4C3A" stroke="#7CFFCB" stroke-width="1.5"/></svg>
+    <span><b>Frog Pond</b><small>The laser is a sticky tongue, the cannon is a frog whose eyes follow your aim, and the shapes are beetles. Lily pads under your thumbs.</small></span>
+  </a>
+  <a class="world" href="play.html?skin=paper">
+    <svg viewBox="0 0 72 72" aria-hidden="true"><rect width="72" height="72" fill="#F3EEDF"/><path d="M0 20H72M0 38H72M0 56H72" stroke="rgba(90,140,200,.3)"/><path d="M10 0V72" stroke="rgba(220,80,80,.4)"/><path d="M36 64 L28 40 L50 18" stroke="#1E2348" stroke-width="2" fill="none"/><circle cx="28" cy="40" r="2.6" fill="#1E2348"/><path d="M42 12 l14 4 l-4 14 l-14 -4z" fill="#FBF8EE" stroke="#1E2348" stroke-width="1.5"/><path d="M30 66 l6 -14 l6 14z" fill="#C9A24A"/></svg>
+    <span><b>Ink &amp; Paper</b><small>A fountain pen draws the laser in ink on ruled paper. The shapes are inked origami that fill with watercolour. Sticky notes under your thumbs.</small></span>
+  </a>
+  <a class="world" href="play.html?skin=sea">
+    <svg viewBox="0 0 72 72" aria-hidden="true"><rect width="72" height="72" fill="#04162F"/><path d="M36 58 L50 20" stroke="#8FF1FF" stroke-width="2" stroke-linecap="round"/><path d="M36 58 L50 20" stroke="rgba(143,241,255,.12)" stroke-width="10" stroke-linecap="round"/><ellipse cx="36" cy="62" rx="16" ry="8" fill="#F7CC48"/><circle cx="30" cy="62" r="2.5" fill="#1A3550"/><circle cx="40" cy="62" r="2.5" fill="#1A3550"/><path d="M44 10 a10 8 0 0 1 20 0 z" fill="rgba(253,128,195,.45)" stroke="#FFB3D9"/><path d="M47 11 q-1 6 1 10 M54 11 q1 6 -1 10 M61 11 q1 6 0 10" stroke="rgba(253,128,195,.5)" fill="none"/></svg>
+    <span><b>Deep Sea</b><small>A little submarine sweeps a searchlight, sonar pings running along the beam. The shapes are jellyfish that glow brighter as they fill. Portholes under your thumbs.</small></span>
+  </a>
+  <p class="note">Same rules, levels and music as Stack Fall. Only the look is new.</p>
+</main>
+</body>
+</html>
