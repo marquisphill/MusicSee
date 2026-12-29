@@ -1,0 +1,17 @@
+{
+ "format": "moon-zoom-scene",
+ "version": 1,
+ "moon": [
+  "texas",
+  "portugal",
+  "sicily",
+  "hawaii-big-island",
+  "lake-okeechobee"
+ ],
+ "zoom": {
+  "large": "new-york-city",
+  "medium": "metlife-stadium",
+  "small": "apollo-flag"
+ },
+ "hidden": []
+}
